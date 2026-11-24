@@ -6,6 +6,7 @@ import { BrowserPane } from '@/components/browser/BrowserPane';
 import { ChatView } from '@/components/views/ChatView';
 import { Icon } from '@/components/icon/Icon';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
+import { useGuestTabsInScope } from '@/hooks/useGuestSurfaces';
 import { useDraftSpaceTarget } from '@/lib/spaces/useDraftSpaceTarget';
 import { panelContentDirectory } from '@/lib/spaces/space-creation-requests';
 import { spaceIdOfDirectory } from '@/lib/spaces/space-route';
@@ -14,13 +15,12 @@ import { resolvePlanRequestOwner } from '@/hooks/useProjectContextOwner';
 import { isRightToLeft, useI18n } from '@/lib/i18n';
 import { resolveProjectContextId } from '@/lib/projectContextApi';
 import { cn } from '@/lib/utils';
-import { registerBrowserCloser, registerBrowserOpener, registerSleepingBrowserTab, setShownBrowserTab } from '@/lib/browser/controlClient';
-import { pickLiveBrowserTabs, touchRecentBrowserTab } from '@/lib/browser/liveTabs';
+import { registerBrowserCloser, registerBrowserOpener, registerBrowserTabActivity, registerSleepingBrowserTab, setShownBrowserTab } from '@/lib/browser/controlClient';
+import { AGENT_TAB_IDLE_MS, dropIdleAgentTabs, pickLiveBrowserTabs, touchRecentBrowserTab } from '@/lib/browser/liveTabs';
 import { subscribeOpenchamberEvents } from '@/lib/openchamberEvents';
 import { useGuestsStore } from '@/lib/guests/store';
 import { guestHasSharedSurface, guestSurfaceDocking, type GuestSurfaceDocking } from '@/lib/guests/surfaces';
-import { GUEST_SURFACE_DOCK_SIZE_MIN } from '@openchamber/sdk';
-import { isPluginContextPanelMode, pluginIdFromMode, type PluginContextPanelMode } from '@/lib/surfaces/modes';
+import { isPluginContextPanelMode, pluginIdFromMode } from '@/lib/surfaces/modes';
 import {
   getZoneView,
   resolveZoneActiveTab,
@@ -33,68 +33,26 @@ import { markSessionViewed } from '@/sync/notification-store';
 import { setExternallyViewedSession } from '@/sync/sync-context';
 import { ContextPanelHeaderSlotProvider } from './contextPanelHeaderSlot';
 import { getSessionIDFromDedupeKey } from './contextPanelSessionTitles';
+import { ReceivedPagePanel } from '@/components/chat/sharePages/received/ReceivedPagePanel';
 import { MovablePane } from './MovablePane';
 import { SidebarFilesTree } from './SidebarFilesTree';
-import { closeZoneOnEscape } from './zoneEscape';
 import { startZoneDragGesture } from './zoneDrag';
 import { ZoneSurfaceDragContext } from './zoneSurfaceDragContext';
 import { useZoneHostsStore } from './zoneHosts';
 import { useRightSlotStore } from './rightSlot';
 import { useOpenUntilSettled, useOpenWhenSettled } from './useOpenUntilSettled';
+import { useClosingZoneTab } from './useClosingZoneTab';
+import { isZoneDisplaced } from './zoneFitWatch';
 import { isZoneExposed, ZoneInteractiveContext } from './zoneInteractiveContext';
 import { PauseClock } from '@/components/ui/pause-clock';
 import { DockedPanelSurfaceContext } from '@/hooks/usePageColors';
-import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
-import { RESOURCE_MONITOR_GUEST_ID } from '@/lib/guests/mobile-support';
-import { RESOURCE_MONITOR_WORKSPACE_TAB } from '@/lib/mobileWorkspaceTabs';
-import type { MobileResourceMonitorSurfaceState } from './MobileResourceMonitorPane';
 
-// Heavy views stay on-demand (same as MainLayout): importing DiffView/FilesView
-// or the walkthrough statically pulls the CodeMirror and @pierre/diffs stacks
-// into the eager startup graph even when no such tab is open.
+const GitView = lazyWithChunkRecovery(() => import('@/components/views/GitView').then((m) => ({ default: m.GitView })));
 const WalkthroughView = lazyWithChunkRecovery(() => import('@/components/views/walkthrough/WalkthroughView').then((m) => ({ default: m.WalkthroughView })));
 const DiffView = lazyWithChunkRecovery(() => import('@/components/views/DiffView').then((m) => ({ default: m.DiffView })));
 const FilesView = lazyWithChunkRecovery(() => import('@/components/views/FilesView').then((m) => ({ default: m.FilesView })));
-const PluginPane = React.lazy(() => import('./PluginPane').then((module) => ({ default: module.PluginPane })));
-const GuestSurfacePane = React.lazy(() => import('./GuestSurfacePane').then((module) => ({ default: module.GuestSurfacePane })));
-const MobileResourceMonitorPane = React.lazy(() => import('./MobileResourceMonitorPane').then((module) => ({ default: module.MobileResourceMonitorPane })));
+const GuestPanelContent = React.lazy(() => import('./GuestPanelContent').then((module) => ({ default: module.GuestPanelContent })));
 
-// How an extension page sits beside its shared surface: flex direction puts
-// the page first on top/left and last on bottom/right; the page's size is
-// fixed across the docked edge and the picture takes the rest.
-const DOCK_LAYOUT = {
-  top: { container: 'flex-col', page: 'border-b border-border', vertical: true },
-  bottom: { container: 'flex-col-reverse', page: 'border-t border-border', vertical: true },
-  left: { container: 'flex-row', page: 'border-e border-border', vertical: false },
-  right: { container: 'flex-row-reverse', page: 'border-s border-border', vertical: false },
-} as const;
-
-/**
- * A shared-surface extension's own page, docked to one edge of the picture.
- * It starts at the manifest's `panel.size` and follows the page's
- * `host.setHeight` after that (the thickness across its edge, so a width
- * for a left or right dock), never below the manifest minimum and never past
- * half the panel, so the picture always stays in view.
- */
-const DockedGuestPage: React.FC<{ mode: PluginContextPanelMode; docking: GuestSurfaceDocking }> = ({ mode, docking }) => {
-  const [requested, setRequested] = React.useState<number | null>(null);
-  const layout = DOCK_LAYOUT[docking.dock];
-  const size = Math.max(GUEST_SURFACE_DOCK_SIZE_MIN, requested ?? docking.size);
-  return (
-    <div
-      className={cn(
-        'shrink-0 overflow-hidden duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-        layout.vertical ? 'max-h-[50%] transition-[height]' : 'max-w-[50%] transition-[width]',
-        layout.page,
-      )}
-      style={layout.vertical ? { height: size } : { width: size }}
-    >
-      <PluginPane mode={mode} onResize={setRequested} />
-    </div>
-  );
-};
-
-/** A browser tab with the project it belongs to, which may not be the one on screen. */
 type PanelBrowserTab = {
   directory: string;
   id: string;
@@ -102,15 +60,10 @@ type PanelBrowserTab = {
   ownerSessionId: string | null;
 };
 
-/** One browser tab across projects: the same id in another project is another tab. */
 const browserTabRenderKey = (directory: string, tabId: string): string => `${directory}\u0000${tabId}`;
+const AGENT_TAB_IDLE_SWEEP_MS = 60_000;
 
-// The editor surface's file-tree column: docked on the side the user picked
-// (`fileTreeSide`, right by default), resizable from the edge that faces the
-// editor, and animated open/closed like the app sidebars. In tree-only mode
-// (`fill`), the panel collapses around this fixed-width column, aligned to
-// its side.
-const EditorTreeColumn: React.FC<{ visible: boolean; active: boolean; fill?: boolean; side: 'left' | 'right' }> = ({ visible, active, fill = false, side }) => {
+const EditorTreeColumn: React.FC<{ visible: boolean; active: boolean; fill?: boolean; stretch?: boolean; side: 'left' | 'right' }> = ({ visible, active, fill = false, stretch = false, side }) => {
   const { t } = useI18n();
   const width = useUIStore((state) => state.contextEditorTreeWidth);
   const setWidth = useUIStore((state) => state.setContextEditorTreeWidth);
@@ -151,8 +104,6 @@ const EditorTreeColumn: React.FC<{ visible: boolean; active: boolean; fill?: boo
     if (!isResizing || pointerIDRef.current !== event.pointerId) {
       return;
     }
-    // The column grows away from its side's edge, toward the editor; in RTL
-    // the sides are mirrored, so the same drag means the opposite change.
     const towardEditor = side === 'left' ? event.clientX - startXRef.current : startXRef.current - event.clientX;
     const delta = isRightToLeft(event.currentTarget) ? -towardEditor : towardEditor;
     const nextWidth = clampContextEditorTreeWidth(startWidthRef.current + delta);
@@ -180,6 +131,7 @@ const EditorTreeColumn: React.FC<{ visible: boolean; active: boolean; fill?: boo
   };
 
   const appliedWidth = visible ? width : 0;
+  const stretched = fill && stretch && visible;
 
   return (
     <div
@@ -189,17 +141,16 @@ const EditorTreeColumn: React.FC<{ visible: boolean; active: boolean; fill?: boo
         fill && (side === 'left' ? 'me-auto' : 'ms-auto'),
       )}
       style={{
-        width: `${isResizing ? (liveWidthRef.current ?? appliedWidth) : appliedWidth}px`,
+        width: stretched ? '100%' : `${isResizing ? (liveWidthRef.current ?? appliedWidth) : appliedWidth}px`,
         maxWidth: fill ? '100%' : undefined,
         ['--oc-editor-tree-width' as string]: `${isResizing ? (liveWidthRef.current ?? width) : width}px`,
         overflowX: 'clip',
-        transitionProperty: isResizing ? 'none' : 'width',
+        transitionProperty: isResizing || stretch ? 'none' : 'width',
         transitionDuration: '200ms',
         transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }}
       aria-hidden={!visible}
     >
-      {/* Paint the divider without shifting tree content when the editor closes. */}
       {visible && !fill && (
         <div aria-hidden="true" className={cn('pointer-events-none absolute inset-y-0 z-20 w-px bg-border', side === 'left' ? 'inset-e-0' : 'inset-s-0')} />
       )}
@@ -225,7 +176,7 @@ const EditorTreeColumn: React.FC<{ visible: boolean; active: boolean; fill?: boo
           isResizing && 'pointer-events-none',
           !visible && 'pointer-events-none select-none opacity-0'
         )}
-        style={{ width: 'var(--oc-editor-tree-width)', maxWidth: fill ? '100%' : undefined }}
+        style={{ width: stretched ? '100%' : 'var(--oc-editor-tree-width)', maxWidth: fill ? '100%' : undefined }}
         aria-hidden={!visible}
       >
         <SidebarFilesTree visible={visible && active} />
@@ -234,33 +185,17 @@ const EditorTreeColumn: React.FC<{ visible: boolean; active: boolean; fill?: boo
   );
 };
 
-/**
- * A keep-alive pane: portalled into its zone's body, with the zone's Escape.
- * Its React events do not pass through the zone frame, so it closes the zone
- * itself.
- */
 const ZonePane: React.FC<{
   zone: ContextZone;
   isOpen: boolean;
   interactive: boolean;
-  /** The zone's frame is inert at opacity 0 (`contentHidden`). */
   hidden: boolean;
-  directoryKey: string;
-  hostOverride?: HTMLElement | null;
   className?: string;
   children: React.ReactNode;
-}> = ({ zone, isOpen, interactive, hidden, directoryKey, hostOverride, className, children }) => {
-  const closeContextZone = useUIStore((state) => state.closeContextZone);
-  const handleKeyDownCapture = React.useCallback((event: React.KeyboardEvent<HTMLElement>) => {
-    closeZoneOnEscape(event, isOpen, () => {
-      if (directoryKey) closeContextZone(directoryKey, zone);
-    }, event.currentTarget.closest('[data-context-zone]'));
-  }, [closeContextZone, directoryKey, isOpen, zone]);
-  // A closed zone keeps its panes mounted at opacity 0; their spinners,
-  // blinks and counters stand still until it opens again.
+}> = ({ zone, isOpen, interactive, hidden, className, children }) => {
   return (
-    <MovablePane zone={zone} hostOverride={hostOverride}>
-      <div className={className} onKeyDownCapture={handleKeyDownCapture}>
+    <MovablePane zone={zone}>
+      <div className={className}>
         <DockedPanelSurfaceContext.Provider value>
           <ZoneInteractiveContext.Provider value={interactive}>
             <PauseClock paused={!isOpen || hidden}>{children}</PauseClock>
@@ -271,34 +206,14 @@ const ZonePane: React.FC<{
   );
 };
 
-/**
- * Every keep-alive context surface, mounted once for the whole layout and
- * placed into the zone its surface lives in (`MovablePane`). The zone frames
- * (`ContextPanel`) render their chrome and the surfaces that remount on
- * switch (git, notes, plan, ...); these hold state a remount would lose.
- *
- * Rendered after every zone frame: the frames register their bodies from
- * refs and begin their layout animation in layout effects, both of which have
- * to run before the panes attach and the settle step queues behind them.
- */
-export const ContextSurfacePanes: React.FC<{
-  enabled?: boolean;
-  externalFileEditor?: boolean;
-  onFileEditorSlotChange?: (host: HTMLElement | null) => void;
-  onFileEditorVisibleChange?: (visible: boolean) => void;
-  onFileEditorInteractiveChange?: (interactive: boolean) => void;
-  registerFileEditorCloseHandler?: (handler: ((path: string) => void) | null) => void;
-  mobileResourceMonitor?: MobileResourceMonitorSurfaceState;
-}> = ({ enabled = true, externalFileEditor = false, onFileEditorSlotChange, onFileEditorVisibleChange, onFileEditorInteractiveChange, registerFileEditorCloseHandler, mobileResourceMonitor }) => {
+export const ContextSurfacePanes: React.FC = () => {
   const { t } = useI18n();
   const effectiveDirectory = useEffectiveDirectory() ?? '';
   const directoryKey = React.useMemo(
     () => (effectiveDirectory ? normalizeContextPanelDirectoryKey(effectiveDirectory) : ''),
     [effectiveDirectory],
   );
-  const panelState = useUIStore((state) => (directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined));
-  // A draft waiting for a new space keeps its tabs here, under the project's folder, while what they
-  // show comes from the space: nothing while the space is made, the space once it runs.
+  const panelState = useGuestTabsInScope(useUIStore((state) => (directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined)));
   const draftSpace = useDraftSpaceTarget();
   const spacePreparing = draftSpace?.kind === 'preparing';
   const draftSpaceDirectory = draftSpace?.kind === 'ready' ? draftSpace.directory : null;
@@ -318,32 +233,28 @@ export const ContextSurfacePanes: React.FC<{
 
   const tabs = React.useMemo(() => panelState?.tabs ?? [], [panelState?.tabs]);
 
-  // A page covering the chat (Archive, Usage, ...) covers the bottom zone
-  // under it too; its frame closes then (ContextPanel), and so must its panes.
   const chatCovered = useRightSlotStore((state) => state.chatCovered);
 
-  // What each zone shows. A zone is open only with a tab of its own.
-  const zones = React.useMemo(() => {
+  const storedZones = React.useMemo(() => {
     const viewOf = (zone: ContextZone) => {
       const activeTab = panelState ? resolveZoneActiveTab(panelState, placement, zone) : null;
       const covered = zone === 'bottom' && chatCovered;
-      return { activeTab, isOpen: enabled && Boolean(panelState && getZoneView(panelState, zone).isOpen && activeTab) && !covered };
+      return { activeTab, isOpen: Boolean(panelState && getZoneView(panelState, zone).isOpen && activeTab) && !covered };
     };
     return { left: viewOf('left'), right: viewOf('right'), bottom: viewOf('bottom') };
-  }, [chatCovered, enabled, panelState, placement]);
+  }, [chatCovered, panelState, placement]);
+  const zones = {
+    left: { ...storedZones.left, activeTab: useClosingZoneTab(storedZones.left.activeTab, storedZones.left.isOpen) },
+    right: { ...storedZones.right, activeTab: useClosingZoneTab(storedZones.right.activeTab, storedZones.right.isOpen) },
+    bottom: { ...storedZones.bottom, activeTab: useClosingZoneTab(storedZones.bottom.activeTab, storedZones.bottom.isOpen) },
+  };
 
-  // A closing zone's content leaves the document (the editor's `detached`)
-  // only once its animation has settled. The zone frame runs the same hook
-  // for its `inert`; both settle in one task, so they change in one commit.
-  // Rendered after the frames, so their animation has begun by now.
   const settledShown = {
     left: useOpenUntilSettled(zones.left.isOpen),
     right: useOpenUntilSettled(zones.right.isOpen),
     bottom: useOpenUntilSettled(zones.bottom.isOpen),
   };
   const contentHidden = (zone: ContextZone): boolean => !settledShown[zone];
-  // When the frame lifts its card's `inert` (ContextPanel, the same rule);
-  // surfaces that focus themselves wait for it.
   const settledOpen = {
     left: useOpenWhenSettled(zones.left.isOpen),
     right: useOpenWhenSettled(zones.right.isOpen),
@@ -355,7 +266,6 @@ export const ContextSurfacePanes: React.FC<{
     bottom: isZoneExposed(zones.bottom.isOpen, settledOpen.bottom, zones.bottom.activeTab?.mode),
   };
 
-  // The zone each keep-alive surface lives in, and what that zone shows.
   const zoneFor = (mode: Parameters<typeof zoneOfMode>[1]) => {
     const zone = zoneOfMode(placement, mode);
     return { zone, ...zones[zone] };
@@ -363,95 +273,62 @@ export const ContextSurfacePanes: React.FC<{
   const fileZone = zoneFor('file');
   const chatZone = zoneFor('chat');
   const browserZone = zoneFor('browser');
+  const gitZone = zoneFor('git');
   const diffZone = zoneFor('diff');
   const terminalZone = zoneFor('terminal');
   const walkthroughZone = zoneFor('walkthrough');
 
-  // A browser tab loads its page only once it is needed: shown in an open
-  // zone, opened by the agent, or woken by an agent action. Tabs restored
-  // from a previous run otherwise stay asleep, since every loaded tab costs a
-  // Chromium process. An agent's tab stays loaded until it is closed; the
-  // user's own tabs, in every project together, keep their page only while
-  // among the `liveBrowserTabLimit` most recently used (`liveTabs.ts`).
   const [recentBrowserTabs, setRecentBrowserTabs] = React.useState<readonly string[]>([]);
+  const browserTabLastUsed = React.useRef(new Map<string, number>());
   const wakeBrowserTab = React.useCallback((directory: string, tabId: string) => {
-    setRecentBrowserTabs((current) => touchRecentBrowserTab(current, browserTabRenderKey(directory, tabId)));
+    const key = browserTabRenderKey(directory, tabId);
+    browserTabLastUsed.current.set(key, Date.now());
+    setRecentBrowserTabs((current) => touchRecentBrowserTab(current, key));
   }, []);
+  React.useEffect(() => registerBrowserTabActivity((directory, tabId) => {
+    browserTabLastUsed.current.set(browserTabRenderKey(directory, tabId), Date.now());
+  }), []);
   const liveBrowserTabLimit = useUIStore((state) => state.liveBrowserTabLimit);
+  const agentBrowserSharesLogins = useUIStore((state) => state.agentBrowserSharesLogins);
 
-  // Lets an agent's browser.open create its own tab; the id goes back to the
-  // agent so it keeps working there. Registered here because opening a tab is panel state, not
-  // something the browser view itself can do before it exists. Background on
-  // purpose: an agent working a page must not pop the panel open or steal the
-  // active tab while the user reads something else, and that includes taking
-  // a screenshot of it. The tab appears in the strip of the calling session's
-  // project, which is not always the project on screen, and belongs to that
-  // session.
-  React.useEffect(() => {
-    if (!enabled) return undefined;
-    return registerBrowserOpener((url, context) => {
+  React.useEffect(() => registerBrowserOpener((url, context) => {
     const directory = context.directory ? normalizeContextPanelDirectoryKey(context.directory) : directoryKey;
     if (!directory) return null;
     const tabId = openAgentBrowserTab(directory, url, context.sessionId);
     if (tabId) wakeBrowserTab(directory, tabId);
     return tabId;
-    });
-  }, [directoryKey, enabled, openAgentBrowserTab, wakeBrowserTab]);
-  // Lets an agent close a tab it opened. controlClient has already checked the
-  // tab belongs to the calling session; this only performs the panel close, so
-  // the strip, the zone, and the webview process all settle the way a click on
-  // the tab's own close button does.
-  React.useEffect(() => {
-    if (!enabled) return undefined;
-    return registerBrowserCloser((directory, tabId) => {
-      const tabs = useUIStore.getState().contextPanelByDirectory[directory]?.tabs;
-      if (!tabs?.some((tab) => tab.id === tabId && tab.mode === 'browser')) return false;
-      closeContextPanelTab(directory, tabId);
-      return true;
-    });
-  }, [closeContextPanelTab, enabled]);
-  // The agent asked for a file to be shown. It opens in front of whatever tab
-  // the user had, on purpose: the agent is pointing at a result, and the prior
-  // tab is one click away.
-  React.useEffect(() => {
-    if (!enabled) return undefined;
-    return subscribeOpenchamberEvents((event) => {
+  }), [directoryKey, openAgentBrowserTab, wakeBrowserTab]);
+  React.useEffect(() => registerBrowserCloser((directory, tabId) => {
+    const tabs = useUIStore.getState().contextPanelByDirectory[directory]?.tabs;
+    if (!tabs?.some((tab) => tab.id === tabId && tab.mode === 'browser')) return false;
+    closeContextPanelTab(directory, tabId);
+    return true;
+  }), [closeContextPanelTab]);
+  React.useEffect(() => subscribeOpenchamberEvents((event) => {
     if (event.type !== 'file-open-request') return;
     const directory = event.directory ?? effectiveDirectory;
     if (!directory) return;
     openContextFile(directory, event.path);
-    });
-  }, [effectiveDirectory, enabled, openContextFile]);
-  // The agent asked for a saved plan to be shown: it opens in place in the
-  // Project knowledge panel, as a click in its Plans list does, in the strip
-  // of the asking session's project.
-  React.useEffect(() => {
-    if (!enabled) return undefined;
-    return subscribeOpenchamberEvents((event) => {
+  }), [effectiveDirectory, openContextFile]);
+  React.useEffect(() => subscribeOpenchamberEvents((event) => {
     if (event.type !== 'plan-open-request') return;
     const directory = event.directory ?? effectiveDirectory;
     const projectRef = resolvePlanRequestOwner(directory, event.projectId);
     if (!directory || !projectRef) return;
     useUIStore.getState().openProjectKnowledgePlan(directory, resolveProjectContextId(projectRef), event.planId);
-    });
-  }, [effectiveDirectory, enabled]);
+  }), [effectiveDirectory]);
 
-  // Tells agent browser control which project is on screen and which browser
-  // tab the user last had in front of them there; a session without a tab of
-  // its own may use that tab only when it is the user's and in its project.
-  const shownBrowserTabId = browserZone.activeTab?.mode === 'browser' ? browserZone.activeTab.id : null;
+  const storedBrowserTab = storedZones[browserZone.zone].activeTab;
+  const shownBrowserTabId = storedBrowserTab?.mode === 'browser' ? storedBrowserTab.id : null;
   React.useEffect(() => {
-    setShownBrowserTab(directoryKey, enabled ? shownBrowserTabId : null);
-  }, [directoryKey, enabled, shownBrowserTabId]);
+    setShownBrowserTab(directoryKey, shownBrowserTabId);
+  }, [directoryKey, shownBrowserTabId]);
 
-  const fileActiveTab = fileZone.activeTab;
+  const fileActiveTab = storedZones[fileZone.zone].activeTab;
   React.useEffect(() => {
     if (!contentDirectory || fileActiveTab?.mode !== 'file' || !fileActiveTab.targetPath) {
       return;
     }
-    // The editor reads its file under the folder the panel shows. A draft waiting for a space
-    // shows only the space's files, so a tab opened on this computer's before stays empty; and a
-    // tab the draft opened in the space stays empty in the project's other chats.
     const sameSide = spaceIdOfDirectory(fileActiveTab.targetPath) === spaceIdOfDirectory(contentDirectory);
     setSelectedFilePath(normalizeContextPanelDirectoryKey(contentDirectory), fileActiveTab.targetPath, { allowOutsideRoot: !draftSpace && sameSide });
   }, [contentDirectory, draftSpace, fileActiveTab, setSelectedFilePath]);
@@ -461,28 +338,15 @@ export const ContextSurfacePanes: React.FC<{
     [tabs],
   );
   const hasFileTabs = React.useMemo(() => tabs.some((tab) => tab.mode === 'file'), [tabs]);
-  // The editor column is shown for an open file unless the user hid it; the
-  // tree never hides alongside it, so a hidden tree forces the editor back.
   const showsEditor = hasOpenEditorFile && (contextEditorVisible || !contextEditorTreeVisible);
   const isFileTabActive = fileZone.activeTab?.mode === 'file';
 
-  // The editor's Cmd/Ctrl+W and its unsaved-changes prompt close the file's
-  // tab here, so the strip and the next file follow as with the close button.
   const handleCloseEditorFile = React.useCallback((filePath: string) => {
     if (directoryKey) closeContextFile(directoryKey, filePath);
   }, [closeContextFile, directoryKey]);
-  const setFileEditorSlotRef = React.useCallback((element: HTMLDivElement | null) => {
-    onFileEditorSlotChange?.(element);
-  }, [onFileEditorSlotChange]);
-  React.useEffect(() => {
-    registerFileEditorCloseHandler?.(fileActiveTab?.mode === 'file' ? handleCloseEditorFile : null);
-    return () => registerFileEditorCloseHandler?.(null);
-  }, [fileActiveTab?.mode, handleCloseEditorFile, registerFileEditorCloseHandler]);
 
   const chatActiveTab = chatZone.isOpen && chatZone.activeTab?.mode === 'chat' ? chatZone.activeTab : null;
   const activeChatSessionID = chatActiveTab ? getSessionIDFromDedupeKey(chatActiveTab.dedupeKey) : null;
-  // A chat opened from another project (or Chat) carries its own directory;
-  // tabs opened without one (subtasks, reviews) belong to this panel's.
   const activeChatDirectory = React.useMemo(() => {
     const own = chatActiveTab?.targetDirectory ? normalizeContextPanelDirectoryKey(chatActiveTab.targetDirectory) : '';
     return own || directoryKey || null;
@@ -522,6 +386,22 @@ export const ContextSurfacePanes: React.FC<{
     };
   }, [activeChatDirectory, activeChatSessionID]);
 
+  const gitTabIsGit = gitZone.activeTab?.mode === 'git';
+  const gitTabTargetPath = gitZone.activeTab?.targetPath;
+  const gitTabDiffScope = gitZone.activeTab?.diffScope;
+  const handleGitScopeChange = React.useCallback((nextScope: PendingDiffScope) => {
+    if (!directoryKey || !gitTabIsGit || gitTabDiffScope === nextScope) {
+      return;
+    }
+
+    openContextPanelTab(directoryKey, {
+      mode: 'git',
+      targetPath: gitTabTargetPath,
+      stagedDiff: nextScope === 'staged',
+      diffScope: nextScope,
+    });
+  }, [directoryKey, gitTabDiffScope, gitTabIsGit, gitTabTargetPath, openContextPanelTab]);
+
   const diffActiveTab = diffZone.activeTab;
   const handleDiffScopeChange = React.useCallback((nextScope: PendingDiffScope) => {
     if (!directoryKey || diffActiveTab?.mode !== 'diff') {
@@ -541,13 +421,26 @@ export const ContextSurfacePanes: React.FC<{
   React.useEffect(() => {
     if (visibleBrowserTabId && directoryKey) wakeBrowserTab(directoryKey, visibleBrowserTabId);
   }, [directoryKey, visibleBrowserTabId, wakeBrowserTab]);
-  // The browser tabs agents can reach: this project's, and every other
-  // project's agent tabs, so a session working in a project the user is not
-  // looking at keeps its page. The user's own tabs in other projects stay
-  // loaded while among the most recently used, and are left out otherwise.
-  // Sorted by directory and tab id, an order that neither the project on
-  // screen nor the store's own reordering of directories can change: a moved
-  // webview reloads its page.
+  const shownBrowserTabKey = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    shownBrowserTabKey.current = visibleBrowserTabId && directoryKey ? browserTabRenderKey(directoryKey, visibleBrowserTabId) : null;
+  }, [directoryKey, visibleBrowserTabId]);
+  React.useEffect(() => {
+    const sweep = () => {
+      const now = Date.now();
+      const lastUsed = browserTabLastUsed.current;
+      if (shownBrowserTabKey.current) lastUsed.set(shownBrowserTabKey.current, now);
+      const agentTabs = new Set<string>();
+      for (const [directory, directoryState] of Object.entries(useUIStore.getState().contextPanelByDirectory)) {
+        for (const tab of directoryState.tabs) {
+          if (tab.mode === 'browser' && tab.ownerSessionId !== null) agentTabs.add(browserTabRenderKey(directory, tab.id));
+        }
+      }
+      setRecentBrowserTabs((current) => dropIdleAgentTabs(current, agentTabs, lastUsed, now - AGENT_TAB_IDLE_MS));
+    };
+    const interval = window.setInterval(sweep, AGENT_TAB_IDLE_SWEEP_MS);
+    return () => window.clearInterval(interval);
+  }, []);
   const { loadedBrowserTabs, sleepingBrowserTabs } = React.useMemo(() => {
     const recent = new Set(recentBrowserTabs);
     const openUserTabs = new Set<string>();
@@ -576,8 +469,6 @@ export const ContextSurfacePanes: React.FC<{
     return { loadedBrowserTabs: loaded, sleepingBrowserTabs: sleeping };
   }, [contextPanelByDirectory, directoryKey, liveBrowserTabLimit, recentBrowserTabs, visibleBrowserTabId]);
   React.useEffect(() => {
-    // Only a Chromium host mounts views that agents can drive, so only it may
-    // offer to wake a tab; anywhere else a claimed action could never run.
     if (!window.__OPENCHAMBER_ELECTRON__) return;
     const unregister = sleepingBrowserTabs.map((tab) => registerSleepingBrowserTab({
       tabId: tab.id,
@@ -589,21 +480,20 @@ export const ContextSurfacePanes: React.FC<{
     return () => unregister.forEach((release) => release());
   }, [sleepingBrowserTabs, wakeBrowserTab]);
 
+  const gitTab = React.useMemo(() => tabs.find((tab) => tab.mode === 'git') ?? null, [tabs]);
   const diffTabs = React.useMemo(() => tabs.filter((tab) => tab.mode === 'diff'), [tabs]);
   const terminalTab = React.useMemo(
     () => tabs.find((tab) => tab.mode === 'terminal') ?? null,
     [tabs],
   );
-  // Keep-alive: the walkthrough holds reading progress and scroll position that
-  // a remount would silently throw away.
   const walkthroughTab = React.useMemo(() => tabs.find((tab) => tab.mode === 'walkthrough') ?? null, [tabs]);
   const pluginTabs = React.useMemo(() => tabs.filter((tab) => isPluginContextPanelMode(tab.mode)), [tabs]);
+  const pageTabs = React.useMemo(() => tabs.filter((tab) => tab.mode === 'pages' && tab.targetPath), [tabs]);
   const guests = useGuestsStore((state) => state.guests);
   const surfaceGuestIds = React.useMemo(
     () => new Set(guests.filter(guestHasSharedSurface).map((guest) => guest.id)),
     [guests],
   );
-  // Surface extensions that also ship a page: it is docked to one edge of the picture.
   const surfaceDockings = React.useMemo(() => {
     const dockings = new Map<string, GuestSurfaceDocking>();
     for (const guest of guests) {
@@ -613,23 +503,24 @@ export const ContextSurfacePanes: React.FC<{
     return dockings;
   }, [guests]);
 
-  // A terminal tab dragged out of the terminal's own strip moves the terminal.
   const terminalZoneOfPlacement = terminalZone.zone;
   const terminalDragOut = React.useCallback((isOutside: (point: { x: number; y: number }) => boolean) => {
     const gesture = startZoneDragGesture({ mode: 'terminal', label: t('layout.mainTab.terminal'), from: terminalZoneOfPlacement }, isOutside);
     return { finish: () => gesture.finish(directoryKey), cancel: gesture.cancel };
   }, [directoryKey, t, terminalZoneOfPlacement]);
 
-  // The header slot goes to the pane on screen in its zone only.
   const headerSlotFor = (zone: ContextZone, active: boolean): HTMLElement | null => (active ? headerSlots[zone] : null);
-  const fileEditorVisible = enabled && !contentHidden(fileZone.zone) && isFileTabActive && showsEditor;
-  const fileEditorInteractive = enabled && interactive[fileZone.zone];
-  React.useEffect(() => {
-    onFileEditorVisibleChange?.(fileEditorVisible);
-  }, [fileEditorVisible, onFileEditorVisibleChange]);
-  React.useEffect(() => {
-    onFileEditorInteractiveChange?.(fileEditorInteractive);
-  }, [fileEditorInteractive, onFileEditorInteractiveChange]);
+
+
+  const [seenPluginTabs, setSeenPluginTabs] = React.useState<ReadonlySet<string>>(() => new Set());
+  const newlyShownPluginTabs = [...pluginTabs, ...pageTabs].filter((tab) => {
+    if (seenPluginTabs.has(tab.id)) return false;
+    const zone = zoneFor(tab.mode);
+    return zone.isOpen && zone.activeTab?.id === tab.id;
+  });
+  if (newlyShownPluginTabs.length > 0) {
+    setSeenPluginTabs(new Set([...seenPluginTabs, ...newlyShownPluginTabs.map((tab) => tab.id)]));
+  }
 
   return (
     <>
@@ -639,22 +530,14 @@ export const ContextSurfacePanes: React.FC<{
           interactive={interactive[fileZone.zone]}
           isOpen={fileZone.isOpen}
           hidden={contentHidden(fileZone.zone)}
-          directoryKey={directoryKey}
           className={cn('absolute inset-0 flex', fileTreeSide === 'left' && 'flex-row-reverse', isFileTabActive ? 'flex' : 'hidden')}
         >
           {spacePreparing ? (
             <div className="h-full min-w-0 flex-1"><SpacePreparing /></div>
           ) : hasOpenEditorFile || !contextEditorTreeVisible ? (
-            // Hidden rather than unmounted so a hidden editor keeps its state.
             <div className={cn('h-full min-w-0 flex-1', hasOpenEditorFile && !showsEditor && 'hidden')}>
               {hasOpenEditorFile ? (
-                externalFileEditor ? (
-                  <div ref={setFileEditorSlotRef} className="h-full min-w-0 flex-1" />
-                ) : (
-                  <React.Suspense fallback={null}>
-                    <FilesView mode="editor-only" visible={fileEditorVisible} onCloseFile={handleCloseEditorFile} />
-                  </React.Suspense>
-                )
+                <React.Suspense fallback={null}><FilesView visible={!contentHidden(fileZone.zone) && isFileTabActive && showsEditor} onCloseFile={handleCloseEditorFile} /></React.Suspense>
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <Icon name="file-code" className="h-12 w-12 text-muted-foreground/50" />
@@ -664,14 +547,11 @@ export const ContextSurfacePanes: React.FC<{
               )}
             </div>
           ) : null}
-          {spacePreparing ? null : <EditorTreeColumn visible={contextEditorTreeVisible} active={fileZone.isOpen && isFileTabActive} fill={!showsEditor} side={fileTreeSide} />}
+          {spacePreparing ? null : <EditorTreeColumn visible={contextEditorTreeVisible} active={fileZone.isOpen && isFileTabActive} fill={!showsEditor} stretch={fileZone.zone === 'bottom'} side={fileTreeSide} />}
         </ZonePane>
       ) : null}
       {chatActiveTab && activeChatSessionID && activeChatPinnedSession ? (
-        // The chat renders in this app, pinned to its session: it shares
-        // the app's connection, stores and theme, and opens like a session
-        // switch instead of booting a second app.
-        <ZonePane key={chatActiveTab.id} zone={chatZone.zone} interactive={interactive[chatZone.zone]} isOpen={chatZone.isOpen} hidden={contentHidden(chatZone.zone)} directoryKey={directoryKey} className="absolute inset-0 bg-background">
+        <ZonePane key={chatActiveTab.id} zone={chatZone.zone} interactive={interactive[chatZone.zone]} isOpen={chatZone.isOpen} hidden={contentHidden(chatZone.zone)} className="absolute inset-0 bg-background">
           <section
             aria-label={t('contextPanel.iframe.sessionChatTitle', { sessionID: activeChatSessionID })}
             className="h-full"
@@ -685,31 +565,21 @@ export const ContextSurfacePanes: React.FC<{
       ) : null}
       {loadedBrowserTabs.map((tab) => {
         const shown = tab.directory === directoryKey && browserZone.activeTab?.id === tab.id;
-        // A tab of the draft on screen browses the space it waits for once the space runs.
         const siteDirectory = tab.directory === directoryKey ? draftSpaceDirectory ?? tab.directory : tab.directory;
         return (
           <ZonePane
-            // Keyed by the directory as well: a tab of the next directory with the
-            // same id is another tab, with its own view and its own session. Kept
-            // on the same instance, the view went on showing the previous
-            // directory's page, and a space's page would run in the host's
-            // session instead of the space's own.
             key={browserTabRenderKey(tab.directory, tab.id)}
             zone={browserZone.zone}
             interactive={interactive[browserZone.zone]}
             isOpen={browserZone.isOpen}
             hidden={contentHidden(browserZone.zone)}
-            directoryKey={directoryKey}
-            // Invisible rather than display:none, so a background tab the agent
-            // is working keeps its layout and its snapshots read a real page.
             className={cn('absolute inset-0', !shown && 'invisible pointer-events-none')}
           >
             <div className="h-full" aria-hidden={!shown || undefined}>
               <PauseClock paused={!shown}>
               {tab.directory === directoryKey && spacePreparing ? <SpacePreparing /> : (
                 <BrowserPane
-                  // Remounted when the space starts: its page runs in the space's own session.
-                  key={siteDirectory}
+                  key={tab.ownerSessionId !== null && !agentBrowserSharesLogins ? `${siteDirectory}\u0000agent` : siteDirectory}
                   initialUrl={tab.targetPath ?? ''}
                   directory={tab.directory}
                   siteDirectory={siteDirectory}
@@ -723,6 +593,27 @@ export const ContextSurfacePanes: React.FC<{
           </ZonePane>
         );
       })}
+      {gitTab ? (
+        <ZonePane
+          key={gitTab.id}
+          zone={gitZone.zone}
+          interactive={interactive[gitZone.zone]}
+          isOpen={gitZone.isOpen}
+          hidden={contentHidden(gitZone.zone)}
+          className={cn('absolute inset-0', gitZone.activeTab?.id !== gitTab.id && 'hidden')}
+        >
+          <React.Suspense fallback={null}>
+            <ContextPanelHeaderSlotProvider value={headerSlotFor(gitZone.zone, gitZone.activeTab?.id === gitTab.id)}>
+              <GitView
+                isActive={gitZone.isOpen && gitZone.activeTab?.id === gitTab.id}
+                diffScope={gitTab.diffScope ?? (gitTab.stagedDiff ? 'staged' : null)}
+                onDiffScopeChange={handleGitScopeChange}
+                targetFilePath={gitTab.targetPath}
+              />
+            </ContextPanelHeaderSlotProvider>
+          </React.Suspense>
+        </ZonePane>
+      ) : null}
       {diffTabs.map((tab) => {
         const active = diffZone.activeTab?.id === tab.id;
         return (
@@ -732,7 +623,6 @@ export const ContextSurfacePanes: React.FC<{
             interactive={interactive[diffZone.zone]}
             isOpen={diffZone.isOpen}
             hidden={contentHidden(diffZone.zone)}
-            directoryKey={directoryKey}
             className={cn('absolute inset-0', !active && 'hidden')}
           >
             <React.Suspense fallback={null}>
@@ -760,7 +650,6 @@ export const ContextSurfacePanes: React.FC<{
           interactive={interactive[terminalZone.zone]}
           isOpen={terminalZone.isOpen}
           hidden={contentHidden(terminalZone.zone)}
-          directoryKey={directoryKey}
           className={cn('absolute inset-0', terminalZone.activeTab?.mode === 'terminal' ? 'block' : 'hidden')}
         >
           <ContextPanelHeaderSlotProvider value={headerSlotFor(terminalZone.zone, terminalZone.activeTab?.mode === 'terminal')}>
@@ -780,7 +669,6 @@ export const ContextSurfacePanes: React.FC<{
           interactive={interactive[walkthroughZone.zone]}
           isOpen={walkthroughZone.isOpen}
           hidden={contentHidden(walkthroughZone.zone)}
-          directoryKey={directoryKey}
           className={cn('absolute inset-0', walkthroughZone.activeTab?.mode === 'walkthrough' ? 'block' : 'hidden')}
         >
           <React.Suspense fallback={null}>
@@ -790,17 +678,28 @@ export const ContextSurfacePanes: React.FC<{
           </React.Suspense>
         </ZonePane>
       ) : null}
+      {pageTabs.map((tab) => {
+        const pageZone = zoneFor(tab.mode);
+        if (!seenPluginTabs.has(tab.id) || !tab.targetPath) return null;
+        return (
+          <ZonePane
+            key={tab.id}
+            zone={pageZone.zone}
+            interactive={interactive[pageZone.zone]}
+            isOpen={pageZone.isOpen}
+            hidden={contentHidden(pageZone.zone)}
+            className={cn('absolute inset-0', pageZone.activeTab?.id === tab.id ? 'block' : 'hidden')}
+          >
+            <ReceivedPagePanel receivedId={tab.targetPath} />
+          </ZonePane>
+        );
+      })}
       {pluginTabs.map((tab) => {
         if (!isPluginContextPanelMode(tab.mode)) return null;
         const pluginZone = zoneFor(tab.mode);
-        // A shared-surface extension's picture is drawn by the host and
-        // mounted only while shown, so an unwatched surface holds no socket
-        // and its service can idle out. Its own page, when it has one, is
-        // docked to one edge of the picture and stays mounted like any
-        // panel iframe.
+        if (!seenPluginTabs.has(tab.id)) return null;
         const guestId = pluginIdFromMode(tab.mode);
         const sharedSurface = surfaceGuestIds.has(guestId);
-        const mobileResourceMonitorSurface = isMobileSurfaceRuntime() && guestId === RESOURCE_MONITOR_GUEST_ID;
         const docking = surfaceDockings.get(guestId);
         const shown = pluginZone.activeTab?.id === tab.id;
         const surfaceMounted = shown && pluginZone.isOpen;
@@ -812,31 +711,10 @@ export const ContextSurfacePanes: React.FC<{
             interactive={interactive[pluginZone.zone]}
             isOpen={pluginZone.isOpen}
             hidden={contentHidden(pluginZone.zone)}
-            directoryKey={directoryKey}
             className={cn('absolute inset-0', shown ? 'block' : 'hidden')}
           >
             <React.Suspense fallback={null}>
-              {mobileResourceMonitorSurface ? (
-                mobileResourceMonitor ? (
-                  <MobileResourceMonitorPane
-                    key={`${mobileResourceMonitor.runtimeKey}:${tab.id}`}
-                    {...mobileResourceMonitor}
-                    workspaceOpen={surfaceMounted && !contentHidden(pluginZone.zone)}
-                    tab={RESOURCE_MONITOR_WORKSPACE_TAB}
-                  />
-                ) : null
-              ) : !sharedSurface ? (
-                <PluginPane mode={tab.mode} />
-              ) : !docking ? (
-                <GuestSurfacePane mode={tab.mode} />
-              ) : (
-                <div className={cn('flex h-full', DOCK_LAYOUT[docking.dock].container)}>
-                  <DockedGuestPage mode={tab.mode} docking={docking} />
-                  <div className="min-h-0 min-w-0 flex-1">
-                    {surfaceMounted ? <GuestSurfacePane mode={tab.mode} /> : null}
-                  </div>
-                </div>
-              )}
+              <GuestPanelContent mode={tab.mode} sharedSurface={sharedSurface} docking={docking ?? null} surfaceMounted={surfaceMounted} panelOpen={Boolean(panelState && getZoneView(panelState, pluginZone.zone).isOpen) || isZoneDisplaced(directoryKey, pluginZone.zone)} />
             </React.Suspense>
           </ZonePane>
         );

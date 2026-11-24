@@ -62,9 +62,11 @@ describe('limit failure classification', () => {
     expect(classifyLimitFailure(quotaReport(), NOW)).toEqual({ resetAt: NOW + DEFAULT_EXHAUSTION_MS });
   });
 
-  it('counts OpenCode free-tier exhaustion as a quota error', () => {
-    const freeLimit = quotaReport({ providerID: 'opencode', error: { type: 'provider.free-limit', message: '', body: null } });
-    expect(classifyLimitFailure(freeLimit, NOW)).toEqual({ resetAt: NOW + DEFAULT_EXHAUSTION_MS });
+  it('counts OpenCode free-tier exhaustion and Console spend limits as quota errors', () => {
+    for (const type of ['provider.free-limit', 'provider.budget-limit', 'provider.model-budget-limit']) {
+      const report = quotaReport({ providerID: 'opencode', error: { type, message: '', body: null } });
+      expect(classifyLimitFailure(report, NOW)).toEqual({ resetAt: NOW + DEFAULT_EXHAUSTION_MS });
+    }
   });
 
   it('takes the reset from retryAfterMs before the body, and ignores a zero wait', () => {
@@ -126,6 +128,18 @@ describe('limit failover decisions', () => {
   it('leaves a provider the user did not opt in alone', async () => {
     const { runtime } = createRuntime({ settings: { accountSwitchProviders: ['openai'] } });
     await expect(runtime.decide(quotaReport())).resolves.toEqual({ action: 'none' });
+  });
+
+  it('ignores invalid stored selections and non-array account settings', async () => {
+    const { runtime } = createRuntime({
+      settings: { accountSwitchProviders: 'anthropic', fallbackModel: 123, fallbackVariant: {} },
+    });
+    await expect(runtime.decide(quotaReport())).resolves.toEqual({ action: 'none' });
+    const fallback = createRuntime({
+      settings: { fallbackModel: 'openai/gpt-5.6', fallbackVariant: 123 },
+    });
+    await expect(fallback.runtime.decide(quotaReport()))
+      .resolves.toMatchObject({ action: 'switch-model', model: { providerID: 'openai', id: 'gpt-5.6' } });
   });
 
   it('ignores a short throttle', async () => {
@@ -404,6 +418,8 @@ describe('limit failover plugin', () => {
 
       await hooks.retry(retryEvent('provider.free-limit'));
       expect(JSON.parse(fetchMock.mock.calls[0][1].body).error.type).toBe('provider.free-limit');
+      await hooks.retry(retryEvent('provider.model-budget-limit'));
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body).error.type).toBe('provider.model-budget-limit');
 
       const none = retryEvent();
       await hooks.retry(none);

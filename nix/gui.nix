@@ -5,8 +5,9 @@
 #
 # Recipe parity with the AppImage build:
 #   1. build:web-assets    -> done by openchamberCore (packages/web build)
-#   2. prepare:opencode-cli -> opencodeCli: the OpenCode CLI built from
-#                             upstream's flake at the pinned tag
+#   2. prepare:opencode-server -> replaced by opencodeCli on the launcher's
+#                             PATH: the OpenCode CLI built from upstream's
+#                             flake at the pinned tag (see runtimePath)
 #   3. bundle:main         -> bun ./scripts/bundle-main.mjs
 #   4. rebuild:native      -> node-pty rebuilt against the Electron headers
 #   5. electron-builder    -> replaced by a plain Electron tree at
@@ -50,9 +51,13 @@
 }:
 
 let
-  # The desktop prefers its bundled OpenCode CLI over PATH, so nixpkgs
-  # opencode is deliberately not injected here (it is a different major).
+  # The release desktop bundles OpenCode's server (packages/electron/opencode-server);
+  # this build ships none, so the backend runs the CLI built from the pinned
+  # upstream tag: from PATH through the launcher, and on macOS also through
+  # LSEnvironment in Info.plist for Finder launches (see installPhase).
+  # nixpkgs' own opencode is a different major and stays out.
   runtimePath = lib.makeBinPath [
+    opencodeCli
     git
     openssh
     nodejs
@@ -66,12 +71,6 @@ let
     gnutar
     bzip2
   ];
-
-  # Must match the tag the opencode flake input is pinned to in flake.nix;
-  # asserted against the staged binary below.
-  opencodeCliVersion =
-    (builtins.fromJSON (builtins.readFile "${self}/packages/electron/package.json"))
-    .opencodeCli.version;
 
   desktopItem = makeDesktopItem {
     name = "openchamber";
@@ -132,20 +131,57 @@ stdenv.mkDerivation {
   '';
 
   installPhase = ''
-    tree="$out/share/openchamber"
-    mkdir -p "$tree/resources"
-
-    # Copy the nixpkgs Electron dist and rename the executable; the renamed
-    # binary is what makes Electron treat this as a packaged app
-    # (app.isPackaged, process.resourcesPath), matching the AppImage.
-    cp -a "${electron.dist}"/. "$tree/"
-    chmod -R u+w "$tree"
-    mv "$tree/electron" "$tree/openchamber"
+    ${if stdenv.hostPlatform.isDarwin then ''
+      mkdir -p "$out/Applications"
+      cp -a "${electron.dist}/Electron.app" "$out/Applications/OpenChamber.app"
+      chmod -R u+w "$out/Applications/OpenChamber.app"
+      tree="$out/Applications/OpenChamber.app/Contents"
+      resources="$tree/Resources"
+      mv "$tree/MacOS/Electron" "$tree/MacOS/OpenChamber"
+      executable="$tree/MacOS/OpenChamber"
+      cp "${self}/packages/electron/resources/icons/icon.icns" "$resources/openchamber.icns"
+      python3 - "$tree/Info.plist" "${self}/packages/electron/package.json" <<'PY'
+    import json
+    import plistlib
+    import sys
+    path = sys.argv[1]
+    with open(sys.argv[2]) as handle:
+        package = json.load(handle)
+    with open(path, "rb") as handle:
+        info = plistlib.load(handle)
+    info.update(
+        CFBundleName="OpenChamber",
+        CFBundleDisplayName="OpenChamber",
+        CFBundleExecutable="OpenChamber",
+        CFBundleIdentifier=package["build"]["appId"],
+        CFBundleIconFile="openchamber.icns",
+        CFBundleShortVersionString="${version}",
+        CFBundleVersion="${version}",
+        CFBundleURLTypes=[dict(CFBundleURLName="OpenChamber", CFBundleURLSchemes=["openchamber"])],
+        NSLocalNetworkUsageDescription=package["build"]["mac"]["extendInfo"]["NSLocalNetworkUsageDescription"],
+        NSAppleEventsUsageDescription=package["build"]["mac"]["extendInfo"]["NSAppleEventsUsageDescription"],
+        # Finder and openchamber:// links start this executable directly, past the
+        # wrapper's PATH, so name the pinned CLI here too. Settings still win.
+        LSEnvironment=dict(OPENCODE_BINARY="${opencodeCli}/bin/opencode"),
+    )
+    with open(path, "wb") as handle:
+        plistlib.dump(info, handle)
+    PY
+    '' else ''
+      tree="$out/share/openchamber"
+      mkdir -p "$tree"
+      cp -a "${electron.dist}"/. "$tree/"
+      chmod -R u+w "$tree"
+      mv "$tree/electron" "$tree/openchamber"
+      resources="$tree/resources"
+      executable="$tree/openchamber"
+    ''}
+    mkdir -p "$resources"
 
     # resources/app = the unpacked equivalent of app.asar: the electron
     # package.json (main: dist-bundle/entry.mjs), the bundled main process,
     # preload, and the production node_modules.
-    app="$tree/resources/app"
+    app="$resources/app"
     mkdir -p "$app"
     cp "${self}/packages/electron/package.json" "$app/package.json"
     cp -a ./app/packages/electron/dist-bundle "$app/dist-bundle"
@@ -163,40 +199,28 @@ stdenv.mkDerivation {
     ln -s ../../packages/sdk "$app/node_modules/@openchamber/sdk"
 
     # extraResources (same set as the electron-builder config).
-    cp -a ./app/packages/web/dist "$tree/resources/web-dist"
-    mkdir -p "$tree/resources/icons"
+    cp -a ./app/packages/web/dist "$resources/web-dist"
+    mkdir -p "$resources/icons"
     cp -a "${self}/packages/electron/resources/icons/icon.png" \
       "${self}/packages/electron/resources/icons/app-icon.png" \
-      "${self}/packages/electron/resources/icons/tray" "$tree/resources/icons/"
-    mkdir -p "$tree/resources/opencode-cli"
-    cp "${opencodeCli}/bin/opencode" "$tree/resources/opencode-cli/opencode"
-    chmod 0755 "$tree/resources/opencode-cli/opencode"
-
-    # Pin invariant: the bundled CLI must be the version
-    # packages/electron/package.json asks for (upstream's flake appends the
-    # git rev, hence the substring match). The CLI needs a writable HOME
-    # even for --version.
-    stagedVersion="$(
-      HOME="$(mktemp -d)" OPENCODE_DISABLE_MODELS_FETCH=1 "$tree/resources/opencode-cli/opencode" --version 2>/dev/null
-    )"
-    case "$stagedVersion" in
-      *"v${opencodeCliVersion}"*) ;;
-      *)
-        echo "opencode CLI version mismatch: staged '$stagedVersion', want ${opencodeCliVersion}"
-        exit 1
-        ;;
-    esac
-
+      "${self}/packages/electron/resources/icons/tray" "$resources/icons/"
     mkdir -p "$out/bin"
-    makeWrapper "$tree/openchamber" "$out/bin/openchamber-desktop" \
+    platformFlags=()
+    ${lib.optionalString stdenv.hostPlatform.isLinux ''
+    platformFlags=(
+      --set CHROME_DEVEL_SANDBOX "$tree/chrome-sandbox"
+      --set-default ELECTRON_OZONE_PLATFORM_HINT "${ozonePlatformHint}"
+    )
+    ''}
+    makeWrapper "$executable" "$out/bin/openchamber-desktop" \
       --prefix PATH : "${runtimePath}" \
-      --set CHROME_DEVEL_SANDBOX "$tree/chrome-sandbox" \
       --set NODE_ENV production \
-      --set-default ELECTRON_OZONE_PLATFORM_HINT "${ozonePlatformHint}" \
+      "''${platformFlags[@]}" \
       ${lib.strings.concatStringsSep " " (
         map (flag: "--add-flags ${lib.strings.escapeShellArg flag}") extraCommandLineFlags
       )}
 
+    ${lib.optionalString stdenv.hostPlatform.isLinux ''
     # Desktop identity, same as the AppImage: executable openchamber, desktop
     # entry openchamber.desktop, StartupWMClass=openchamber.
     install -Dm644 "${desktopItem}/share/applications/openchamber.desktop" \
@@ -205,6 +229,13 @@ stdenv.mkDerivation {
       "$out/share/icons/hicolor/512x512/apps/openchamber.png"
     install -Dm644 "${self}/packages/electron/resources/icons/app-icon.png" \
       "$out/share/pixmaps/openchamber.png"
+    ''}
+    ${lib.optionalString stdenv.hostPlatform.isDarwin ''
+    # Changing the app bundle invalidates Electron's resource seal.
+    /usr/bin/codesign --force --deep --sign - \
+      --entitlements "${self}/packages/electron/resources/entitlements.mac.plist" \
+      "$out/Applications/OpenChamber.app"
+    ''}
   '';
 
   # Prebuilt Electron tree plus plain JS: keep everything pristine.
@@ -219,7 +250,10 @@ stdenv.mkDerivation {
     homepage = "https://github.com/openchamber/openchamber";
     license = lib.licenses.mit;
     mainProgram = "openchamber-desktop";
-    # x86_64-linux only: the aarch64 dependency hash is unverified.
-    platforms = [ "x86_64-linux" ];
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
   };
 }

@@ -1,89 +1,101 @@
-/**
- * The tabs of the phone's workspace drawer (and the tablet's workspace panel),
- * in their default order. The user's order and hidden set are stored per
- * device in `useUIStore`; both hold plain ids so a tab added in a later
- * release shows up for everyone, at the end of a saved order.
- */
-const DEFAULT_MOBILE_WORKSPACE_TABS = ['changes', 'files', 'terminal', 'notes', 'mcp'] as const;
-export const RESOURCE_MONITOR_WORKSPACE_TAB = 'resource-monitor' as const;
+import { isCapacitorApp } from '@/lib/platform';
+import { isPluginContextPanelMode, type PluginContextPanelMode } from '@/lib/surfaces/modes';
 
-export type MobileWorkspaceTab = (typeof DEFAULT_MOBILE_WORKSPACE_TABS)[number] | typeof RESOURCE_MONITOR_WORKSPACE_TAB;
+const ALL_BUILT_IN_MOBILE_WORKSPACE_TABS = ['status', 'changes', 'files', 'terminal', 'preview', 'notes'] as const;
 
-const availableMobileWorkspaceTabs = (includeResourceMonitor: boolean): MobileWorkspaceTab[] => (
-  includeResourceMonitor
-    ? [...DEFAULT_MOBILE_WORKSPACE_TABS, RESOURCE_MONITOR_WORKSPACE_TAB]
-    : [...DEFAULT_MOBILE_WORKSPACE_TABS]
+export type BuiltInMobileWorkspaceTab = (typeof ALL_BUILT_IN_MOBILE_WORKSPACE_TABS)[number];
+
+const builtInMobileWorkspaceTabs = (): readonly BuiltInMobileWorkspaceTab[] => (
+  isCapacitorApp() ? ALL_BUILT_IN_MOBILE_WORKSPACE_TABS : ALL_BUILT_IN_MOBILE_WORKSPACE_TABS.filter((id) => id !== 'preview')
 );
+export type MobileWorkspaceTab = OrderedMobileWorkspaceTab | 'pages';
 
-const isMobileWorkspaceTab = (id: string, includeResourceMonitor: boolean): id is MobileWorkspaceTab =>
-  availableMobileWorkspaceTabs(includeResourceMonitor).some((tab) => tab === id);
+type OrderedMobileWorkspaceTab = BuiltInMobileWorkspaceTab | PluginContextPanelMode;
 
-/** Every tab in the user's order; tabs the saved order does not name follow in default order. */
+const isBuiltInMobileWorkspaceTab = (id: string): id is BuiltInMobileWorkspaceTab =>
+  (builtInMobileWorkspaceTabs() as readonly string[]).includes(id);
+
+const NO_EXTENSION_TABS: readonly PluginContextPanelMode[] = [];
+
 export const orderMobileWorkspaceTabs = (
   order: readonly string[],
-  includeResourceMonitor = false,
-): MobileWorkspaceTab[] => {
-  const available = availableMobileWorkspaceTabs(includeResourceMonitor);
-  const ordered = order.filter((id) => isMobileWorkspaceTab(id, includeResourceMonitor))
-    .filter((id, index, all) => all.indexOf(id) === index);
-  return [...ordered, ...available.filter((id) => !ordered.includes(id))];
+  extensions: readonly PluginContextPanelMode[] = NO_EXTENSION_TABS,
+): OrderedMobileWorkspaceTab[] => {
+  const known = (id: string): id is OrderedMobileWorkspaceTab => isBuiltInMobileWorkspaceTab(id)
+    || (isPluginContextPanelMode(id) && extensions.includes(id));
+  const ordered = order.filter(known).filter((id, index, all) => all.indexOf(id) === index);
+  const builtIns = builtInMobileWorkspaceTabs();
+  builtIns.forEach((id, index) => {
+    if (ordered.includes(id)) return;
+    const followers = builtIns.slice(index + 1)
+      .map((next) => ordered.indexOf(next))
+      .filter((position) => position >= 0);
+    ordered.splice(followers.length > 0 ? Math.min(...followers) : ordered.length, 0, id);
+  });
+  for (const id of extensions) {
+    if (!ordered.includes(id)) ordered.push(id);
+  }
+  return ordered;
 };
 
-/**
- * The tabs the user keeps, in order. Never empty: a saved set that hides every
- * tab (written by hand or by an older build) shows them all.
- */
+export const storedMobileWorkspaceTabOrder = (order: readonly string[], previous: readonly string[]): string[] => {
+  const extensionsIn = (ids: readonly string[]) => ids.filter(isPluginContextPanelMode);
+  const next: string[] = orderMobileWorkspaceTabs(order, extensionsIn(order));
+  const absent = new Set(extensionsIn(previous).filter((id) => !next.includes(id)));
+  if (absent.size === 0) return next;
+  const following = new Map<string | null, string[]>();
+  let anchor: string | null = null;
+  for (const id of previous) {
+    if (next.includes(id)) anchor = id;
+    else if (isPluginContextPanelMode(id) && absent.delete(id)) following.set(anchor, [...(following.get(anchor) ?? []), id]);
+  }
+  return [...(following.get(null) ?? []), ...next.flatMap((id) => [id, ...(following.get(id) ?? [])])];
+};
+
 export const shownMobileWorkspaceTabs = (
   order: readonly string[],
   hidden: readonly string[],
-  includeResourceMonitor = false,
-): MobileWorkspaceTab[] => {
-  const all = orderMobileWorkspaceTabs(order, includeResourceMonitor);
+  extensions: readonly PluginContextPanelMode[] = NO_EXTENSION_TABS,
+): OrderedMobileWorkspaceTab[] => {
+  const all = orderMobileWorkspaceTabs(order, extensions);
   const shown = all.filter((id) => !hidden.includes(id));
   return shown.length > 0 ? shown : all;
 };
 
-export const resolveMobileWorkspaceTab = (
-  current: MobileWorkspaceTab,
-  order: readonly string[],
-  hidden: readonly string[],
-  includeResourceMonitor = false,
-): MobileWorkspaceTab => {
-  const shown = shownMobileWorkspaceTabs(order, hidden, includeResourceMonitor);
-  return shown.includes(current) ? current : shown[0] ?? 'changes';
-};
-
-/**
- * The tabs the strip offers right now: the ones the user keeps, plus the open
- * tab while something opened it although it is hidden (a changed file tapped
- * in the chat opens Changes either way). It leaves the strip once the user
- * switches away.
- */
 export const stripMobileWorkspaceTabs = (
   order: readonly string[],
   hidden: readonly string[],
   active: MobileWorkspaceTab,
-  includeResourceMonitor = false,
+  extensions: readonly PluginContextPanelMode[] = NO_EXTENSION_TABS,
 ): MobileWorkspaceTab[] => {
-  const all = orderMobileWorkspaceTabs(order, includeResourceMonitor);
-  const shown = shownMobileWorkspaceTabs(order, hidden, includeResourceMonitor);
-  if (!all.includes(active)) return shown;
-  if (shown.includes(active)) return shown;
-  return all.filter((id) => id === active || shown.includes(id));
+  const shown = shownMobileWorkspaceTabs(order, hidden, extensions);
+  if (shown.some((id) => id === active)) return shown;
+  return orderMobileWorkspaceTabs(order, extensions).filter((id) => id === active || shown.includes(id));
 };
 
-export const shouldMountMobileResourceMonitorPane = (state: {
-  workspaceOpen: boolean;
-  surfaceVisible: boolean;
-  tab: MobileWorkspaceTab;
-  guestAvailable: boolean;
-  documentVisible: boolean;
-  nativeAppActive: boolean;
-}): boolean => (
-  state.workspaceOpen
-  && state.surfaceVisible
-  && state.tab === RESOURCE_MONITOR_WORKSPACE_TAB
-  && state.guestAvailable
-  && state.documentVisible
-  && state.nativeAppActive
-);
+export const withReceivedPagesTab = (tabs: readonly MobileWorkspaceTab[]): MobileWorkspaceTab[] => {
+  const next: MobileWorkspaceTab[] = tabs.filter((id) => id !== 'pages');
+  next.splice(next.indexOf('status') + 1, 0, 'pages');
+  return next;
+};
+
+export type MobileWorkspaceRequest =
+  | { tab: Exclude<MobileWorkspaceTab, 'changes'> }
+  | { tab: 'changes'; commit?: { directory: string } };
+
+type MobileWorkspaceOpener = (request: MobileWorkspaceRequest) => void;
+
+let workspaceOpener: MobileWorkspaceOpener | null = null;
+
+export const connectMobileWorkspaceOpener = (opener: MobileWorkspaceOpener): (() => void) => {
+  workspaceOpener = opener;
+  return () => {
+    if (workspaceOpener === opener) workspaceOpener = null;
+  };
+};
+
+export const openMobileWorkspace = (request: MobileWorkspaceRequest): boolean => {
+  if (!workspaceOpener) return false;
+  workspaceOpener(request);
+  return true;
+};

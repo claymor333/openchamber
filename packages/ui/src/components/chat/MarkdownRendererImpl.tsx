@@ -9,7 +9,9 @@ import {
   type HighlightResult,
   type StreamdownProps,
 } from 'streamdown';
+import type { Pluggable } from 'unified';
 import type { Part } from '@/lib/opencode/model';
+import type { Theme } from '@/types/theme';
 import { cn } from '@/lib/utils';
 import { useOptionalThemeSystem } from '@/contexts/useThemeSystem';
 import { getDefaultTheme } from '@/lib/theme/themes';
@@ -24,7 +26,16 @@ import { copyMarkdownToClipboard, copyTextToClipboard } from '@/lib/clipboard';
 import { getRuntimeKey, subscribeRuntimeEndpointChanged } from '@/lib/runtime-switch';
 import { FadeInOnReveal } from './message/FadeInOnReveal';
 import type { ToolPopupContent } from './message/types';
-import { getMarkdownProcessingOptions, markdownCjk, markdownMath } from './markdown/streamdownPlugins';
+import { getMarkdownCjk, getMarkdownProcessingOptions, markdownMath, remarkLiteralText } from './markdown/streamdownPlugins';
+import { parseMarkdownBlocksWithMath } from './markdown/mathBlocks';
+import { remarkEmojiShortcodes } from './markdown/remarkEmojiShortcodes';
+import { remarkRepositoryReferences } from './markdown/remarkRepositoryReferences';
+import { fenceUiBlocks } from './uiBlocks/taggedBlocks';
+import { useProgramCheck } from './uiBlocks/useUiBlockComponent';
+import type { EmojiShortcodes } from '@/lib/emoji/shortcodes';
+import type { RepositoryLinkContext } from '@/lib/source-control/repositoryLinks';
+import { guestLinksVersion, type GuestLinkRule } from '@/lib/guests/links';
+import { remarkGuestLinks } from './markdown/remarkGuestLinks';
 import { MarkdownMediaProvider, type MarkdownDocumentAssets } from './markdown/MarkdownMediaContext';
 import {
   MarkdownImage,
@@ -37,15 +48,21 @@ import {
   MarkdownPresentationContext,
   useMarkdownPresentation,
   type MermaidControls,
+  type FileReferenceSource,
 } from './markdown/MarkdownPresentationContext';
 import { MarkdownLink, MarkdownInlineCode } from './markdown/MarkdownLink';
 import { MarkdownCode } from './markdown/MarkdownCode';
 import { MarkdownTable, MarkdownTableCell } from './markdown/MarkdownTable';
 import { MarkdownMermaid } from './markdown/MarkdownMermaid';
+import { MarkdownSvg } from './markdown/MarkdownSvg';
+import { MarkdownUiBlock } from './markdown/MarkdownUiBlock';
+import { MarkdownBlockquote } from './markdown/MarkdownBlockquote';
 import { createMarkdownCodePlugin } from './markdown/streamdownCode';
-import { confirmCodePaths, confirmMarkdownFile, resolveMarkdownFile } from './markdown/markdownFileReferences';
+import { confirmCodePaths, confirmMarkdownFile, releaseFileReferenceTabStop, resolveMarkdownFile } from './markdown/markdownFileReferences';
 import { getMarkdownSyntaxVars } from './markdown/markdownSyntaxVars';
 import { splitFrontmatter } from './markdown/frontmatter';
+import { MarkdownWindow, MarkdownWindowContext } from './markdown/markdownWindow';
+import { WindowedMarkdownBlock } from './markdown/WindowedMarkdownBlock';
 import { FrontmatterProperties } from './markdown/FrontmatterProperties';
 import { isBareVideoUrl, markdownMediaCopySource, markdownMediaFilename } from './markdown/markdownVideo';
 
@@ -62,6 +79,7 @@ export interface MarkdownRendererProps {
   variant?: MarkdownVariant;
   onShowPopup?: (content: ToolPopupContent) => void;
   enableFileReferences?: boolean;
+  guestLinks?: readonly GuestLinkRule[] | null;
 }
 
 const defaultMermaidControls: MermaidControls = {
@@ -138,8 +156,8 @@ const components: Components = {
   video: ExportSafeVideo,
   p: MarkdownBodyParagraph,
   strong: ({ node: _node, ...props }) => <strong {...props} />,
-  li: ({ node: _node, ...props }) => <li {...props} dir="auto" />,
-  blockquote: ({ node: _node, ...props }) => <blockquote {...props} dir="auto" />,
+  li: ({ node: _node, ...props }) => <li dir="auto" {...props} />,
+  blockquote: MarkdownBlockquote,
   summary: ({ node: _node, children, ...props }) => (
     <summary {...props}>
       <span data-oc-disclosure-icon="" aria-hidden="true"><Icon name="arrow-right-s" className="size-3.5" /></span>
@@ -147,15 +165,14 @@ const components: Components = {
     </summary>
   ),
 };
-const renderers = [{ language: 'mermaid', component: MarkdownMermaid }];
+const renderers = [
+  { language: 'mermaid', component: MarkdownMermaid },
+  { language: 'openui-lang', component: MarkdownUiBlock },
+  { language: 'svg', component: MarkdownSvg },
+];
 const linkSafety = { enabled: false };
 const remend: StreamdownProps['remend'] = { linkMode: 'text-only', singleTilde: false };
-// Static mode renders the document whole and never reads the block split, but
-// Streamdown still computes it, running the marked lexer over the full text.
 const wholeDocument = (markdown: string) => [markdown];
-// Read once, when a block mounts. The value lives in a ref the provider keeps
-// for its lifetime: a context value that changed with every streamed update
-// re-rendered every block of the reply on each update.
 type BlockArrival = { active: boolean; firstNewIndex: number };
 const BlockArrivalContext = React.createContext<React.RefObject<BlockArrival>>({ current: { active: false, firstNewIndex: 0 } });
 type ArrivalStyle = React.CSSProperties & { '--oc-md-enter-delay': string };
@@ -163,11 +180,6 @@ const arrivalDelayStyle = (delay: number): ArrivalStyle => ({ '--oc-md-enter-del
 
 const MarkdownArrivalBlock = React.memo(function MarkdownArrivalBlock(props: BlockProps) {
   const arrivalRef = React.useContext(BlockArrivalContext);
-  // Only a block committed while the reply streams enters with the reveal; the
-  // first block and blocks present when the message mounted do not, so a full
-  // initial render does not shimmer. Several blocks committed in one update
-  // cascade by 55 ms each, at most four steps. The mount decision is kept
-  // across stream settlement and parent updates.
   const [delay] = React.useState(() => {
     const arrival = arrivalRef.current;
     return arrival.active && props.index > 0 && props.index >= arrival.firstNewIndex
@@ -212,7 +224,7 @@ function selectedCopyPayload(element: HTMLElement): { text: string; html: string
   if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null;
 
   const range = selection.getRangeAt(0);
-  if (!element.contains(range.startContainer) || !element.contains(range.endContainer)) return null;
+  if (!element.contains(range.startContainer)) return null;
 
   const containingCode = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('pre code');
   const code = containingCode(range.startContainer);
@@ -249,23 +261,32 @@ export interface MarkdownContentProps {
   mediaMode?: 'assistant' | 'local';
   isStreaming?: boolean;
   allowRawHtml?: boolean;
+  singleTilde?: boolean;
   directory?: string;
   settled?: boolean;
   sessionId?: string;
   messageId?: string;
   enableFileReferences?: boolean;
   disableLinkSafety?: boolean;
+  tableWidthScope?: string;
   loopbackPreview?: boolean;
   documentAssets?: MarkdownDocumentAssets;
   onShowPopup?: (content: ToolPopupContent) => void;
   mermaidControls?: MermaidControls;
-  allowMermaidWheelEvents?: boolean;
   purpose?: 'copy' | 'image';
+  chatTableExpansion?: boolean;
+  theme?: Theme;
   preparedHighlights?: ReadonlyMap<string, ReadonlyMap<string, HighlightResult>>;
   onExportCode?: (source: string, language: string) => void;
+  repositoryLinks?: RepositoryLinkContext | null;
+  emojiShortcodes?: EmojiShortcodes | null;
+  windowed?: boolean;
+  uiBlocks?: boolean;
+  svgFences?: boolean;
+  literalText?: boolean;
+  guestLinks?: readonly GuestLinkRule[] | null;
 }
 
-/** Shared screen/copy/image renderer. Streamdown owns the Markdown subtree. */
 export function MarkdownContent({
   content,
   variant = 'assistant',
@@ -274,43 +295,61 @@ export function MarkdownContent({
   mediaMode = 'local',
   isStreaming = false,
   allowRawHtml = false,
+  singleTilde = true,
   directory = '',
   settled = !isStreaming,
   sessionId,
   messageId,
   enableFileReferences = true,
   disableLinkSafety,
+  tableWidthScope,
   loopbackPreview = false,
   documentAssets,
   onShowPopup,
   mermaidControls = defaultMermaidControls,
-  allowMermaidWheelEvents,
   purpose,
+  chatTableExpansion = false,
+  theme: exportTheme,
   preparedHighlights,
   onExportCode,
+  repositoryLinks,
+  emojiShortcodes,
+  windowed = false,
+  uiBlocks = false,
+  svgFences = false,
+  literalText = false,
+  guestLinks = null,
 }: MarkdownContentProps) {
   const themeSystem = useOptionalThemeSystem();
-  const theme = themeSystem?.currentTheme ?? getDefaultTheme(
+  const theme = exportTheme ?? themeSystem?.currentTheme ?? getDefaultTheme(
     typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
   const runtimeKey = React.useSyncExternalStore(subscribeRuntimeEndpointChanged, getRuntimeKey, getRuntimeKey);
   const codeWrap = useUIStore((state) => state.codeBlockLineWrap);
   const tableWrap = useUIStore((state) => state.tableCellWrap);
   const container = React.useRef<HTMLDivElement>(null);
-  // Null until the first commit: blocks in the first render were not committed
-  // by the stream, they were already there when the message mounted.
   const committedBlockCount = React.useRef<number | null>(null);
   const arrivalActive = mode === 'streaming' && isStreaming && !purpose && committedBlockCount.current !== null;
   const firstNewIndex = committedBlockCount.current ?? 0;
   const syntaxVars = React.useMemo(() => getMarkdownSyntaxVars(theme), [theme]);
   const arrival = React.useRef<BlockArrival>({ active: false, firstNewIndex: 0 });
-  // Blocks read this while they render under this commit, never later.
   arrival.current = { active: arrivalActive, firstNewIndex };
 
   React.useLayoutEffect(() => {
     const nativeRoot = container.current?.firstElementChild;
     committedBlockCount.current = nativeRoot?.childElementCount ?? 0;
   }, [content]);
+
+  const blockWindow = React.useMemo(() => (windowed ? new MarkdownWindow() : null), [windowed]);
+  React.useLayoutEffect(() => {
+    const element = container.current;
+    if (!blockWindow || !element) return;
+    blockWindow.attach(element);
+    return () => blockWindow.detach();
+  }, [blockWindow]);
+  React.useLayoutEffect(() => {
+    blockWindow?.update();
+  }, [blockWindow, content]);
 
   React.useEffect(() => {
     const element = container.current;
@@ -352,18 +391,19 @@ export function MarkdownContent({
   const fileReferences = fileNavigation && !isMobileSurfaceRuntime();
   const confirmFile = React.useMemo(() => {
     const results = new Map<string, Promise<string | null>>();
-    return (source: string): Promise<string | null> => {
-      if (!fileReferences || !resolveMarkdownFile(source, directory) || getRuntimeKey() !== runtimeKey) {
+    return (source: string, inputKind: FileReferenceSource = 'path'): Promise<string | null> => {
+      if (!fileReferences || !resolveMarkdownFile(source, directory, 'probe', inputKind) || getRuntimeKey() !== runtimeKey) {
         return Promise.resolve(null);
       }
-      const existing = results.get(source);
+      const key = `${inputKind}:${source}`;
+      const existing = results.get(key);
       if (existing) return existing;
       if (results.size >= (isVSCode ? 40 : 80)) return Promise.resolve(null);
 
-      const request = confirmMarkdownFile(source, directory).then(
+      const request = confirmMarkdownFile(source, directory, inputKind).then(
         (path) => getRuntimeKey() === runtimeKey ? path : null,
       );
-      results.set(source, request);
+      results.set(key, request);
       return request;
     };
   }, [fileReferences, directory, runtimeKey, isVSCode]);
@@ -374,7 +414,18 @@ export function MarkdownContent({
       : undefined;
     return createMarkdownCodePlugin({ isVSCode, purpose, prepared: preparedHighlights, resolvePaths });
   }, [isVSCode, purpose, preparedHighlights, fileReferences, directory, confirmFile]);
-  const plugins = React.useMemo(() => ({ code, math: markdownMath, cjk: markdownCjk, renderers }), [code]);
+  const plugins = React.useMemo(() => ({ code, math: markdownMath, cjk: getMarkdownCjk(singleTilde), renderers }), [code, singleTilde]);
+  const activeGuestLinks = guestLinks && guestLinks.length > 0 && !purpose ? guestLinks : null;
+  const processing = React.useMemo(() => {
+    const base = getMarkdownProcessingOptions(allowRawHtml, isVSCode, singleTilde);
+    const extra: Pluggable[] = [];
+    if (emojiShortcodes) extra.push([remarkEmojiShortcodes, emojiShortcodes]);
+    if (repositoryLinks) extra.push([remarkRepositoryReferences, repositoryLinks]);
+    if (literalText) extra.push(remarkLiteralText);
+    if (activeGuestLinks) extra.push([remarkGuestLinks, activeGuestLinks]);
+    if (extra.length === 0) return base;
+    return { ...base, remarkPlugins: [...(base.remarkPlugins ?? []), ...extra] };
+  }, [activeGuestLinks, allowRawHtml, emojiShortcodes, isVSCode, literalText, repositoryLinks, singleTilde]);
   const presentation = React.useMemo(() => ({
     directory,
     fileReferences,
@@ -382,29 +433,35 @@ export function MarkdownContent({
     loopbackPreview,
     settled,
     purpose,
+    uiBlocks: uiBlocks && purpose !== 'copy',
+    svgFences: svgFences && !purpose,
+    settledReply: uiBlocks && !purpose && settled && sessionId && messageId ? { sessionId, messageId } : null,
     disableLinkSafety,
+    guestLinks: activeGuestLinks,
+    tableWidthScope,
+    chatTableExpansion: chatTableExpansion && variant === 'assistant' && !purpose,
     theme,
     mermaidControls,
-    allowMermaidWheelEvents,
     onShowPopup,
     onExportCode,
+    preparedHighlights,
     confirmFile,
     code,
   }), [
-    directory, fileReferences, fileNavigation, loopbackPreview, settled, purpose, disableLinkSafety, theme,
-    mermaidControls, allowMermaidWheelEvents, onShowPopup, onExportCode, confirmFile, code,
+    directory, fileReferences, fileNavigation, loopbackPreview, settled, purpose, uiBlocks, svgFences, sessionId, messageId, disableLinkSafety, activeGuestLinks, tableWidthScope, chatTableExpansion, variant, theme,
+    mermaidControls, onShowPopup, onExportCode, preparedHighlights, confirmFile, code,
   ]);
 
   let body = (
     <Streamdown
-      {...getMarkdownProcessingOptions(allowRawHtml, isVSCode)}
+      {...processing}
       data-oc-streamdown=""
       components={components}
       plugins={plugins}
-      mode={mode}
+      mode={windowed ? 'streaming' : mode}
       isAnimating={isStreaming}
-      BlockComponent={MarkdownArrivalBlock}
-      parseMarkdownIntoBlocksFn={mode === 'static' ? wholeDocument : undefined}
+      BlockComponent={windowed ? WindowedMarkdownBlock : MarkdownArrivalBlock}
+      parseMarkdownIntoBlocksFn={mode === 'static' && !windowed ? wholeDocument : parseMarkdownBlocksWithMath}
       parseIncompleteMarkdown={isStreaming}
       normalizeHtmlIndentation={false}
       animated={false}
@@ -417,6 +474,7 @@ export function MarkdownContent({
       data-oc-html-mode={allowRawHtml ? 'sanitize' : 'text'}
       data-oc-export-highlighted={preparedHighlights ? 'ready' : undefined}
       data-oc-directory={directory}
+      data-oc-guest-links={activeGuestLinks ? guestLinksVersion(activeGuestLinks) : undefined}
       data-oc-runtime={runtimeKey}
       data-oc-file-references={fileReferences ? 'enabled' : 'disabled'}
       data-code-wrap={codeWrap ? 'true' : 'false'}
@@ -461,10 +519,13 @@ export function MarkdownContent({
         className,
       )}
       style={syntaxVars}
+      onPointerDown={releaseFileReferenceTabStop}
     >
       <MarkdownPresentationContext.Provider value={presentation}>
         <BlockArrivalContext.Provider value={arrival}>
-          <MarkdownErrorBoundary content={content}>{body}</MarkdownErrorBoundary>
+          <MarkdownWindowContext.Provider value={blockWindow}>
+            <MarkdownErrorBoundary content={content}>{body}</MarkdownErrorBoundary>
+          </MarkdownWindowContext.Provider>
         </BlockArrivalContext.Provider>
       </MarkdownPresentationContext.Provider>
     </div>
@@ -482,6 +543,7 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
   variant = 'assistant',
   onShowPopup,
   enableFileReferences = true,
+  guestLinks = null,
 }: MarkdownRendererProps) {
   const directory = useEffectiveDirectory() ?? '';
   const settledPart = part && (part.type === 'text' || part.type === 'reasoning') && part.time?.end !== undefined
@@ -490,20 +552,22 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
   const identity = `${messageId}:${part?.id ?? ''}`;
   const initialMode: 'streaming' | 'static' = isStreaming || (part && !settledPart) ? 'streaming' : 'static';
   const [renderMode, setRenderMode] = React.useState({ identity, mode: initialMode });
-  // A live part keeps its block tree when it settles. A different part starts
-  // fresh; already-completed history uses the whole-document static renderer.
+  const mode = renderMode.identity === identity ? renderMode.mode : initialMode;
   if (renderMode.identity !== identity) {
     setRenderMode({ identity, mode: initialMode });
   }
+  useProgramCheck(variant === 'assistant' ? content : '');
   const body = (
     <MarkdownContent
       key={identity}
-      content={content}
-      mode={renderMode.identity === identity ? renderMode.mode : initialMode}
+      content={variant === 'assistant' ? fenceUiBlocks(content) : content}
+      singleTilde={false}
+      mode={mode}
       mediaMode={variant === 'assistant' ? 'assistant' : 'local'}
       isStreaming={isStreaming}
       variant={variant}
       className={className}
+      chatTableExpansion={variant === 'assistant'}
       directory={directory}
       settled={!isStreaming}
       sessionId={settledPart?.sessionID}
@@ -511,6 +575,8 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
       onShowPopup={onShowPopup}
       enableFileReferences={enableFileReferences}
       loopbackPreview
+      uiBlocks={variant === 'assistant'}
+      guestLinks={guestLinks}
     />
   );
 
@@ -527,14 +593,17 @@ export interface SimpleMarkdownRendererProps extends Omit<
   'directory' | 'mode' | 'mediaMode' | 'isStreaming' | 'settled' | 'purpose' | 'preparedHighlights' | 'onExportCode'
 > {
   frontmatter?: 'hide' | 'properties';
+  directory?: string | null;
 }
 
 export const SimpleMarkdownRenderer = React.memo(function SimpleMarkdownRenderer({
   content,
   frontmatter,
+  directory: ownDirectory,
   ...props
 }: SimpleMarkdownRendererProps) {
-  const directory = useEffectiveDirectory() ?? '';
+  const effectiveDirectory = useEffectiveDirectory();
+  const directory = ownDirectory || effectiveDirectory || '';
   const parsed = React.useMemo(
     () => frontmatter ? splitFrontmatter(content) : { frontmatter: null, body: content },
     [content, frontmatter],

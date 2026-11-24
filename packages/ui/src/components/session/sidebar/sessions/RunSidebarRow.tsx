@@ -28,6 +28,7 @@ import { CollapsedActivityIndicator } from './collapsedActivityIndicator';
 import { useCollapsedSessionActivityState } from './collapsedActivityState';
 import { SessionTimelineRowBody } from './SessionTimelineRowBody';
 import { useRunWork } from './useRunWork';
+import { isRowBoxClick } from './rowBoxClick';
 import { sessionDetailedRowPaddingLeft, sessionTreeRowPaddingLeft } from './sessionTreeGeometry';
 
 const MAX_LOGOS = 4;
@@ -44,17 +45,13 @@ type Props = {
   run: MultiRunSummary;
   depth: number;
   laneNodes: readonly SessionNode[];
-  // Sessions whose pending requests block a lane, hidden subagents included.
   blockingSessionIds: readonly string[];
-  /** Two lines, as the works around it with Detailed rows on. */
   detailed: boolean;
   projectId: string | null;
   projectLabel: string | null;
-  /** Listed among other projects' works, so a detailed row names its project. */
   mixed: boolean;
   expansionKey: string;
   expanded: boolean;
-  forceExpanded: boolean;
   alwaysShowActions: boolean;
   toggleParent: (key: string) => void;
 };
@@ -71,15 +68,6 @@ function ProviderLogos({ providerIDs, ringClass }: { providerIDs: readonly strin
   );
 }
 
-/**
- * A multi-run in the sidebar: a work like a session or a worktree. It reads
- * like their rows (the lanes' state in the slot, else the run's mark; the
- * title; the lanes' models), opens to its lanes, and takes the same hover
- * actions: Done for every lane, and a menu with the overview, Rename and
- * Archive run. A click opens the overview. Two-line rows follow the detailed
- * rows: no slot, the state on the right, the chevron over the second line's
- * first icon on hover.
- */
 function RunSidebarRowComponent({
   run,
   depth,
@@ -91,7 +79,6 @@ function RunSidebarRowComponent({
   mixed,
   expansionKey,
   expanded,
-  forceExpanded,
   alwaysShowActions,
   toggleParent,
 }: Props): React.ReactNode {
@@ -109,13 +96,11 @@ function RunSidebarRowComponent({
   const activityState = useCollapsedSessionActivityState({ nodes: activityNodes, blockingSessionIds });
   const activity = activityState ? <CollapsedActivityIndicator state={activityState} /> : null;
   const expandable = laneNodes.length > 0;
-  const isExpanded = forceExpanded || expanded;
   const [renaming, setRenaming] = React.useState(false);
   const [renameDraft, setRenameDraft] = React.useState('');
   const renameInputRef = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
     if (!renaming) return;
-    // Focused once the menu that started it has closed and returned focus.
     const frame = requestAnimationFrame(() => {
       renameInputRef.current?.focus();
       renameInputRef.current?.select();
@@ -131,7 +116,7 @@ function RunSidebarRowComponent({
   };
   const toggle = (event: React.SyntheticEvent): void => {
     event.stopPropagation();
-    if (!forceExpanded) toggleParent(expansionKey);
+    toggleParent(expansionKey);
   };
   const toggleWork = (event: React.MouseEvent): void => {
     event.stopPropagation();
@@ -165,15 +150,17 @@ function RunSidebarRowComponent({
     </>
   );
 
-  const hoverOut = alwaysShowActions ? undefined : 'transition-opacity group-hover/run:opacity-0 group-has-[:focus-visible]/run:opacity-0';
-  const hoverIn = alwaysShowActions ? undefined : 'opacity-0 transition-opacity group-hover/run:opacity-100 group-has-[:focus-visible]/run:opacity-100';
+  const showMenuButton = alwaysShowActions;
+  const hoverButtons = (sessionWorkEnabled ? 1 : 0) + (showMenuButton ? 1 : 0);
+  const hoverOut = alwaysShowActions || hoverButtons === 0 ? undefined : 'group-hover/run:opacity-0 group-has-[:focus-visible]/run:opacity-0';
+  const hoverIn = alwaysShowActions ? undefined : 'opacity-0 group-hover/run:opacity-100 group-has-[:focus-visible]/run:opacity-100';
   const chevron = expandable ? (
     <span
       role="button"
       tabIndex={0}
       className={cn('absolute inset-0 inline-flex items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none', hoverIn)}
-      aria-label={isExpanded ? t('sessions.sidebar.run.collapse') : t('sessions.sidebar.run.expand')}
-      aria-expanded={isExpanded}
+      aria-label={expanded ? t('sessions.sidebar.run.collapse') : t('sessions.sidebar.run.expand')}
+      aria-expanded={expanded}
       onClick={toggle}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -181,24 +168,19 @@ function RunSidebarRowComponent({
         toggle(event);
       }}
     >
-      <FileTreeChevron expanded={isExpanded} />
+      <FileTreeChevron expanded={expanded} />
     </span>
   ) : null;
-  // The run's mark, where a worktree shows its branch mark.
-  const runMark = <ArrowsMerge className={cn(detailed ? 'h-3 w-3' : 'h-3.5 w-3.5', 'shrink-0 text-muted-foreground/70')} aria-hidden="true" />;
-  // One line: the slot holds the lanes' state, else the run's mark; the
-  // chevron takes its place on hover. Two lines have no slot: the chevron
-  // swaps in for the second line's first icon instead.
+  const runMark = <ArrowsMerge className={cn(detailed ? 'h-3 w-3' : 'h-3.5 w-3.5', 'shrink-0 text-muted-foreground')} aria-hidden="true" />;
   const slot = (
     <span className="relative inline-flex size-3.5 flex-shrink-0 items-center justify-center">
-      <span className={cn('inline-flex items-center justify-center', expandable && hoverOut)}>{activity ?? runMark}</span>
+      <span className={cn('inline-flex items-center justify-center', expandable && hoverOut)}>{runMark}</span>
       {chevron}
     </span>
   );
 
   const title = renaming ? (
     <form
-      // One text line tall, as a session's rename: the buttons never grow the row.
       className="flex h-[1lh] w-full min-w-0 items-center gap-1 typography-ui-label"
       onClick={(event) => event.stopPropagation()}
       onSubmit={(event) => {
@@ -222,10 +204,8 @@ function RunSidebarRowComponent({
       </button>
     </form>
   ) : run.title;
-  // The hover actions hide while renaming, so the rename's own buttons take
-  // the whole line: no room reserved for them and no fade over its end.
-  const actionsReserve = renaming ? undefined : sessionWorkEnabled ? '[--oc-actions-reserve:2.875rem]' : '[--oc-actions-reserve:1.75rem]';
-  const maskOnHover = alwaysShowActions || renaming ? undefined : 'group-hover/run:oc-actions-mask group-has-[:focus-visible]/run:oc-actions-mask';
+  const actionsReserve = renaming ? undefined : [undefined, '[--oc-actions-reserve:1.75rem]', '[--oc-actions-reserve:2.875rem]'][hoverButtons];
+  const maskOnHover = alwaysShowActions || renaming || hoverButtons === 0 ? undefined : 'group-hover/run:oc-actions-mask group-has-[:focus-visible]/run:oc-actions-mask';
   const actionButtonClass = cn(
     'inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
     alwaysShowActions ? 'h-6 w-6' : 'h-4 w-4',
@@ -236,13 +216,13 @@ function RunSidebarRowComponent({
       project={project}
       projectLabel={projectLabel}
       title={title}
-      titleClassName={renaming ? 'text-foreground' : isActive ? 'text-interactive-selection-foreground' : 'text-muted-foreground'}
+      titleClassName={renaming ? 'text-foreground' : isActive ? 'text-interactive-selection-foreground' : 'oc-title-rest'}
       branchLabel={null}
       leadIcon={runMark}
       metaLineLead={(
         <>
           {project ? runMark : null}
-          <span className="min-w-0 truncate typography-micro text-muted-foreground/50">{laneCountLabel}</span>
+          <span className="min-w-0 truncate typography-micro text-muted-foreground">{laneCountLabel}</span>
         </>
       )}
       leadToggle={chevron}
@@ -261,10 +241,11 @@ function RunSidebarRowComponent({
   ) : (
     <div className={cn('@container relative flex min-w-0 flex-1 items-center gap-1', actionsReserve)}>
       {renaming ? title : (
-        <span dir="auto" className={cn('oc-ui-start-align block min-w-0 flex-1 truncate typography-ui-label font-normal', isActive ? 'text-interactive-selection-foreground' : 'text-muted-foreground', maskOnHover)}>{title}</span>
+        <span dir="auto" className={cn('oc-ui-start-align block min-w-0 flex-1 truncate typography-ui-label font-normal', isActive ? 'text-interactive-selection-foreground' : 'oc-title-rest', maskOnHover)}>{title}</span>
       )}
-      <span className={cn('ms-auto flex flex-shrink-0 items-center', renaming && 'hidden', alwaysShowActions ? (sessionWorkEnabled ? 'pe-14' : 'pe-7') : hoverOut)}>
+      <span className={cn('ms-auto flex flex-shrink-0 items-center gap-1', renaming && 'hidden', alwaysShowActions ? (sessionWorkEnabled ? 'pe-14' : 'pe-7') : hoverOut)}>
         <ProviderLogos providerIDs={run.providerIDs} ringClass="ring-sidebar" />
+        {activity}
       </span>
     </div>
   );
@@ -276,10 +257,14 @@ function RunSidebarRowComponent({
           data-run-row={run.key}
           aria-current={isActive ? 'page' : undefined}
           style={{ paddingInlineStart: detailed ? sessionDetailedRowPaddingLeft(depth) : sessionTreeRowPaddingLeft(depth) }}
+          onClick={(event) => {
+            if (isRowBoxClick(event)) openRun();
+          }}
           className={cn(
-            'group/run relative my-0.5 flex cursor-pointer items-center rounded-md py-1.5 pe-2.5',
+            'group/run relative my-0.5 flex cursor-pointer select-none items-center rounded-md pe-2.5',
+            detailed ? 'py-1.5' : 'py-[5px]',
             !detailed && 'gap-1.5',
-            isActive ? 'bg-interactive-selection/70 text-interactive-selection-foreground' : 'hover:bg-interactive-hover/60',
+            isActive ? 'oc-selected text-interactive-selection-foreground' : 'hover:bg-interactive-hover/60',
           )}
         >
           {detailed ? null : slot}
@@ -302,8 +287,7 @@ function RunSidebarRowComponent({
             {body}
           </div>
           <div className={cn(
-            'absolute inset-e-1 z-10 flex items-center gap-0.5 transition-opacity',
-            // On the first line: a two-line row's second line has none.
+            'absolute inset-e-1 z-10 flex items-center gap-0.5',
             detailed ? 'top-1.5 h-5' : 'top-1/2 -translate-y-1/2',
             renaming && 'hidden',
             alwaysShowActions ? 'opacity-100' : 'opacity-0 group-hover/run:opacity-100 group-has-[:focus-visible]/run:opacity-100 has-[[data-popup-open]]:opacity-100',
@@ -333,7 +317,7 @@ function RunSidebarRowComponent({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className={actionButtonClass}
+                    className={cn(actionButtonClass, !showMenuButton && 'pointer-fine:hidden')}
                     aria-label={t('sessions.sidebar.work.menu.label', { label: run.title })}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}

@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { Window } from 'happy-dom';
 
-import { getRuntimeKey } from '@/lib/runtime-switch';
-import { loadGuestCatalog } from './load-catalog';
+import { getRuntimeKey, switchRuntimeEndpoint } from '@/lib/runtime-switch';
+import { loadGuestCatalog, reloadGuestCatalog } from './load-catalog';
 import { useGuestsStore } from './store';
 
 afterEach(() => useGuestsStore.getState().resetForRuntimeSwitch(getRuntimeKey()));
@@ -49,41 +48,27 @@ describe('catalog request diagnostics', () => {
     } finally { fetch.mockRestore(); }
   });
 
-  test('mobile loads only the curated Resource Monitor row and keeps a successful filtered catalog ready', async () => {
+  test('a change announced while a read is out is read again after it', async () => {
     useGuestsStore.getState().resetForRuntimeSwitch(getRuntimeKey());
-    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-    const browserWindow = new Window();
-    Object.defineProperty(browserWindow, '__OPENCHAMBER_SURFACE__', { configurable: true, writable: true, value: 'mobile' });
-    Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: browserWindow });
-    const resourceMonitor = {
-      id: 'resource-monitor',
-      name: 'Resource Monitor',
-      icon: 'pulse',
-      version: '1.4.1',
-      service: { runtime: 'host', granted: true },
-      capabilities: { requested: ['service'], granted: ['service'] },
+    const hello = { id: 'hello', name: 'Hello', icon: 'window', capabilities: { requested: [], granted: [] } };
+    const responses: Array<(response: Response) => void> = [];
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((resolve) => { responses.push(resolve); }));
+    const reads = async (count: number) => {
+      for (let attempt = 0; responses.length < count && attempt < 50; attempt += 1) await new Promise(resolve => setTimeout(resolve, 0));
+      expect(responses).toHaveLength(count);
     };
-    const unrelated = {
-      id: 'other-extension',
-      name: 'Other extension',
-      icon: 'apps',
-      capabilities: { requested: [], granted: [] },
-    };
-    const newer = { ...unrelated, id: 'other-newer', capabilities: { requested: ['future'], granted: [] } };
-    const fetch = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ guests: [resourceMonitor, unrelated, newer] }));
     try {
-      await loadGuestCatalog();
-      const state = useGuestsStore.getState();
-      expect(state.status).toBe('ready');
-      expect(state.failure).toBeNull();
-      expect(state.guests.map((guest) => guest.id)).toEqual(['resource-monitor']);
-      expect(state.unreadable).toEqual([]);
-    } finally {
-      fetch.mockRestore();
-      await browserWindow.happyDOM.close();
-      if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
-      else Reflect.deleteProperty(globalThis, 'window');
-    }
+      const stale = loadGuestCatalog();
+      await reads(1);
+      const fresh = reloadGuestCatalog();
+      expect(loadGuestCatalog()).toBe(fresh);
+      responses[0](Response.json({ guests: [] }));
+      await stale;
+      await reads(2);
+      responses[1](Response.json({ guests: [hello] }));
+      await fresh;
+      expect(useGuestsStore.getState().guests).toEqual([hello]);
+    } finally { fetch.mockRestore(); }
   });
 
   test('late failures cannot contaminate the next runtime', async () => {
@@ -99,6 +84,30 @@ describe('catalog request diagnostics', () => {
       await pending;
       expect(useGuestsStore.getState().status).toBe('idle');
       expect(useGuestsStore.getState().failure).toBeNull();
+    } finally { fetch.mockRestore(); }
+  });
+
+  test('a read queued behind one for the previous server never runs after a switch', async () => {
+    useGuestsStore.getState().resetForRuntimeSwitch(getRuntimeKey());
+    const responses: Array<(response: Response) => void> = [];
+    // Only catalog reads stay pending; the switch's own token refresh fails at once.
+    const fetch = spyOn(globalThis, 'fetch').mockImplementation((input) => (
+      String(input instanceof Request ? input.url : input).includes('/api/guests')
+        ? new Promise<Response>((resolve) => { responses.push(resolve); })
+        : Promise.reject(new Error('offline'))
+    ));
+    try {
+      const stale = loadGuestCatalog();
+      for (let attempt = 0; responses.length < 1 && attempt < 50; attempt += 1) await new Promise(resolve => setTimeout(resolve, 0));
+      const queued = reloadGuestCatalog();
+      switchRuntimeEndpoint({ apiBaseUrl: 'https://next.test', runtimeKey: 'next-runtime' });
+      useGuestsStore.getState().resetForRuntimeSwitch('next-runtime');
+      responses[0](Response.json({ guests: [] }));
+      await stale;
+      await queued;
+      expect(responses).toHaveLength(1);
+      expect(useGuestsStore.getState().runtimeKey).toBe('next-runtime');
+      expect(useGuestsStore.getState().status).toBe('idle');
     } finally { fetch.mockRestore(); }
   });
 });

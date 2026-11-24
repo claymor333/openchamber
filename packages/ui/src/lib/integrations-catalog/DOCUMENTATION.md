@@ -1,6 +1,36 @@
 # Integrations catalog
 
-The Integrations page (sidebar header, next to Archive) offers a hand-picked list of outside services and selected first-party extensions. Each entry installs at user scope through the same routes Settings uses: MCP config, npm plugins, the skills-catalog installer, extensions. The catalog points at the owning source; each install downloads that material onto the user's machine. The only external vendor material in this repository is the logo each tile shows.
+The Integrations page (sidebar header, next to Archive) offers a hand-picked list of outside services. Each entry installs at user scope through the same routes Settings uses: MCP config, npm plugins, the skills-catalog installer, extensions. The catalog only points at vendor material; every install downloads it from the vendor's own source onto the user's machine. The only vendor material in this repository is the logo each tile shows.
+
+## Ownership
+
+The catalog owns the bundled service definitions, vendor branding, and suitability probe. Settings routes and the skills-catalog installer own installation. Entry and URL changes require review and reach users with the next release. Recheck vendor URLs when changing an entry.
+
+## Invariants
+
+- Every entry has at least 1 installable component. Local MCP commands run on the machine running OpenCode.
+- Skill installed checks and uninstall lookups use the SKILL.md frontmatter name when it differs from the folder basename. Extension installed identities match their `panel.id`.
+- Missing picker values leave interpolation tokens unresolved, so validation can reject incomplete entries before installation.
+- Vendor logos are bundled 128px WebP assets; displaying a tile never fetches a vendor logo at runtime. A simple-icons glyph takes precedence over a vendor logo, then the tile falls back to its sprite icon.
+- Without `--register`, the suitability probe only reads the initialization response and OAuth metadata. Registration leaves an unused vendor-side client; the probe requests the authorization page without following redirects and does not complete sign-in.
+
+## Decisions
+
+### Why registry-compatible field names and not catalog-only names
+
+Fields shared with the official MCP Registry `server.json` use its names so importing registry entries stays possible.
+
+### Why a longer local startup timeout and not the default
+
+Local packages download on first run. OpenCode's default 5000ms startup timeout is too short for that download.
+
+### Why vendor colors and not theme tokens
+
+Brand glyphs use simple-icons' CC0 artwork and literal vendor colors so tiles retain the service's own appearance. Glyph colors contrast with the brand fill.
+
+### Why white-backed logos and not transparent logos
+
+Transparent vendor icons receive a white backing so dark marks remain visible on dark tiles.
 
 ## Files
 
@@ -27,7 +57,7 @@ An entry earns its place when all of these hold:
 - **Work-team use.** Engineering, product, design, data or ops work in a company. Consumer services (music, travel, fitness, finance apps) stay out.
 - **Vendor-run.** The server, plugin or skill is published by the service itself (`verified: true` means exactly this). Community wrappers of someone else's API stay out.
 
-OpenChamber's own extensions and OpenCode plugins belong too, in the `openchamber` category, with OpenChamber as the publisher. Their Settings cards stay where they are; the catalog is one more place to find them. Resource Monitor is installed from the curated `claymor333/openchamber-resource-monitor` fork. Existing upstream installations are not migrated automatically; switch by removing the old copy and installing from the catalog, which asks for service approval again.
+OpenChamber's own extensions and OpenCode plugins belong too, in the `openchamber` category, with OpenChamber as the publisher. Their Settings cards stay where they are; the catalog is one more place to find them.
 - **Installs from the catalog.** One-click OAuth, a token field, or a local command the user's machine can run. A service that first needs an app registered by us or by the user is not suitable yet (see Not suitable yet).
 - **Licensed to install.** Skills and plugins come from sources with an open license (MIT, Apache-2.0, ISC, MPL-2.0). Vendor terms instead of a license go in `termsUrl`, which the detail page links. A skill repository with no license is acceptable only when the vendor plainly publishes it for installation (a `skills.sh.json` or install instructions); otherwise leave it out.
 

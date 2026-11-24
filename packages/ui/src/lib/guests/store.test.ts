@@ -43,34 +43,16 @@ describe('useGuestsStore', () => {
     expect(useGuestsStore.getState().runtimeKey).toBe('instance-b');
   });
 
-  test('marks VS Code unsupported rather than an empty ready catalog', () => {
+  test('marks vscode and mobile as unsupported, not an empty ready catalog', () => {
     resetStore();
     useGuestsStore.getState().resetForRuntimeSwitch('vscode-a');
     useGuestsStore.getState().markUnsupported('vscode-a');
     expect(useGuestsStore.getState().status).toBe('unsupported');
     expect(useGuestsStore.getState().guests).toEqual([]);
 
-    useGuestsStore.getState().markUnsupported('another-runtime');
+    useGuestsStore.getState().markUnsupported('other');
     expect(useGuestsStore.getState().status).toBe('unsupported');
     expect(useGuestsStore.getState().runtimeKey).toBe('vscode-a');
-  });
-
-  test('accepts the curated Resource Monitor mobile catalog as ready', () => {
-    resetStore();
-    const mobileMonitor: InstalledGuest = {
-      ...hello,
-      id: 'resource-monitor',
-      name: 'Resource Monitor',
-      version: '1.4.1',
-      service: { runtime: 'host', granted: true },
-      capabilities: { requested: ['service'], granted: ['service'] },
-    };
-    useGuestsStore.getState().resetForRuntimeSwitch('mobile-a');
-    useGuestsStore.getState().replaceCatalog([mobileMonitor], 'mobile-a');
-
-    expect(useGuestsStore.getState().status).toBe('ready');
-    expect(useGuestsStore.getState().guests).toEqual([mobileMonitor]);
-    expect(useGuestsStore.getState().runtimeKey).toBe('mobile-a');
   });
 
   test('keeps a ready catalog when a later fetch on the same instance fails', () => {
@@ -111,5 +93,21 @@ describe('useGuestsStore', () => {
     // A stale instance answer is ignored.
     useGuestsStore.getState().applyUpdates({ 'git-one': { version: '9.0.0' } }, 'instance-b');
     expect(useGuestsStore.getState().guests[1].update).toBeUndefined();
+  });
+
+  test('a reload that found nothing new keeps the list, and an offered update stays', () => {
+    const guest: InstalledGuest = { ...hello, id: 'row', source: 'git', version: '1.0.0' };
+    useGuestsStore.setState({ runtimeKey: 'instance-a', status: 'idle', guests: [], unreadable: [], failure: null });
+    useGuestsStore.getState().replaceCatalog([guest], 'instance-a');
+    useGuestsStore.getState().applyUpdates({ row: { version: '1.1.0' } }, 'instance-a');
+    const before = useGuestsStore.getState().guests;
+    useGuestsStore.getState().replaceCatalog([{ ...guest }], 'instance-a');
+    expect(useGuestsStore.getState().guests).toBe(before);
+    useGuestsStore.getState().replaceCatalog([{ ...guest, origin: { url: 'https://github.com/acme/other' } }], 'instance-a');
+    expect(useGuestsStore.getState().guests[0]?.update).toBeUndefined();
+    useGuestsStore.getState().replaceCatalog([guest], 'instance-a');
+    useGuestsStore.getState().applyUpdates({ row: { version: '1.1.0' } }, 'instance-a');
+    useGuestsStore.getState().replaceCatalog([{ ...guest, version: '1.1.0' }], 'instance-a');
+    expect(useGuestsStore.getState().guests[0]?.update).toBeUndefined();
   });
 });

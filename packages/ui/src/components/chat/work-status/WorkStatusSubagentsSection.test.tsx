@@ -5,19 +5,17 @@ import { Window } from 'happy-dom';
 import { OpenCode } from '@opencode/client';
 import { useUIStore } from '@/stores/useUIStore';
 import { I18nProvider } from '@/lib/i18n';
-import { getZoneView, resolveZoneActiveTab } from '@/lib/workspace/zones';
-import { closeAllContextZones } from '@/apps/mobileTabletContext';
-import { DedicatedMobileAppProvider, type MobileAppActions } from '@/apps/mobileAppContext';
 import { SyncProvider } from '@/sync/sync-context';
 import { getSyncChildStores } from '@/sync/sync-refs';
 import { useSessionActivityTimingStore } from '@/sync/session-activity-timing';
 import { useGlobalSessionStatusStore } from '@/sync/global-session-status';
-import { useSessionUIStore } from '@/sync/session-ui-store';
+import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
+import { useProjectsStore } from '@/stores/useProjectsStore';
+import { useGlobalBlockingRequestsStore } from '@/sync/global-blocking-requests';
 import type { State } from '@/sync/types';
 import type { FormRequest, PermissionRequest, Session } from '@/lib/opencode/model';
 
 let WorkStatusSubagentsSection: typeof import('./WorkStatusSubagentsSection').WorkStatusSubagentsSection;
-let sharedContextPanelsAvailable = false;
 const directory = '/subagent-test';
 const parent: Session = { id: 'parent', projectID: 'project', directory, title: 'Parent', cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 1, updated: 1 } };
 const child: Session = { ...parent, id: 'child', parentID: parent.id, title: 'Child', cost: 0.25 };
@@ -30,20 +28,11 @@ describe('subagent status rows', () => {
   let container: HTMLElement;
   let restoreGlobals: () => void;
   const sdk = OpenCode.make({ baseUrl: 'http://subagents.test', fetch: () => new Promise<Response>(() => undefined) });
-  const mobileActions = (): MobileAppActions => ({
-    sharedContextPanelsAvailable,
-    openChanges: () => undefined,
-    openFiles: () => undefined,
-    openSettings: () => undefined,
-    openSourceBoard: () => undefined,
-  });
   const render = async () => {
     await act(async () => root.render(
-      <DedicatedMobileAppProvider actions={mobileActions()}>
-        <SyncProvider sdk={sdk} directory={directory}>
-          <I18nProvider><WorkStatusSubagentsSection sessionId={parent.id} directory={directory} /></I18nProvider>
-        </SyncProvider>
-      </DedicatedMobileAppProvider>,
+      <SyncProvider sdk={sdk} directory={directory}>
+        <I18nProvider><WorkStatusSubagentsSection sessionId={parent.id} directory={directory} /></I18nProvider>
+      </SyncProvider>,
     ));
   };
   const publish = async (patch: Partial<State>) => {
@@ -51,8 +40,11 @@ describe('subagent status rows', () => {
     if (!store) throw new Error('Expected directory store');
     await act(async () => store.setState(patch));
   };
+  // Every row's button, without the heading's button that opens the panel.
+  const rowButtons = () => Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-label]'))
+    .filter((button) => button.getAttribute('aria-label') !== 'Open in the Subagents panel');
   const row = () => {
-    const button = container.querySelector<HTMLButtonElement>('button[aria-label]');
+    const button = rowButtons()[0];
     if (!button) throw new Error('Expected subagent row');
     return button;
   };
@@ -79,16 +71,11 @@ describe('subagent status rows', () => {
       }
     };
     ({ WorkStatusSubagentsSection } = await import('./WorkStatusSubagentsSection'));
-    sharedContextPanelsAvailable = false;
-    useUIStore.setState({
-      workStatusExpandedSections: {},
-      isMobile: false,
-      contextPanelByDirectory: {},
-      contextSurfaceZones: {},
-      workStatusOverlayOpen: false,
-    });
+    useUIStore.setState({ workStatusExpandedSections: {} });
     useSessionActivityTimingStore.setState({ startedAt: new Map(), settledMs: new Map() });
     useGlobalSessionStatusStore.setState({ observedById: new Map(), statusById: new Map() });
+    useGlobalSessionsStore.getState().applySnapshot([], []);
+    useProjectsStore.setState({ projects: [] });
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -98,7 +85,6 @@ describe('subagent status rows', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
-    useSessionUIStore.getState().setCurrentSession(null);
     await win.happyDOM.close();
     restoreGlobals();
   });
@@ -116,7 +102,7 @@ describe('subagent status rows', () => {
     expect(container.textContent).toContain('1/1');
     await publish({ session_status: { child: { type: 'idle' } } });
     expect(icon()).toBe('#oc-checkbox-circle');
-    expect(rowContent().textContent).toBe('Child$0.25');
+    expect(rowContent().textContent).toBe('Child$0.250s');
     expect(row().getAttribute('aria-label')).toContain('Done');
   });
 
@@ -153,8 +139,7 @@ describe('subagent status rows', () => {
   test('orders rows newest first by creation and sinks finished ones', async () => {
     const older: Session = { ...child, id: 'older', title: 'Older', time: { created: 2, updated: 50 } };
     const newer: Session = { ...child, id: 'newer', title: 'Newer', time: { created: 3, updated: 10 } };
-    const titles = () => Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-label]'))
-      .map((button) => button.parentElement?.textContent?.replace(/\$.*$/, ''));
+    const titles = () => rowButtons().map((button) => button.parentElement?.textContent?.replace(/\$.*$/, ''));
     await publish({
       session: [parent, older, newer],
       sessionStatusReady: true,
@@ -168,11 +153,42 @@ describe('subagent status rows', () => {
     expect(titles()).toEqual(['Newer', 'Older']);
   });
 
+  test('shows a child that lives in a folder without a live store, with its agent and model from the session list', async () => {
+    const worker: Session = { ...child, id: 'worker', title: 'Worker', directory: '/elsewhere', agent: 'build', model: { providerID: 'claude-agent', id: 'opus' } };
+    await publish({ session: [parent] });
+    expect(rowButtons()).toEqual([]);
+    await act(async () => useGlobalSessionsStore.getState().applySnapshot([parent, worker], []));
+    expect(rowContent().textContent).toContain('Worker');
+    expect(rowContent().textContent).toContain('build · Opus');
+    // A folder outside every project dims the row; the parent's folder does not.
+    await act(async () => useProjectsStore.setState({ projects: [{ id: 'project', path: directory }] }));
+    expect(rowContent().className).toContain('opacity-50');
+    // Its requests sit in the cross-folder index, not in the parent's store.
+    await act(async () => useGlobalBlockingRequestsStore.setState({ bySession: new Map([['worker', {
+      directory: '/elsewhere',
+      permissions: [{ id: 'permission', sessionID: 'worker', action: 'bash', resources: ['*'] }],
+      forms: [],
+      pages: [],
+    }]]) }));
+    expect(rowContent().textContent).toContain('needs permission');
+    await act(async () => useGlobalBlockingRequestsStore.setState({ bySession: new Map() }));
+    // The live record wins once a store holds it, and keeps the model the list knows.
+    await publish({ session: [parent, { ...worker, title: 'Worker live', model: undefined }] });
+    expect(rowContent().textContent).toContain('Worker live');
+    expect(rowContent().textContent).toContain('build · Opus');
+  });
+
+  test('renders a child seeded from the session cache without usage counters', async () => {
+    const { tokens: _tokens, cost: _cost, ...cached } = { ...child, id: 'cached', title: 'Cached' };
+    // SAFETY: the session cache stores records without `cost` and `tokens`, and seeds them as `Session` before bootstrap.
+    await publish({ session: [parent, cached as Session] });
+    expect(rowContent().textContent).toBe('Cached');
+  });
+
   test('keeps a running row above rows whose status is still unknown', async () => {
     const older: Session = { ...child, id: 'older', title: 'Older', time: { created: 2, updated: 2 } };
     const newer: Session = { ...child, id: 'newer', title: 'Newer', time: { created: 3, updated: 3 } };
-    const titles = () => Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-label]'))
-      .map((button) => button.parentElement?.textContent?.replace(/\$.*$/, ''));
+    const titles = () => rowButtons().map((button) => button.parentElement?.textContent?.replace(/\$.*$/, ''));
     await publish({ session: [parent, older, newer], session_status: { older: { type: 'busy' } } });
     expect(titles()).toEqual(['Older', 'Newer']);
   });
@@ -220,71 +236,60 @@ describe('subagent status rows', () => {
     expect(rowContent().querySelector('span[title]')).toBeNull();
   });
 
-  test('opens one child chat in the canonical context zone on hybrid tablets without selecting it', async () => {
-    const childDirectory = '/subagent-worktree';
-    await publish({ session: [parent, { ...child, directory: childDirectory }] });
-    await act(async () => useSessionUIStore.getState().setCurrentSession(parent.id, directory));
-    await act(async () => useUIStore.setState({ isMobile: true, workStatusOverlayOpen: true }));
-    sharedContextPanelsAvailable = true;
-    await render();
-
-    const selectedParent = useSessionUIStore.getState().currentSessionId;
-    await act(async () => row().click());
-
-    const store = useUIStore.getState();
-    const panel = store.contextPanelByDirectory[directory];
-    if (!panel) throw new Error('Expected a parent context panel');
-    const childTabs = panel.tabs.filter((tab) => tab.mode === 'chat' && tab.dedupeKey === `session:${child.id}`);
-    expect(childTabs).toHaveLength(1);
-    expect(childTabs[0]).toMatchObject({
-      mode: 'chat',
-      dedupeKey: `session:${child.id}`,
-      targetDirectory: childDirectory,
-      label: 'Child',
-      readOnly: true,
+  test('names who works without the call it makes, and who a finished one was', async () => {
+    // The agent is set when OpenCode creates the session.
+    const worker: Session = { ...child, id: 'worker', title: 'Worker', agent: 'explore' };
+    await publish({
+      session: [parent, worker],
+      session_status: { worker: { type: 'busy' } },
+      message: { worker: [{ id: 's1', sessionID: 'worker', role: 'assistant', time: { created: Date.now() }, agent: 'explore', providerID: 'p', modelID: 'm' }] },
+      part: { s1: [{ id: 't1', sessionID: 'worker', messageID: 's1', type: 'tool', callID: 't1', tool: 'grep', state: { status: 'running', input: { pattern: 'evaluate' }, time: { start: Date.now() } } }] },
     });
-    expect(resolveZoneActiveTab(panel, store.contextSurfaceZones, 'right')?.id).toBe(childTabs[0]?.id);
-    expect(getZoneView(panel, 'right').isOpen).toBe(true);
-    expect(useSessionUIStore.getState().currentSessionId).toBe(selectedParent);
-    expect(useUIStore.getState().workStatusOverlayOpen).toBe(false);
-
-    await act(async () => row().click());
-    expect(useUIStore.getState().contextPanelByDirectory[directory]?.tabs.filter((tab) => tab.dedupeKey === `session:${child.id}`)).toHaveLength(1);
-
-    expect(closeAllContextZones(directory)).toBe(1);
-    const closed = useUIStore.getState().contextPanelByDirectory[directory];
-    if (!closed) throw new Error('Expected the child tab to remain after zone close');
-    expect(getZoneView(closed, 'right').isOpen).toBe(false);
-    expect(resolveZoneActiveTab(closed, useUIStore.getState().contextSurfaceZones, 'right')?.id).toBe(childTabs[0]?.id);
-    expect(useSessionUIStore.getState().currentSessionId).toBe(selectedParent);
+    // The call changes too often to read in a row; the panel shows it.
+    expect(rowContent().textContent).toContain('explore');
+    expect(rowContent().textContent).not.toContain('Search Files');
+    await publish({
+      session_status: { worker: { type: 'idle' } },
+      message: {
+        worker: [],
+        parent: [{
+          id: 'report',
+          sessionID: 'parent',
+          role: 'synthetic',
+          time: { created: 2 },
+          text: '<subagent sessionID="worker" state="completed">\n## Two ADRs are stale\n\nDetails\n</subagent>',
+          metadata: { source: 'subagent', childID: 'worker', state: 'completed' },
+        }],
+      },
+    });
+    // The row keeps who ran it; the report lives in the tooltip and the panel.
+    expect(rowContent().textContent).toContain('explore0s');
+    expect(rowContent().textContent).not.toContain('Two ADRs are stale');
   });
 
-  test('keeps the phone fallback in the main chat', async () => {
-    const childDirectory = '/subagent-worktree';
-    await publish({ session: [parent, { ...child, directory: childDirectory }] });
-    await act(async () => useSessionUIStore.getState().setCurrentSession(parent.id, directory));
-    await act(async () => useUIStore.setState({ isMobile: true }));
-    await render();
-
-    await act(async () => row().click());
-
-    expect(useSessionUIStore.getState().currentSessionId).toBe(child.id);
-    expect(useSessionUIStore.getState().getDirectoryForSession(child.id)).toBe(childDirectory);
-    expect(useUIStore.getState().contextPanelByDirectory[directory]).toBeUndefined();
+  test('counts the tokens a subagent spent, without the cache it re-read every step', async () => {
+    const reader: Session = { ...child, id: 'reader', title: 'Reader', cost: 0, tokens: { input: 112762, output: 3217, reasoning: 1947, cache: { read: 2165888, write: 0 } } };
+    await publish({ session: [parent, reader], sessionStatusReady: true, session_status: { reader: { type: 'idle' } } });
+    expect(rowContent().textContent).toContain('117.9K');
+    expect(rowContent().textContent).not.toContain('2.3M');
   });
 
-  test('keeps the VS Code fallback even if a shared-panel capability is supplied', async () => {
-    const childDirectory = '/subagent-worktree';
-    await publish({ session: [parent, { ...child, directory: childDirectory }] });
-    await act(async () => useSessionUIStore.getState().setCurrentSession(parent.id, directory));
-    Object.defineProperty(win, '__VSCODE_CONFIG__', { configurable: true, value: { panelType: 'chat' } });
-    sharedContextPanelsAvailable = true;
-    await render();
+  test('still says when a working subagent has gone silent', async () => {
+    const worker: Session = { ...child, id: 'worker', title: 'Worker', agent: 'explore' };
+    await publish({
+      session: [parent, worker],
+      session_status: { worker: { type: 'busy' } },
+      message: { worker: [{ id: 's1', sessionID: 'worker', role: 'assistant', time: { created: Date.now() - 200_000 }, agent: 'explore', providerID: 'p', modelID: 'm' }] },
+      part: { s1: [] },
+    });
+    expect(rowContent().textContent).toContain('Silent for');
+  });
 
-    await act(async () => row().click());
-
-    expect(useSessionUIStore.getState().currentSessionId).toBe(child.id);
-    expect(useSessionUIStore.getState().getDirectoryForSession(child.id)).toBe(childDirectory);
-    expect(useUIStore.getState().contextPanelByDirectory[directory]).toBeUndefined();
+  test('opens the Subagents panel from its heading', async () => {
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Open in the Subagents panel"]');
+    if (!button) throw new Error('Expected the panel button');
+    await act(async () => button.click());
+    const tabs = useUIStore.getState().contextPanelByDirectory[directory]?.tabs ?? [];
+    expect(tabs.some((tab) => tab.mode === 'subagents')).toBe(true);
   });
 });

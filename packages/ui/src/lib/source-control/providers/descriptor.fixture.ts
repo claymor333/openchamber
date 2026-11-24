@@ -22,12 +22,16 @@ export const acmeDescriptor = (overrides: Partial<SourceControlProviderDescripto
       { id: 'token', kind: 'personal-access-token', secret: true },
     ],
   },
-  urls: { changeRequest: ['/{owner}/{repo}/pulls/{number}'], issue: ['/{owner}/{repo}/issues/{number}'], discussion: [] },
+  urls: {
+    changeRequest: ['/{owner}/{repo}/pulls/{number}'], issue: ['/{owner}/{repo}/issues/{number}'], discussion: [],
+    commit: ['/{owner}/{repo}/commit/{sha}'], user: ['/{user}'],
+  },
   features: {
     referenceSearch: false, referenceDetail: false, listStatuses: false, referencesAcross: false,
-    startThread: false, authorCanReview: false, projectUploads: false, issueCloseReason: true,
+    startThread: false, reviewDrafts: false, reviewDraftFileComments: false, authorCanReview: false, projectUploads: false, absoluteProjectUploads: false, issueCloseReason: true,
+    issueEdit: true, changeRequestEdit: true,
     changeRequestTemplates: [], changeRequestPatch: true, reviewModel: 'verdict', revisions: false,
-    submitRequirements: false, createByPush: false, branchHeads: true, discussions: false,
+    submitRequirements: false, createByPush: false, branchHeads: true, discussions: false, advancedSearch: true, commentEdit: true,
   },
   ...overrides,
 });
@@ -41,8 +45,11 @@ export const githubLikeDescriptor = (): SourceControlProviderDescriptor => acmeD
     format: 'host', defaultInstance: 'github.com', multiple: true, allowLoopbackHttp: false, allowPort: false,
     reserved: ['github.com'], placeholder: 'https://github.example.com',
   },
-  urls: { changeRequest: ['/{owner}/{repo}/pull/{number}'], issue: ['/{owner}/{repo}/issues/{number}'], discussion: ['/{owner}/{repo}/discussions/{number}'] },
-  features: { ...acmeDescriptor().features, discussions: true },
+  urls: {
+    changeRequest: ['/{owner}/{repo}/pull/{number}'], issue: ['/{owner}/{repo}/issues/{number}'],
+    discussion: ['/{owner}/{repo}/discussions/{number}'], commit: ['/{owner}/{repo}/commit/{sha}'], user: ['/{user}'],
+  },
+  features: { ...acmeDescriptor().features, discussions: true, absoluteProjectUploads: true },
 });
 
 export const gitlabLikeDescriptor = (): SourceControlProviderDescriptor => acmeDescriptor({
@@ -63,6 +70,7 @@ export const gitlabLikeDescriptor = (): SourceControlProviderDescriptor => acmeD
     changeRequest: ['/{namespace+}/{repo}/-/merge_requests/{number}'],
     issue: ['/{namespace+}/{repo}/-/issues/{number}', '/{namespace+}/{repo}/-/work_items/{number}'],
     discussion: [],
+    commit: ['/{namespace+}/{repo}/-/commit/{sha}'], user: ['/{user}'],
   },
 });
 
@@ -85,7 +93,7 @@ export const changeHostDescriptor = (): SourceControlProviderDescriptor => {
       ],
     },
     repository: { nestedNamespaces: true, pathStyle: 'path' },
-    urls: { changeRequest: ['/c/{project+}/+/{number}'], issue: [], discussion: [] },
+    urls: { changeRequest: ['/c/{project+}/+/{number}'], issue: [], discussion: [], commit: [], user: [] },
     features: {
       ...base.features,
       reviewModel: 'votes', revisions: true, submitRequirements: true, createByPush: true, branchHeads: false,

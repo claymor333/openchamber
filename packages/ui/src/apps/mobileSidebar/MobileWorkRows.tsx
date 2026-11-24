@@ -1,15 +1,23 @@
 import React from 'react';
+import { requestPinTo } from '@/components/session/sidebar/sections/sectionActions';
 import { ArrowsMerge } from '@/components/icons/ArrowsMerge';
 import { Icon } from '@/components/icon/Icon';
 import { Spinner } from '@/components/ui/spinner';
+import { ContextMenuItem } from '@/components/ui/context-menu';
 import { CollapsedActivityIndicator } from '@/components/session/sidebar/sessions/collapsedActivityIndicator';
 import { useCollapsedSessionActivityState } from '@/components/session/sidebar/sessions/collapsedActivityState';
 import { DirectoryActionIndicator } from '@/components/session/sidebar/sessions/DirectoryActionIndicator';
+import { TimelineProjectName } from '@/components/session/sidebar/sessions/SessionTimelineRowBody';
+import { useZoneProjectNames } from '@/components/session/sidebar/sessions/useZoneProjectNames';
 import { useRunWork } from '@/components/session/sidebar/sessions/useRunWork';
-import type { SessionSidebarRow } from '@/components/session/sidebar/sessionSidebarRowModel';
+import { isPinnedZoneRowKey, type SessionSidebarRow } from '@/components/session/sidebar/sessionSidebarRowModel';
 import { useSessionDraftRow } from '@/components/session/sidebar/works/useSessionDraftRow';
 import { useWorktreeWork } from '@/components/session/sidebar/works/useWorktreeWork';
+import { useWorkRowGuestMarks } from '@/components/session/sidebar/sessions/useRowGuestMarks';
+import { MobileGuestMarks } from './MobileGuestMarks';
 import { SessionActivityDuration } from '@/components/session/SessionActivityDuration';
+import { SpaceStatusMark } from '@/components/session/spaces/SpaceStatus';
+import { useSpacesStore } from '@/lib/spaces/spaces-store';
 import { useI18n } from '@/lib/i18n';
 import { refTintStyle } from '@/lib/source-control/prVisualState';
 import { cn } from '@/lib/utils';
@@ -20,30 +28,24 @@ import { MobileRunProviderLogos } from '../MobileRunProviderLogos';
 import { MobileSessionRenameForm } from '../MobileSessionRenameForm';
 import { MobileSwipeActionsRow, ROW_ACTION_SLOT_WIDTH } from '../MobileSessionSwipe';
 import type { MobileTreeGeometry } from './mobileSidebarGeometry';
+import { MobileRowMenu } from './MobileRowMenu';
+import { TakeOverWorktreeItem } from '@/components/session/sidebar/works/TakeOverWorktreeItem';
 import { useMobileRowSwipe, useMobileSidebarActions, useMobileSidebarRowsStore } from './mobileSidebarState';
 import { MOBILE_ACTIVE_ROW_CLASS, MOBILE_ACTIVE_TITLE_CLASS, MobileRowChevron, MobileSlotChevron, MobileSwipeAction, MobileTwoLineLayout } from './mobileRowParts';
 
 const ONE_LINE_ROW_CLASS = 'flex h-9 min-w-0 flex-1 items-center gap-2.5 pe-3.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
-/** The project of a row listed among other projects' works, for the icon that names it. */
 const useMixedRowProject = (projectId: string | null, shown: boolean) => useProjectsStore(React.useCallback(
   (state) => (shown && projectId ? state.projects.find((entry) => entry.id === projectId) ?? null : null),
   [projectId, shown],
 ));
 
-/** A row's state or mark in the slot left of its title, where the chevron is not. */
 const MobileSlotMark: React.FC<{ slotLeft: number; children: React.ReactNode }> = ({ slotLeft, children }) => (
   <span className="pointer-events-none absolute inset-y-0 z-10 flex w-3.5 items-center justify-center" style={{ insetInlineStart: slotLeft }}>
     {children}
   </span>
 );
 
-/**
- * A worktree work in the phone's list: one row for the worktree and every
- * session in it, as on the desktop. A tap opens what was last worked on
- * there; the chevron opens its sessions. Swiping reveals Done or Track,
- * Rename, Archive worktree and Delete.
- */
 export const MobileWorktreeRow: React.FC<{
   row: Extract<SessionSidebarRow, { kind: 'group-header' }>;
   geometry: MobileTreeGeometry;
@@ -53,11 +55,14 @@ export const MobileWorktreeRow: React.FC<{
   const actions = useMobileSidebarActions();
   const { revealed, renaming } = useMobileRowSwipe(row.key);
   const work = useWorktreeWork({ group: row.group, projectId: row.projectId, collapsed: row.collapsed, onNavigate: actions.close });
-  const { worktree, project, refs, label, branch, title, inWork, selected, finishing, worktreeRemoving, activityState } = work;
+  const { worktree, space, spaceName, project, refs, label, secondName, branch, title, inWork, selected, finishing, worktreeRemoving, activityState } = work;
+  const guestMarks = useWorkRowGuestMarks({ space: Boolean(space), projectId: project?.id ?? row.projectId ?? null, projectPath: project?.path ?? null, directory: work.directory, branch });
+  const marks = <MobileGuestMarks marks={guestMarks} onOpenRow={() => work.open()} />;
+  const projectNamed = useZoneProjectNames();
   const mixedProject = useMixedRowProject(row.projectId, row.mixed && row.detailed);
   const expandable = !row.empty;
-  const expanded = row.forceExpanded || !row.collapsed;
-  const toggle = expandable && !row.forceExpanded ? () => onToggle(row.groupKey) : undefined;
+  const expanded = !row.collapsed;
+  const toggle = expandable ? () => onToggle(row.groupKey) : undefined;
   const setRevealed = (next: boolean) => useMobileSidebarRowsStore.getState().setRevealed(row.key, next);
   const after = (action: () => void) => () => {
     setRevealed(false);
@@ -72,9 +77,11 @@ export const MobileWorktreeRow: React.FC<{
   };
   const stopRename = () => useMobileSidebarRowsStore.getState().stopRename();
   const stateMark = worktreeRemoving || finishing
-    ? <Spinner className="size-3.5" />
+    ? <Spinner className="size-3" />
     : activityState ? <CollapsedActivityIndicator state={activityState} /> : null;
-  const branchMark = (
+  const branchMark = space ? (
+    <Icon name="instance" className="size-3.5 shrink-0 text-muted-foreground" aria-hidden={false} role="img" aria-label={t('sessions.sidebar.group.space')} />
+  ) : (
     <Icon
       name="git-branch"
       className={cn('size-3.5 shrink-0', refs.prColor ? 'oc-ref-tint' : 'text-muted-foreground')}
@@ -92,10 +99,9 @@ export const MobileWorktreeRow: React.FC<{
     : refs.primaryIssue ? { icon: refs.primaryIssue.icon, color: refs.primaryIssue.color, text: refs.primaryIssue.label } : null;
   const ref = refMark ? (
     <span
-      className={cn('inline-flex shrink-0 items-center gap-0.5 typography-micro', refMark.color ? 'oc-ref-tint' : 'text-muted-foreground')}
-      style={refMark.color ? refTintStyle(refMark.color) : undefined}
+      className="inline-flex shrink-0 items-center gap-0.5 typography-micro text-muted-foreground"
     >
-      <Icon name={refMark.icon} className="size-3" />
+      <Icon name={refMark.icon} className={cn('size-3', refMark.color && 'oc-ref-tint')} style={refMark.color ? refTintStyle(refMark.color) : undefined} />
       {row.detailed && refMark.text ? <span className="leading-none tabular-nums">{refMark.text}</span> : null}
     </span>
   ) : null;
@@ -104,12 +110,11 @@ export const MobileWorktreeRow: React.FC<{
       dir="auto"
       className={cn(
         'block min-w-0 flex-1 truncate oc-ui-start-align typography-ui-label',
-        // The title carries the state as a session's does.
         selected
           ? MOBILE_ACTIVE_TITLE_CLASS
           : activityState === 'unread' || activityState === 'permission' || activityState === 'form'
             ? 'font-semibold text-foreground'
-            : activityState === 'active' ? 'text-foreground' : 'text-muted-foreground',
+            : activityState === 'active' ? 'text-foreground' : 'oc-title-rest',
       )}
     >
       {label}
@@ -120,7 +125,7 @@ export const MobileWorktreeRow: React.FC<{
       initialTitle={title ?? ''}
       indent={indent}
       className={className}
-      placeholder={branch ?? t('sessions.sidebar.work.rename.placeholder')}
+      placeholder={branch ?? spaceName ?? t('sessions.sidebar.work.rename.placeholder')}
       onSubmit={(next) => {
         stopRename();
         void work.saveTitle(next);
@@ -132,8 +137,11 @@ export const MobileWorktreeRow: React.FC<{
     <span className="inline-flex shrink-0 items-center text-status-warning" role="img" aria-label={t('sessions.sidebar.group.worktreeMissing')}>
       <Icon name="alert" className="size-3" />
     </span>
-  ) : null;
+  ) : space ? <SpaceStatusMark spaceId={space.id} /> : null;
   const directoryIndicator = row.group.directory ? <DirectoryActionIndicator directory={row.group.directory} /> : null;
+  const pinMark = work.pinned && !isPinnedZoneRowKey(row.key)
+    ? <Icon name="pushpin" className="size-3 shrink-0 text-muted-foreground" aria-label={t('sessions.sidebar.session.status.pinned')} />
+    : null;
 
   let content: React.ReactNode;
   if (row.detailed) {
@@ -145,12 +153,13 @@ export const MobileWorktreeRow: React.FC<{
         chevron={toggle ? <MobileRowChevron expanded={expanded} kind="work" label={label} onToggle={toggle} /> : null}
         firstLine={renaming
           ? renameForm(0, 'h-[1lh] pe-0 typography-ui-label [&_button]:size-6 [&_button>svg]:size-3.5')
-          : <>{titleText}{missing}{directoryIndicator}{stateMark}{duration}</>}
+          : <>{titleText}{missing}{pinMark}{directoryIndicator}{stateMark}{duration}</>}
         secondLine={<>
           {mixedProject ? <MobileProjectIcon project={mixedProject} size="xs" /> : null}
+          {mixedProject && projectNamed ? <TimelineProjectName project={mixedProject} separated={false} /> : null}
           {branchMark}
-          {branch && branch !== label ? <span className="block min-w-0 truncate typography-micro">{branch}</span> : null}
-          <span className="ms-auto flex shrink-0 items-center">{ref}</span>
+          {secondName && !(mixedProject && projectNamed && secondName === title) ? <span dir="auto" className="block min-w-0 truncate typography-micro">{secondName}</span> : null}
+          <span className="ms-auto flex shrink-0 items-center gap-1.5">{ref}{marks}</span>
         </>}
       />
     );
@@ -158,7 +167,7 @@ export const MobileWorktreeRow: React.FC<{
     content = <>
       {toggle
         ? <MobileSlotChevron slotLeft={geometry.slotLeft(row.depth)}><MobileRowChevron expanded={expanded} kind="work" label={label} onToggle={toggle} /></MobileSlotChevron>
-        : <MobileSlotMark slotLeft={geometry.slotLeft(row.depth)}>{stateMark ?? branchMark}</MobileSlotMark>}
+        : <MobileSlotMark slotLeft={geometry.slotLeft(row.depth)}>{branchMark}</MobileSlotMark>}
       {renaming ? renameForm(geometry.textLeft(row.depth)) : (
         <button
           type="button"
@@ -169,17 +178,57 @@ export const MobileWorktreeRow: React.FC<{
         >
           {titleText}
           {missing}
+          {pinMark}
           {ref}
+          {marks}
           {directoryIndicator}
-          {toggle ? stateMark : null}
+          {stateMark}
           {duration}
         </button>
       )}
     </>;
   }
 
-  const slots = (work.workAction ? 1 : 0) + 1 + (work.canArchive ? 1 : 0) + (worktree && !worktreeRemoving ? 1 : 0);
+  const slots = (work.workAction ? 1 : 0) + (work.canRename ? 1 : 0) + (space ? 1 : 0) + (work.canPin ? 1 : 0) + (work.canArchive ? 1 : 0) + (worktree && !worktreeRemoving ? 1 : 0);
+  const pinWork = () => requestPinTo({ current: work.pinList, pin: (list) => { void work.setPin(true, list); }, unpin: () => { void work.setPin(false); } });
+  const menu = (
+    <>
+      {work.canMarkUnread ? (
+        <ContextMenuItem onClick={work.toggleRead}>
+          <Icon name={work.hasUnread ? 'chat-check' : 'checkbox-circle'} className="me-1 size-4" />
+          {work.hasUnread ? t('sessions.sidebar.session.menu.markRead') : t('sessions.sidebar.session.menu.markUnread')}
+        </ContextMenuItem>
+      ) : null}
+      {work.workAction ? (
+        <ContextMenuItem disabled={finishing || worktreeRemoving} onClick={work.toggleWork}>
+          <Icon name={inWork ? 'check' : 'eye'} className="me-1 size-4" />
+          {inWork ? t('sessions.sidebar.session.work.markDone') : t('sessions.sidebar.session.work.track')}
+        </ContextMenuItem>
+      ) : null}
+      {worktree ? <TakeOverWorktreeItem path={work.directory} Item={ContextMenuItem} iconClassName="me-1 size-4" /> : null}
+      {work.canRename ? (
+        <ContextMenuItem onClick={() => useMobileSidebarRowsStore.getState().startRename(row.key)}>
+          <Icon name="edit" className="me-1 size-4" />
+          {t('sessions.sidebar.work.menu.rename')}
+        </ContextMenuItem>
+      ) : null}
+      {work.canPin ? (
+        <ContextMenuItem onClick={pinWork}>
+          <Icon name={work.pinned ? 'unpin' : 'pushpin'} className="me-1 size-4" />
+          {work.pinned ? t('sessions.sidebar.work.menu.unpin') : t('sessions.sidebar.work.menu.pin')}
+        </ContextMenuItem>
+      ) : null}
+      {work.canArchive ? (
+        <ContextMenuItem disabled={finishing} onClick={() => { void work.finish(true); }}>
+          <Icon name="archive" className="me-1 size-4" />
+          {t('sessions.sidebar.work.menu.archive')}
+        </ContextMenuItem>
+      ) : null}
+    </>
+  );
+
   return (
+    <MobileRowMenu disabled={revealed || renaming || worktreeRemoving} menu={menu}>
     <MobileSwipeActionsRow
       actionsWidth={slots * ROW_ACTION_SLOT_WIDTH}
       revealed={revealed}
@@ -197,12 +246,30 @@ export const MobileWorktreeRow: React.FC<{
             onClick={after(work.toggleWork)}
           />
         ) : null}
-        <MobileSwipeAction
-          icon="edit"
-          label={t('sessions.sidebar.work.menu.rename')}
-          revealed={revealed}
-          onClick={() => useMobileSidebarRowsStore.getState().startRename(row.key)}
-        />
+        {work.canRename ? (
+          <MobileSwipeAction
+            icon="edit"
+            label={t('sessions.sidebar.work.menu.rename')}
+            revealed={revealed}
+            onClick={() => useMobileSidebarRowsStore.getState().startRename(row.key)}
+          />
+        ) : null}
+        {space ? (
+          <MobileSwipeAction
+            icon="more"
+            label={t('spaces.actions.menuAria', { label })}
+            revealed={revealed}
+            onClick={after(() => useSpacesStore.getState().openActionsSheet(space.id))}
+          />
+        ) : null}
+        {work.canPin ? (
+          <MobileSwipeAction
+            icon={work.pinned ? 'unpin' : 'pushpin'}
+            label={work.pinned ? t('sessions.sidebar.work.menu.unpin') : t('sessions.sidebar.work.menu.pin')}
+            revealed={revealed}
+            onClick={after(pinWork)}
+          />
+        ) : null}
         {work.canArchive ? (
           <MobileSwipeAction
             icon="archive"
@@ -227,14 +294,10 @@ export const MobileWorktreeRow: React.FC<{
     >
       {content}
     </MobileSwipeActionsRow>
+    </MobileRowMenu>
   );
 };
 
-/**
- * A multi-run in the phone's list, a work like a worktree: a tap opens its
- * newest fusion, else its overview; the chevron opens its lanes. Swiping
- * reveals Done or Track, Open overview, Rename and Archive run.
- */
 export const MobileRunRow: React.FC<{
   row: Extract<SessionSidebarRow, { kind: 'run' }>;
   geometry: MobileTreeGeometry;
@@ -248,9 +311,10 @@ export const MobileRunRow: React.FC<{
   const activityNodes = React.useMemo(() => [...row.laneNodes], [row.laneNodes]);
   const activityState = useCollapsedSessionActivityState({ nodes: activityNodes, blockingSessionIds: row.blockingSessionIds });
   const activity = activityState ? <CollapsedActivityIndicator state={activityState} /> : null;
+  const projectNamed = useZoneProjectNames();
   const mixedProject = useMixedRowProject(row.projectId, row.detailed && row.renderContext === 'timeline-mixed');
-  const expanded = row.forceExpanded || row.expanded;
-  const toggle = row.laneNodes.length > 0 && !row.forceExpanded ? () => toggleParent(row.expansionKey) : undefined;
+  const expanded = row.expanded;
+  const toggle = row.laneNodes.length > 0 ? () => toggleParent(row.expansionKey) : undefined;
   const laneCount = run.lanes.length;
   const setRevealed = (next: boolean) => useMobileSidebarRowsStore.getState().setRevealed(row.key, next);
   const after = (action: () => void) => () => {
@@ -267,8 +331,7 @@ export const MobileRunRow: React.FC<{
   const stopRename = () => useMobileSidebarRowsStore.getState().stopRename();
   const runMark = <ArrowsMerge className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
   const titleText = (
-    // Muted like an idle session title; the run's state shows in its mark.
-    <span dir="auto" className={cn('block min-w-0 flex-1 truncate oc-ui-start-align typography-ui-label', work.isActive ? MOBILE_ACTIVE_TITLE_CLASS : 'text-muted-foreground')}>
+    <span dir="auto" className={cn('block min-w-0 flex-1 truncate oc-ui-start-align typography-ui-label', work.isActive ? MOBILE_ACTIVE_TITLE_CLASS : 'oc-title-rest')}>
       {run.title}
     </span>
   );
@@ -299,8 +362,9 @@ export const MobileRunRow: React.FC<{
           : <>{titleText}{activity}</>}
         secondLine={<>
           {mixedProject ? <MobileProjectIcon project={mixedProject} size="xs" /> : null}
+          {mixedProject && projectNamed ? <TimelineProjectName project={mixedProject} separated={false} /> : null}
           {runMark}
-          <span className="block min-w-0 flex-1 truncate typography-micro">
+          <span className="block min-w-0 flex-auto truncate typography-micro">
             {laneCount === 1
               ? t('sessions.sidebar.run.laneCountSingle', { count: laneCount })
               : t('sessions.sidebar.run.laneCountPlural', { count: laneCount })}
@@ -313,7 +377,7 @@ export const MobileRunRow: React.FC<{
     content = <>
       {toggle
         ? <MobileSlotChevron slotLeft={geometry.slotLeft(row.depth)}><MobileRowChevron expanded={expanded} kind="run" label={run.title} onToggle={toggle} /></MobileSlotChevron>
-        : <MobileSlotMark slotLeft={geometry.slotLeft(row.depth)}>{activity ?? runMark}</MobileSlotMark>}
+        : <MobileSlotMark slotLeft={geometry.slotLeft(row.depth)}>{runMark}</MobileSlotMark>}
       {renaming ? renameForm(geometry.textLeft(row.depth)) : (
         <button
           type="button"
@@ -324,7 +388,7 @@ export const MobileRunRow: React.FC<{
         >
           {titleText}
           <MobileRunProviderLogos providerIDs={run.providerIDs} />
-          {toggle ? activity : null}
+          {activity}
         </button>
       )}
     </>;
@@ -358,11 +422,6 @@ export const MobileRunRow: React.FC<{
   );
 };
 
-/**
- * A new session's draft not sent yet, where its session would go: a pen in
- * the slot and the start of what was typed. A tap opens it in the composer;
- * swiping reveals Discard, which throws it away without asking.
- */
 export const MobileDraftRow: React.FC<{
   row: Extract<SessionSidebarRow, { kind: 'draft' }>;
   geometry: MobileTreeGeometry;
@@ -372,8 +431,8 @@ export const MobileDraftRow: React.FC<{
   const { draft } = row;
   const { revealed } = useMobileRowSwipe(row.key);
   const { isOpen, firstLine, attachmentCount, label, open, discard } = useSessionDraftRow(draft, actions.close);
+  const projectNamed = useZoneProjectNames();
   const mixedProject = useMixedRowProject(draft.projectId ?? null, row.detailed && row.mixed);
-  // Known once the directory's git status has been read; the line keeps its height without it.
   const branch = useGitBranchLabel(row.detailed ? draft.directory : null);
   const setRevealed = (next: boolean) => useMobileSidebarRowsStore.getState().setRevealed(row.key, next);
   const select = () => {
@@ -385,8 +444,9 @@ export const MobileDraftRow: React.FC<{
   };
   const pen = <Icon name="edit" className="size-3 shrink-0 text-muted-foreground" />;
   const attachment = firstLine && attachmentCount > 0 ? <Icon name="attachment-2" className="size-3 shrink-0 text-muted-foreground" /> : null;
+  const detailed = row.detailed && Boolean(mixedProject || branch || attachment);
   const titleText = (
-    <span dir="auto" className={cn('block min-w-0 flex-1 truncate oc-ui-start-align typography-ui-label italic', isOpen ? MOBILE_ACTIVE_TITLE_CLASS : 'text-muted-foreground')}>
+    <span dir="auto" className={cn('block min-w-0 flex-1 truncate oc-ui-start-align typography-ui-label italic', isOpen ? MOBILE_ACTIVE_TITLE_CLASS : 'oc-title-rest')}>
       {label}
     </span>
   );
@@ -412,7 +472,7 @@ export const MobileDraftRow: React.FC<{
         />
       )}
     >
-      {row.detailed ? (
+      {detailed ? (
         <MobileTwoLineLayout
           indent={geometry.detailedLeft(row.depth)}
           onSelect={select}
@@ -421,6 +481,7 @@ export const MobileDraftRow: React.FC<{
           firstLine={titleText}
           secondLine={<>
             {mixedProject ? <MobileProjectIcon project={mixedProject} size="xs" /> : null}
+          {mixedProject && projectNamed ? <TimelineProjectName project={mixedProject} separated={false} /> : null}
             {pen}
             {branch ? <span className="block min-w-0 truncate typography-micro">{branch}</span> : null}
             {attachment ? <span className="ms-auto flex shrink-0 items-center">{attachment}</span> : null}

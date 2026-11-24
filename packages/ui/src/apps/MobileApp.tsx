@@ -1,5 +1,5 @@
+import { flushSync } from 'react-dom';
 import { OpenCodeCompatibilityGate } from '@/components/update/OpenCodeCompatibilityGate';
-import { FireworksProvider } from '@/contexts/FireworksContext';
 import React from 'react';
 
 import { AboutSettings } from '@/components/sections/openchamber/AboutSettings';
@@ -13,7 +13,9 @@ import { ChatView } from '@/components/views/ChatView';
 import { PlanView } from '@/components/views/PlanView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { AppLinkConfirmDialog } from '@/components/chat/AppLinkConfirmDialog';
-import { SharedTrustConfirmDialog } from '@/components/projects/SharedTrustConfirmDialog';
+import { SnippetQuickCreateDialog } from '@/components/snippets/SnippetQuickCreateDialog';
+import { GlobalQuestionDialogs } from '@/components/layout/GlobalQuestionDialogs';
+import { OpenCodeTrustDialog } from '@/components/projects/OpenCodeTrustDialog';
 import { SpaceAccessDialog } from '@/components/session/spaces/SpaceAccessDialog';
 import { SpaceActionsSheet, SpaceDeleteDialog } from '@/components/session/spaces/SpaceActions';
 import { SpaceApplyDialog } from '@/components/session/spaces/SpaceApplyDialog';
@@ -26,6 +28,7 @@ import { registerRuntimeAPIs } from '@/contexts/runtimeAPIRegistry';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { MobileToaster } from './MobileToaster';
 import { usePushVisibilityBeacon } from '@/hooks/usePushVisibilityBeacon';
+import { useKeepScreenAwake } from '@/hooks/useKeepScreenAwake';
 import { useRouter } from '@/hooks/useRouter';
 import { useTerminalSessionKeepalive } from '@/hooks/useTerminalSessionKeepalive';
 import { useUpdatePolling } from '@/hooks/useUpdatePolling';
@@ -33,7 +36,12 @@ import { useWindowTitle } from '@/hooks/useWindowTitle';
 import { useEnterprisePolicySync } from '@/hooks/useEnterprisePolicySync';
 import { useRoutingSync } from '@/hooks/useRoutingSync';
 import { useSourceControlProviderSync } from '@/hooks/useSourceControlProviderSync';
+import { useTrackerProviderSync } from '@/hooks/useTrackerProviderSync';
+import { useQuotaProviderSync } from '@/hooks/useQuotaProviderSync';
 import { useAgentMemorySync } from '@/hooks/useAgentMemorySync';
+import { useBrowserProviderSync } from '@/hooks/useBrowserProviderSync';
+import { useGuestCatalogSync } from '@/hooks/useGuestCatalogSync';
+import { useGuestMarksSync } from '@/hooks/useGuestMarksSync';
 import { resolvePlanRequestOwner } from '@/hooks/useProjectContextOwner';
 import { opencodeClient } from '@/lib/opencode/client';
 import type { RuntimeAPIs } from '@/lib/api/types';
@@ -42,26 +50,26 @@ import { readTabletLayout, useOrientation, useTabletLayout } from '@/lib/device'
 import { useHardwareKeyboard } from '@/lib/hardwareKeyboard';
 import { useI18n } from '@/lib/i18n';
 import { subscribeOpenchamberEvents } from '@/lib/openchamberEvents';
-import { getRuntimeApiBaseUrl, getRuntimeKey, subscribeRuntimeEndpointChanged, switchRuntimeEndpoint, MOBILE_DISCONNECTED_RUNTIME_KEY } from '@/lib/runtime-switch';
-import { RESOURCE_MONITOR_GUEST_ID, isResourceMonitorMobileReady } from '@/lib/guests/mobile-support';
-import { useGuestsStore } from '@/lib/guests/store';
+import { getRuntimeApiBaseUrl, subscribeRuntimeEndpointChanged, switchRuntimeEndpoint, MOBILE_DISCONNECTED_RUNTIME_KEY } from '@/lib/runtime-switch';
 import { subscribeActiveRelayTunnelStatus } from '@/lib/relay/runtime-tunnel';
 import { isRelayLimitReached } from '@/lib/relay/tunnel-client';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 import { useAuthoritativeSessionCleanup } from '@/components/session/sidebar/list/useAuthoritativeSessionCleanup';
-import { restoreLastActiveSession } from '@/sync/last-session-restore';
+import { beginLastSessionRestore } from '@/sync/last-session-restore';
 import { cn } from '@/lib/utils';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useSourceControlAuthStore } from '@/stores/useSourceControlAuthStore';
 import { useSourceControlProviderRegistry } from '@/lib/source-control/providers/registry';
 import { refreshTrackers } from '@/stores/useTrackerAuthStore';
-import { useMcpConfigStore, type McpDraft } from '@/stores/useMcpConfigStore';
-import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
+import { useUIStore } from '@/stores/useUIStore';
+import { useChatWidthAttribute } from '@/hooks/useChatWidthAttribute';
 import { closeTopmostBackLayer } from '@/lib/mobileBackLayers';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
+import { openSessionFromToast } from '@/sync/session-navigation';
 import { SyncProvider } from '@/sync/sync-context';
+import { toast } from '@/components/ui';
 
 import { SyncAppEffects } from './AppEffects';
 import { BusyDots } from '@/components/ui/busy-dots';
@@ -70,43 +78,45 @@ import { MobileHeader } from './MobileHeader';
 import { MobileInstancesSurface } from './MobileInstancesSurface';
 import { MobileSessionsSheet } from './MobileSessionsSheet';
 import { MobileFullscreenSurface } from './MobileFullscreenSurface';
+import { fileNameOf, sessionLineage } from './mobileFileRequest';
+import { connectMobileSettingsNavigation } from './mobileSettingsNavigation';
 import { UsageStatsView } from '@/components/views/usage/UsageStatsView';
 import { ArchiveSessionsView } from '@/components/views/ArchiveView';
 import { MobileSourceBoard } from '@/components/sourceBoard/SourceBoardView';
 import { OverviewPage } from '@/components/overview/OverviewView';
 import { ScheduledTasksView, type ScheduledTasksLeaveReason } from '@/components/session/ScheduledTasksDialog';
 import { MobileWorkspaceDrawer } from './MobileWorkspaceDrawer';
-import { MobileTabletContextWorkspace } from './MobileTabletContextWorkspace';
-import { resolveMobileWorkspaceTab, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
+import type { MobileChangesCommitRequest } from './mobileChangesCommitRequest';
+import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigation';
+import { connectMobileWorkspaceOpener, shownMobileWorkspaceTabs, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
+import { GuestHosts } from '@/components/layout/GuestHosts';
+import { useGuestPages, usePhoneGuestPanelModes } from '@/hooks/useGuestSurfaces';
+import { phoneGuestPanelModes } from '@/lib/guests/phone';
+import { useGuestsStore } from '@/lib/guests/store';
+import { isPluginContextPanelMode, pluginModeFromId } from '@/lib/surfaces/modes';
 import { DedicatedMobileAppProvider, type MobileAppActions } from './mobileAppContext';
-import { autoConnectLastInstance, getAutoConnectTargetLabel, logMobileConnectEvent, reprobeActiveConnection, suppressAutoConnectUntilManualConnect, type AutoConnectOutcome } from './mobileConnections';
-import { isCapacitorMobileApp, useNativeAndroidBackButton, useNativeMobileChrome, useNativeMobileLifecycle } from './mobileNativeChrome';
+import { autoConnectLastInstance, getAutoConnectTargetLabel, logMobileConnectEvent, reprobeActiveConnection, suppressAutoConnectUntilManualConnect, switchToSavedInstance, type AutoConnectOutcome } from './mobileConnections';
+import { isCapacitorMobileApp, useAndroidParentSessionBack, useMobileBackHandlers, useMobileWebBackButton, useNativeMobileChrome, useNativeMobileLifecycle } from './mobileNativeChrome';
 import { reconnectAppForTransportSwitch, resetAppForRuntimeEndpointChange } from './runtimeEndpointReset';
 import { useAppFontEffects } from './useAppFontEffects';
 import { useFontsReady } from './useFontsReady';
 import { useDeepLinkHandlers, useDeepLinkSource } from './deepLinkNavigation';
 import { useEdgeSwipe } from './useEdgeSwipe';
+import { useMobileChatInsets } from '@/lib/mobileChatInsets';
 import { useNativePushRegistration } from './useNativePushRegistration';
-import { MobileWorkspaceActivityProvider, useMobileWorkspaceActivity } from '@/lib/mobileWorkspaceActivity';
+import { useNativeWidgetSync } from './useNativeWidgetSync';
 import { IpadSidebarResizeHandle } from './IpadSidebarResizeHandle';
+import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import {
   IPAD_LEFT_SIDEBAR_WIDTH,
+  IPAD_RIGHT_SIDEBAR_WIDTH,
+  IPAD_WORKSPACE_SIDEBAR_MAX_WIDTH,
+  useIpadPanelSlide,
   useIpadSidebarResize,
 } from './ipadSidebarResize';
-import type { ZoneFitSidebar } from '@/components/layout/zoneFitWatch';
-import { setChatCovered, useRightSlotStore } from '@/components/layout/rightSlot';
-import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
-import { CONTEXT_ZONE_DEFAULT_WIDTH, isZoneShown, resolveZoneActiveTab } from '@/lib/workspace/zones';
-import { panelContentDirectory } from '@/lib/spaces/space-creation-requests';
-import { useDraftSpaceTarget } from '@/lib/spaces/useDraftSpaceTarget';
-import { useGitStore } from '@/stores/useGitStore';
-import {
-  closeAllContextZones,
-  closeMostRecentContextZone,
-  mobileWorkspaceForOpenContext,
-  openMobileWorkspaceInContext,
-} from './mobileTabletContext';
-import type { MobileChangesNavigation } from './MobileChangesSurface';
+import { ReceivedPagePanel } from '@/components/chat/sharePages/received/ReceivedPagePanel';
+import { focusChatInput } from '@/components/chat/composer/editor/dom';
+import { hasReceivedPages, useReceivedPagesStore } from '@/components/chat/sharePages/received/receivedPagesStore';
 
 const MOBILE_SETTINGS_PAGES = [
   'general',
@@ -116,6 +126,7 @@ const MOBILE_SETTINGS_PAGES = [
   'notifications',
   'sessions',
   'routing',
+  'projects',
   'git',
   'magic-prompts',
   'snippets',
@@ -141,69 +152,62 @@ type MobileAppProps = {
 
 const NATIVE_RESUME_SYNC_EVENT_THROTTLE_MS = 1_000;
 
-/** The fullscreen app-level surfaces, reachable from the sessions drawer
-    footer. Exactly one can be open at a time — opening another replaces it,
-    closing returns to the chat. The sessions drawer and the workspace drawer
-    (Changes / Files / Terminal / Notes / MCP / Resource Monitor) are separate layers. */
+const PluginPane = React.lazy(() => import('@/components/layout/PluginPane').then((module) => ({ default: module.PluginPane })));
+
 type MobileSurface = 'archive' | 'board' | 'overview' | 'instances' | 'scheduled' | 'settings' | 'update' | 'usage';
-type MobileFileTarget = { runtimeKey: string; directoryKey: string; root: string; path: string };
-type ScopedMobileDiff = { runtimeKey: string; directoryKey: string; path: string; staged: boolean };
 
 const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onActiveConnectionDeleted }) => {
   const { t, direction } = useI18n();
-  // The mobile root does not mount MainLayout, so it owns its own terminal
-  // keepalive: without it, background PTYs (running project actions included)
-  // are idle-reaped by the server while the workspace drawer is closed.
   useTerminalSessionKeepalive();
   const [sessionsSheetOpen, setSessionsSheetOpen] = React.useState(false);
-  // The run overview covers the chat; selecting any session returns to it.
   React.useEffect(() => useSessionUIStore.subscribe((state, prev) => {
     if (state.currentSessionId && state.currentSessionId !== prev.currentSessionId) {
       useUIStore.getState().setRunOverviewKey(null);
     }
   }), []);
   const runOverviewOpen = useUIStore((state) => state.runOverviewKey !== null);
-  const chatCovered = useRightSlotStore((state) => state.chatCovered);
   React.useEffect(() => {
     if (runOverviewOpen) setSessionsSheetOpen(false);
   }, [runOverviewOpen]);
   const [activeSurface, setActiveSurface] = React.useState<MobileSurface | null>(null);
-  // Mobile workspace drawer tab; it persists across open/close so the
-  // right-edge swipe reopens where the user left off on narrow layouts.
   const [workspaceOpen, setWorkspaceOpen] = React.useState(false);
-  const [workspaceTab, setWorkspaceTab] = React.useState<MobileWorkspaceTab>('changes');
-  const mobileWorkspaceTabOrder = useUIStore((state) => state.mobileWorkspaceTabOrder);
-  const mobileWorkspaceHiddenTabs = useUIStore((state) => state.mobileWorkspaceHiddenTabs);
-  const runtimeKey = getRuntimeKey();
-  const resourceMonitorCatalogReady = useGuestsStore((state) => state.status === 'ready' && state.runtimeKey === runtimeKey);
-  const resourceMonitorGuest = useGuestsStore((state) => (
-    state.status === 'ready' && state.runtimeKey === runtimeKey
-      ? state.guests.find((guest) => guest.id === RESOURCE_MONITOR_GUEST_ID)
-      : undefined
-  ));
-  const resourceMonitorAvailable = isResourceMonitorMobileReady(resourceMonitorGuest);
-  // A plan opened from the workspace drawer's Notes tab, shown as a fullscreen
-  // layer on top of it (back returns to the notes).
+  const [workspaceTab, setWorkspaceTab] = React.useState<MobileWorkspaceTab>(() => {
+    const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
+    return shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs)[0];
+  });
+  const openWorkspace = React.useCallback(() => {
+    const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
+    const extensions = phoneGuestPanelModes(useGuestsStore.getState().guests);
+    const shown = shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs, extensions);
+    const pagesShown = hasReceivedPages(useReceivedPagesStore.getState());
+    setWorkspaceTab((current) => (shown.some((id) => id === current) || (current === 'pages' && pagesShown) ? current : shown[0]));
+    setWorkspaceOpen(true);
+  }, []);
   const [openPlan, setOpenPlan] = React.useState<{ id: string; title: string; projectRef: ProjectRef } | null>(null);
+  const [openReceivedPage, setOpenReceivedPage] = React.useState<{ receivedId: string; title: string } | null>(null);
+
   const [settingsInitialMobileStage, setSettingsInitialMobileStage] = React.useState<'nav' | 'page-content'>('nav');
-  // This is the same FilesView host across the drawer, shared panels and fold transitions.
-  const [mobileFileEditorHost, setMobileFileEditorHost] = React.useState<HTMLDivElement | null>(null);
-  const [mobileFileTarget, setMobileFileTarget] = React.useState<MobileFileTarget | null>(null);
-  const [mobileChangesNavigation, setMobileChangesNavigation] = React.useState<MobileChangesNavigation & { directoryKey: string } | null>(null);
-  // External file-diff requests are scoped to their runtime/project before they can be replayed.
-  const [pendingChangesDiff, setPendingChangesDiff] = React.useState<ScopedMobileDiff | null>(null);
+  const [changesRequest, setChangesRequest] = React.useState<{ diff: MobileChangesInitialDiff } | { commit: MobileChangesCommitRequest } | null>(null);
+  const pendingChangesDiff = changesRequest && 'diff' in changesRequest ? changesRequest.diff : null;
+  const pendingChangesCommit = changesRequest && 'commit' in changesRequest ? changesRequest.commit : null;
+  const extensionTabs = usePhoneGuestPanelModes();
+  React.useEffect(() => {
+    if (!isPluginContextPanelMode(workspaceTab) || extensionTabs.includes(workspaceTab)) return;
+    const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
+    setWorkspaceTab(shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs, extensionTabs)[0]);
+  }, [extensionTabs, workspaceTab]);
+  const openGuestPageId = useUIStore((state) => state.openGuestPageId);
+  const guestPages = useGuestPages();
+  const guestPage = guestPages.find((guest) => guest.id === openGuestPageId) ?? null;
+  React.useEffect(() => {
+    if (openGuestPageId && !guestPage) useUIStore.getState().setOpenGuestPage(null);
+  }, [guestPage, openGuestPageId]);
+  const closeGuestPage = React.useCallback(() => useUIStore.getState().setOpenGuestPage(null), []);
   const setSettingsPage = useUIStore((state) => state.setSettingsPage);
-  const wideChatLayoutEnabled = useUIStore((state) => state.wideChatLayoutEnabled);
   const updateAvailable = useUpdateStore((state) => state.available);
   const updateRuntimeType = useUpdateStore((state) => state.runtimeType);
   const showCapacitorOnlyFeatures = React.useMemo(() => isCapacitorMobileApp(), []);
-  const lifecycleActivity = useMobileWorkspaceActivity(showCapacitorOnlyFeatures);
-  const mcpServers = useMcpConfigStore((state) => state.mcpServers);
-  const setMcpDraft = useMcpConfigStore((state) => state.setMcpDraft);
-  const setSelectedMcp = useMcpConfigStore((state) => state.setSelectedMcp);
 
-  // NOTE: pendingChangesDiff is intentionally NOT cleared on close — it keeps
-  // the selected Changes target when switching between drawer and context modes.
   const closeSurface = React.useCallback(() => {
     setActiveSurface(null);
     setOpenPlan(null);
@@ -222,342 +226,160 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     openSurface('settings');
   }, [openSurface]);
 
-  // Tablets keep the sessions sidebar and use the desktop context surfaces when
-  // there is room beside chat. Phones and narrow tablet layouts keep the drawer.
-  //
-  // A SIZE class, not a device check: an unfolded book foldable is a tablet
-  // until it is folded shut, and the shell keeps running across that change.
-  const { enabled: isTabletLayout, roomyForPanels } = useTabletLayout();
-  const [retainTabletContext, setRetainTabletContext] = React.useState(() => readTabletLayout().enabled);
-  React.useEffect(() => {
-    if (isTabletLayout) setRetainTabletContext(true);
-  }, [isTabletLayout]);
-  const effectiveDirectory = useEffectiveDirectory();
-  const draftSpace = useDraftSpaceTarget();
-  const mobileFilesRoot = panelContentDirectory(draftSpace, effectiveDirectory) ?? '';
-  const currentRuntimeKey = useGitStore((state) => state.runtimeKey);
-  const directoryKey = effectiveDirectory ? normalizeContextPanelDirectoryKey(effectiveDirectory) : '';
-  const mobileFilesRootKey = mobileFilesRoot ? normalizeContextPanelDirectoryKey(mobileFilesRoot) : '';
-  const currentMobileFileTarget = mobileFileTarget
-    && mobileFileTarget.runtimeKey === currentRuntimeKey
-    && mobileFileTarget.directoryKey === directoryKey
-    && mobileFileTarget.root === mobileFilesRootKey
-    ? mobileFileTarget
-    : null;
-  const currentMobileChangesNavigation = mobileChangesNavigation
-    && mobileChangesNavigation.runtimeKey === currentRuntimeKey
-    && mobileChangesNavigation.directoryKey === directoryKey
-    && normalizeContextPanelDirectoryKey(mobileChangesNavigation.directory) === mobileFilesRootKey
-    ? mobileChangesNavigation
-    : null;
-  const currentPendingDiff = pendingChangesDiff
-    && pendingChangesDiff.runtimeKey === currentRuntimeKey
-    && pendingChangesDiff.directoryKey === directoryKey
-    ? { path: pendingChangesDiff.path, staged: pendingChangesDiff.staged }
-    : null;
-  const workspaceDiff = currentMobileChangesNavigation
-    ? currentMobileChangesNavigation.diff
-    : currentPendingDiff;
+  React.useEffect(
+    () => connectMobileSettingsNavigation(MOBILE_SETTINGS_PAGES, openSettingsSurface),
+    [openSettingsSurface],
+  );
+
+  const { enabled: isTabletLayout, roomyForPanels, roomyForOnePanel } = useTabletLayout();
+  const persistentSidebar = roomyForPanels || roomyForOnePanel;
   const orientation = useOrientation();
   const isPortrait = orientation === 'portrait';
   const hasHardwareKeyboard = useHardwareKeyboard();
-  const [sidebarOpen, setSidebarOpen] = React.useState(() => readTabletLayout().roomyForPanels);
-  const sidebarFitListeners = React.useRef(new Set<() => void>());
-  const notifySidebarFitListeners = React.useCallback(() => {
-    sidebarFitListeners.current.forEach((listener) => listener());
-  }, []);
+  const [sidebarOpen, setSidebarOpen] = React.useState(() => {
+    const layout = readTabletLayout();
+    return layout.roomyForPanels || layout.roomyForOnePanel;
+  });
 
   const toggleSidebar = React.useCallback(() => {
-    notifySidebarFitListeners();
     setSidebarOpen((current: boolean) => !current);
-  }, [notifySidebarFitListeners]);
-
-  // Folding shut (or losing the room for a side-by-side layout) must not leave
-  // a sidebar open over a phone-width screen.
-  React.useEffect(() => {
-    if (!isTabletLayout) setSidebarOpen(false);
-  }, [isTabletLayout]);
-
-  const leftResize = useIpadSidebarResize('left', 'openchamber.ipad.leftSidebarWidth', IPAD_LEFT_SIDEBAR_WIDTH);
-  const sidebarFitState = React.useRef({ open: sidebarOpen, width: leftResize.width });
-  sidebarFitState.current = { open: sidebarOpen, width: leftResize.width };
-  const sidebarFit = React.useMemo<ZoneFitSidebar>(() => ({
-    isOpen: () => sidebarFitState.current.open,
-    width: () => sidebarFitState.current.width,
-    setOpen: setSidebarOpen,
-    subscribeToUserChanges: (listener) => {
-      sidebarFitListeners.current.add(listener);
-      return () => { sidebarFitListeners.current.delete(listener); };
-    },
-  }), []);
-  const openSidebarFromUser = React.useCallback(() => {
-    notifySidebarFitListeners();
-    setSidebarOpen(true);
-  }, [notifySidebarFitListeners]);
-  // Keep the existing roomy-layout threshold. The shared zones leave the chat
-  // beside them; smaller viewports use the mobile drawer.
-  const workspaceAsPanel = roomyForPanels && Boolean(effectiveDirectory);
-  const sidebarWidth = isTabletLayout && sidebarOpen ? leftResize.width : 0;
-  const workspaceSurfaceVisible = activeSurface === null
-    && openPlan === null
-    && !runOverviewOpen
-    && !chatCovered
-    && (isTabletLayout || !sessionsSheetOpen);
-  const workspaceActivity = React.useMemo(() => ({
-    ...lifecycleActivity,
-    workspaceSurfaceVisible,
-  }), [lifecycleActivity, workspaceSurfaceVisible]);
-  const mobileResourceMonitor = React.useMemo(() => ({
-    surfaceVisible: workspaceSurfaceVisible,
-    guestAvailable: resourceMonitorAvailable,
-    documentVisible: workspaceActivity.documentVisible,
-    nativeAppActive: workspaceActivity.nativeAppActive,
-    isNativeApp: showCapacitorOnlyFeatures,
-    runtimeKey,
-  }), [resourceMonitorAvailable, runtimeKey, showCapacitorOnlyFeatures, workspaceActivity.documentVisible, workspaceActivity.nativeAppActive, workspaceSurfaceVisible]);
-
-  React.useEffect(() => {
-    if (workspaceTab !== 'resource-monitor') return;
-    const nextTab = resolveMobileWorkspaceTab(
-      workspaceTab,
-      mobileWorkspaceTabOrder,
-      mobileWorkspaceHiddenTabs,
-      resourceMonitorAvailable,
-    );
-    if (nextTab !== workspaceTab) setWorkspaceTab(nextTab);
-  }, [mobileWorkspaceHiddenTabs, mobileWorkspaceTabOrder, resourceMonitorAvailable, workspaceTab]);
-
-  React.useEffect(() => {
-    if (!workspaceAsPanel || !directoryKey || !resourceMonitorCatalogReady || resourceMonitorAvailable) return;
-    const store = useUIStore.getState();
-    const panel = store.contextPanelByDirectory[directoryKey];
-    for (const zone of ['left', 'right', 'bottom'] as const) {
-      if (
-        isZoneShown(panel, store.contextSurfaceZones, zone)
-        && resolveZoneActiveTab(panel, store.contextSurfaceZones, zone)?.mode === `plugin:${RESOURCE_MONITOR_GUEST_ID}`
-      ) store.closeContextZone(directoryKey, zone);
-    }
-  }, [directoryKey, resourceMonitorAvailable, resourceMonitorCatalogReady, workspaceAsPanel]);
-  const handleMobileFileChange = React.useCallback((path: string | null, root: string) => {
-    const rootKey = root ? normalizeContextPanelDirectoryKey(root) : '';
-    if (!path) {
-      setMobileFileTarget((current) => (
-        current?.directoryKey === directoryKey && current.root === rootKey ? null : current
-      ));
-      return;
-    }
-    if (!directoryKey || !rootKey) return;
-    setMobileFileTarget((current) => {
-      if (
-        current?.runtimeKey === currentRuntimeKey
-        && current.directoryKey === directoryKey
-        && current.root === rootKey
-        && current.path === path
-      ) return current;
-      return { runtimeKey: currentRuntimeKey, directoryKey, root: rootKey, path };
-    });
-  }, [currentRuntimeKey, directoryKey]);
-
-  const handleMobileFileOpen = React.useCallback((path: string, root: string) => {
-    handleMobileFileChange(path, root);
-    if (retainTabletContext && effectiveDirectory) useUIStore.getState().openContextFile(effectiveDirectory, path);
-  }, [effectiveDirectory, handleMobileFileChange, retainTabletContext]);
-
-  const handleMobileChangesNavigation = React.useCallback((navigation: MobileChangesNavigation) => {
-    const next = { ...navigation, directoryKey: normalizeContextPanelDirectoryKey(navigation.directory) };
-    setMobileChangesNavigation((current) => {
-      const sameDiff = current?.diff === null && next.diff === null
-        || Boolean(current?.diff && next.diff
-          && current.diff.path === next.diff.path
-          && current.diff.staged === next.diff.staged);
-      return current?.runtimeKey === next.runtimeKey
-        && current.directoryKey === next.directoryKey
-        && sameDiff
-        ? current
-        : next;
-    });
-    if (!next.diff) {
-      setPendingChangesDiff((current) => (
-        current?.runtimeKey === next.runtimeKey && current.directoryKey === next.directoryKey ? null : current
-      ));
-    }
   }, []);
 
-  const openWorkspaceInContext = React.useCallback((tab: MobileWorkspaceTab, diff: { path: string; staged: boolean } | null = null) => {
-    setWorkspaceTab(tab);
-    setWorkspaceOpen(false);
-    if (tab === 'mcp') {
-      setSettingsPage('mcp');
-      openSettingsSurface('page-content');
-      return;
-    }
-    if (tab === 'files' && currentMobileFileTarget && effectiveDirectory) {
-      useUIStore.getState().openContextFile(effectiveDirectory, currentMobileFileTarget.path);
-    }
-    openMobileWorkspaceInContext(effectiveDirectory, tab, diff, resourceMonitorAvailable);
-  }, [currentMobileFileTarget, effectiveDirectory, openSettingsSurface, resourceMonitorAvailable, setSettingsPage]);
-
-  // The drawer's last selected tab remains its entry point on phones and narrow
-  // tablets. On a roomy tablet the same button selects its shared context mode.
-  const openWorkspace = React.useCallback(() => {
-    const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
-    const selected = resolveMobileWorkspaceTab(
-      workspaceTab,
-      mobileWorkspaceTabOrder,
-      mobileWorkspaceHiddenTabs,
-      resourceMonitorAvailable,
-    );
-    setWorkspaceTab(selected);
-    if (workspaceAsPanel) openWorkspaceInContext(selected, selected === 'changes' ? workspaceDiff : null);
-    else setWorkspaceOpen(true);
-  }, [openWorkspaceInContext, resourceMonitorAvailable, workspaceAsPanel, workspaceDiff, workspaceTab]);
+  const wasTabletLayoutRef = React.useRef(isTabletLayout);
+  React.useEffect(() => {
+    if (!isTabletLayout) setSidebarOpen(false);
+    else if (!wasTabletLayoutRef.current && !workspaceOpen) setSidebarOpen(true);
+    wasTabletLayoutRef.current = isTabletLayout;
+  }, [isTabletLayout, workspaceOpen]);
 
   const openFilesSurface = React.useCallback(() => {
-    setPendingChangesDiff(null);
+    setChangesRequest(null);
     setWorkspaceTab('files');
-    if (workspaceAsPanel) openWorkspaceInContext('files');
-    else setWorkspaceOpen(true);
-  }, [openWorkspaceInContext, workspaceAsPanel]);
+    setWorkspaceOpen(true);
+  }, []);
 
-  const openChangesSurface = React.useCallback((diff: { path: string; staged: boolean } | null = null) => {
-    setPendingChangesDiff(diff ? { ...diff, runtimeKey: currentRuntimeKey, directoryKey } : null);
-    setMobileChangesNavigation(effectiveDirectory ? {
-      directory: effectiveDirectory,
-      directoryKey,
-      runtimeKey: currentRuntimeKey,
-      diff,
-    } : null);
+  React.useEffect(() => subscribeOpenchamberEvents((event) => {
+    if (event.type !== 'file-open-request') return;
+    const directory = event.directory ?? useDirectoryStore.getState().currentDirectory;
+    if (!directory) return;
+    const showFile = () => {
+      useUIStore.getState().openContextFile(directory, event.path);
+      openFilesSurface();
+    };
+    const { sessionId } = event;
+    if (!sessionId) {
+      showFile();
+      return;
+    }
+    const readSession = async (id: string) => useGlobalSessionsStore.getState().entityById.get(id)
+      ?? await opencodeClient.getSession(id).catch(() => null);
+    void sessionLineage(sessionId, readSession).then((lineage) => {
+      const isViewed = () => {
+        const { currentSessionId } = useSessionUIStore.getState();
+        return currentSessionId === sessionId || lineage.some((session) => session.id === currentSessionId);
+      };
+      if (isViewed()) {
+        showFile();
+        return;
+      }
+      const title = lineage[0]?.title;
+      toast.info(fileNameOf(event.path), {
+        id: `file-open-${sessionId}:${event.path}`,
+        description: title
+          ? t('chat.fileOpenRequest.toast.description', { session: title })
+          : t('chat.fileOpenRequest.toast.descriptionUntitled'),
+        action: {
+          label: t('chat.fileOpenRequest.toast.openSession'),
+          onClick: () => {
+            openSessionFromToast(sessionId, directory);
+            closeSurface();
+            setSessionsSheetOpen(false);
+            if (isViewed()) showFile();
+          },
+        },
+      });
+    });
+  }), [closeSurface, openFilesSurface, t]);
+
+  React.useEffect(() => subscribeOpenchamberEvents((event) => {
+    if (event.type !== 'plan-open-request') return;
+    const projectRef = resolvePlanRequestOwner(event.directory ?? useDirectoryStore.getState().currentDirectory, event.projectId);
+    if (!projectRef) return;
+    setOpenPlan({ id: event.planId, title: event.title, projectRef });
+  }), []);
+
+  const openChangesSurface = React.useCallback((diff: MobileChangesInitialDiff | null = null) => {
+    setChangesRequest(diff ? { diff } : null);
     setWorkspaceTab('changes');
-    if (workspaceAsPanel) openWorkspaceInContext('changes', diff);
-    else setWorkspaceOpen(true);
-  }, [currentRuntimeKey, directoryKey, effectiveDirectory, openWorkspaceInContext, workspaceAsPanel]);
+    setWorkspaceOpen(true);
+  }, []);
 
-  // On tablet width changes, hand the selected mobile tab to the shared store
-  // and restore a matching mobile drawer when the viewport narrows again.
-  const previousWorkspaceAsPanel = React.useRef(workspaceAsPanel);
-  React.useEffect(() => {
-    const wasRoomy = previousWorkspaceAsPanel.current;
-    previousWorkspaceAsPanel.current = workspaceAsPanel;
-    if (wasRoomy === workspaceAsPanel) return;
+  React.useEffect(() => connectMobileWorkspaceOpener((request) => {
+    useUIStore.getState().setOpenGuestPage(null);
+    if (request.tab === 'changes' && request.commit) {
+      setChangesRequest({ commit: { scope: 'commit', directory: request.commit.directory } });
+    }
+    setWorkspaceTab(request.tab);
+    setWorkspaceOpen(true);
+  }), []);
 
-    if (workspaceAsPanel) {
-      if (workspaceOpen) {
-        const selectedTab = resolveMobileWorkspaceTab(
-          workspaceTab,
-          mobileWorkspaceTabOrder,
-          mobileWorkspaceHiddenTabs,
-          resourceMonitorAvailable,
-        );
-        if (selectedTab === 'files' && currentMobileFileTarget && effectiveDirectory) {
-          useUIStore.getState().openContextFile(effectiveDirectory, currentMobileFileTarget.path);
-        }
-        openWorkspaceInContext(selectedTab, selectedTab === 'changes' ? workspaceDiff : null);
+  const leftResize = useIpadSidebarResize('left', 'openchamber.ipad.leftSidebarWidth', IPAD_LEFT_SIDEBAR_WIDTH);
+  const rightResize = useIpadSidebarResize(
+    'right',
+    'openchamber.ipad.rightSidebarWidth',
+    IPAD_RIGHT_SIDEBAR_WIDTH,
+    IPAD_WORKSPACE_SIDEBAR_MAX_WIDTH,
+  );
+  const workspaceAsPanel = roomyForPanels || roomyForOnePanel;
+
+  const displacedPanelRef = React.useRef<'sidebar' | 'workspace' | null>(null);
+  const previousPanelsRef = React.useRef({ sidebarOpen, workspaceOpen });
+  React.useLayoutEffect(() => {
+    const previous = previousPanelsRef.current;
+    previousPanelsRef.current = { sidebarOpen, workspaceOpen };
+    if (!roomyForOnePanel) {
+      const displaced = displacedPanelRef.current;
+      displacedPanelRef.current = null;
+      if (roomyForPanels && displaced === 'sidebar') setSidebarOpen(true);
+      else if (roomyForPanels && displaced === 'workspace') setWorkspaceOpen(true);
+      return;
+    }
+    const sidebarOpened = sidebarOpen && !previous.sidebarOpen;
+    const workspaceOpened = workspaceOpen && !previous.workspaceOpen;
+    if (sidebarOpen && workspaceOpen) {
+      if (sidebarOpened && !workspaceOpened) {
+        displacedPanelRef.current = 'workspace';
+        setWorkspaceOpen(false);
+      } else {
+        displacedPanelRef.current = 'sidebar';
+        setSidebarOpen(false);
       }
       return;
     }
-
-    if (!wasRoomy) return;
-    const fallback = mobileWorkspaceForOpenContext(effectiveDirectory);
-    closeAllContextZones(effectiveDirectory);
-    setMobileChangesNavigation(null);
-    if (!fallback) return;
-    setWorkspaceTab(fallback.tab);
-    setPendingChangesDiff(fallback.diff && effectiveDirectory
-      ? { ...fallback.diff, runtimeKey: currentRuntimeKey, directoryKey }
-      : null);
-    if (fallback.filePath && effectiveDirectory) {
-      useUIStore.getState().openContextFile(effectiveDirectory, fallback.filePath);
+    if (!workspaceOpen && previous.workspaceOpen && displacedPanelRef.current === 'sidebar') {
+      displacedPanelRef.current = null;
+      setSidebarOpen(true);
+    } else if (!sidebarOpen && previous.sidebarOpen && displacedPanelRef.current === 'workspace') {
+      displacedPanelRef.current = null;
+      setWorkspaceOpen(true);
     }
-    setWorkspaceOpen(true);
-  }, [currentMobileFileTarget, currentRuntimeKey, directoryKey, effectiveDirectory, mobileWorkspaceHiddenTabs, mobileWorkspaceTabOrder, openWorkspaceInContext, resourceMonitorAvailable, workspaceAsPanel, workspaceDiff, workspaceOpen, workspaceTab]);
-
-  // The shared pane system already handles these requests on roomy tablets.
-  // Phones and the narrow fallback keep their dedicated drawer navigation.
-  React.useEffect(() => {
-    if (workspaceAsPanel) return undefined;
-    return subscribeOpenchamberEvents((event) => {
-      if (event.type !== 'file-open-request') return;
-      const directory = event.directory ?? useDirectoryStore.getState().currentDirectory;
-      if (!directory) return;
-      useUIStore.getState().openContextFile(directory, event.path);
-      openFilesSurface();
-    });
-  }, [openFilesSurface, workspaceAsPanel]);
+  }, [roomyForOnePanel, roomyForPanels, sidebarOpen, workspaceOpen]);
+  const leftSlide = useIpadPanelSlide(isTabletLayout && sidebarOpen);
+  const workspaceSlide = useIpadPanelSlide(workspaceAsPanel && workspaceOpen);
+  const workspaceDisplaced = roomyForOnePanel && sidebarOpen;
+  const sidebarDisplaced = roomyForOnePanel && workspaceOpen;
+  const workspacePanelWidth = workspaceAsPanel && workspaceSlide.placed && !workspaceDisplaced ? rightResize.width : 0;
+  const sidebarWidth = isTabletLayout && leftSlide.placed && !sidebarDisplaced ? leftResize.width : 0;
+  const offStart = direction === 'rtl' ? '100%' : '-100%';
+  const offEnd = direction === 'rtl' ? '-100%' : '100%';
 
   React.useEffect(() => {
-    if (workspaceAsPanel) return undefined;
-    return subscribeOpenchamberEvents((event) => {
-      if (event.type !== 'plan-open-request') return;
-      const projectRef = resolvePlanRequestOwner(event.directory ?? useDirectoryStore.getState().currentDirectory, event.projectId);
-      if (!projectRef) return;
-      setOpenPlan({ id: event.planId, title: event.title, projectRef });
-    });
-  }, [workspaceAsPanel]);
+    useMobileChatInsets.setState({ left: sidebarWidth, right: workspacePanelWidth });
+    return () => useMobileChatInsets.setState({ left: 0, right: 0 });
+  }, [sidebarWidth, workspacePanelWidth]);
 
-  // Publish the chat column's insets so overlays portaled to <body> (model
-  // picker, directory picker, every MobileOverlayPanel) can center on the CHAT
-  // rather than on the window. Context zones share the same logical layout as
-  // desktop, so their settled widths and the rail are included on tablets.
-  React.useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const root = document.documentElement;
-    const directoryKey = effectiveDirectory ? normalizeContextPanelDirectoryKey(effectiveDirectory) : '';
-    const writeInsets = () => {
-      const state = useUIStore.getState();
-      const panel = directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined;
-      const zoneWidth = (zone: 'left' | 'right') => {
-        if (!workspaceAsPanel || !panel || !isZoneShown(panel, state.contextSurfaceZones, zone)) return 0;
-        const activeTab = resolveZoneActiveTab(panel, state.contextSurfaceZones, zone);
-        const hasOpenEditorFile = panel.tabs.some((tab) => tab.mode === 'file' && tab.targetPath);
-        const editorShown = hasOpenEditorFile && (state.contextEditorVisible || !state.contextEditorTreeVisible);
-        if (activeTab?.mode === 'file' && !editorShown) return state.contextEditorTreeWidth;
-        return panel.sizeByZone[zone] ?? CONTEXT_ZONE_DEFAULT_WIDTH;
-      };
-      const inlineStart = sidebarWidth + zoneWidth('left');
-      const inlineEnd = zoneWidth('right') + (workspaceAsPanel && directoryKey ? 44 : 0);
-      const left = direction === 'rtl' ? inlineEnd : inlineStart;
-      const right = direction === 'rtl' ? inlineStart : inlineEnd;
-      root.style.setProperty('--oc-chat-inset-left', `${left}px`);
-      root.style.setProperty('--oc-chat-inset-right', `${right}px`);
-    };
-    writeInsets();
-    const unsubscribe = useUIStore.subscribe((state, previous) => {
-      if (
-        state.contextSurfaceZones !== previous.contextSurfaceZones
-        || state.contextPanelByDirectory[directoryKey] !== previous.contextPanelByDirectory[directoryKey]
-        || state.contextEditorVisible !== previous.contextEditorVisible
-        || state.contextEditorTreeVisible !== previous.contextEditorTreeVisible
-        || state.contextEditorTreeWidth !== previous.contextEditorTreeWidth
-      ) writeInsets();
-    });
-    return () => {
-      unsubscribe();
-      root.style.removeProperty('--oc-chat-inset-left');
-      root.style.removeProperty('--oc-chat-inset-right');
-    };
-  }, [direction, effectiveDirectory, sidebarWidth, workspaceAsPanel]);
+  useChatWidthAttribute();
 
-  React.useLayoutEffect(() => {
-    setChatCovered(workspaceAsPanel && runOverviewOpen);
-    return () => setChatCovered(false);
-  }, [runOverviewOpen, workspaceAsPanel]);
-
-  // Wide chat layout: the shared chat columns key off this root class, but only
-  // the desktop App set it — so on a tablet, where the chat column is finally
-  // wide enough for the setting to mean something, it did nothing. Applied for
-  // every mobile surface; on a phone the viewport is narrower than even the
-  // normal clamp, so it is a no-op there.
-  React.useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const root = document.documentElement;
-    root.classList.toggle('wide-chat-layout', wideChatLayoutEnabled);
-    return () => root.classList.remove('wide-chat-layout');
-  }, [wideChatLayoutEnabled]);
-
-  // The draft screen keeps its starter chips while the keyboard is up when
-  // there is room for both: a tablet in portrait, or any tablet orientation
-  // with a hardware keyboard (then no software keyboard eats the screen at
-  // all). Landscape on the software keyboard still hides them — see mobile.css.
   React.useEffect(() => {
     if (typeof document === 'undefined') return;
     const keep = isTabletLayout && (isPortrait || hasHardwareKeyboard);
@@ -568,24 +390,21 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
 
   const mobileActions = React.useMemo<MobileAppActions>(
     () => ({
-      sharedContextPanelsAvailable: workspaceAsPanel,
-      openChanges: ({ diffPath, staged } = {}) => {
-        openChangesSurface(diffPath ? { path: diffPath, staged: staged === true } : null);
+      openChanges: ({ diffPath, staged, scope, turnId, sessionId, directory } = {}) => {
+        openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId, sessionId, directory } : null);
       },
       openFiles: () => openFilesSurface(),
-      openSettings: () => openSettingsSurface('nav'),
       openSourceBoard: () => openSurface('board'),
+      openPlan: setOpenPlan,
+      openReceivedPage: setOpenReceivedPage,
     }),
-    [openChangesSurface, openFilesSurface, openSettingsSurface, openSurface, workspaceAsPanel],
+    [openChangesSurface, openFilesSurface, openSurface],
   );
 
-  // Expose the shell's panel-opening actions to the deep-link layer so openchamber:// URLs
-  // (and notification taps / widgets) can navigate to these surfaces. Session and
-  // new-session intents resolve directly against the store, so they aren't wired here.
   const deepLinkHandlers = React.useMemo(
     () => ({
       openSessions: () => {
-        if (isTabletLayout) openSidebarFromUser();
+        if (isTabletLayout) setSidebarOpen(true);
         else setSessionsSheetOpen(true);
       },
       openView: (target: 'files' | 'mcp' | 'instances' | 'update') => {
@@ -594,11 +413,8 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
           return;
         }
         if (target === 'mcp') {
-          if (workspaceAsPanel) openWorkspaceInContext('mcp');
-          else {
-            setWorkspaceTab('mcp');
-            setWorkspaceOpen(true);
-          }
+          setWorkspaceTab('status');
+          setWorkspaceOpen(true);
           return;
         }
         openSurface(target);
@@ -611,17 +427,13 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
         openSettingsSurface(section ? 'page-content' : 'nav');
       },
     }),
-    [isTabletLayout, openChangesSurface, openFilesSurface, openSettingsSurface, openSidebarFromUser, openSurface, openWorkspaceInContext, setSettingsPage, workspaceAsPanel],
+    [isTabletLayout, openChangesSurface, openFilesSurface, openSettingsSurface, openSurface, setSettingsPage],
   );
   useDeepLinkHandlers(deepLinkHandlers);
 
-  // Edge swipes on the chat: the start edge opens the sessions drawer (the
-  // persistent sidebar on a tablet), the end edge the workspace drawer. Each
-  // drawer slides in from the side of its header button: left and right in
-  // LTR, mirrored in RTL.
   const chatMainRef = React.useRef<HTMLElement>(null);
   const openSessionsFromEdge = () => {
-    if (isTabletLayout) openSidebarFromUser();
+    if (isTabletLayout) setSidebarOpen(true);
     else setSessionsSheetOpen(true);
   };
   const openWorkspaceFromEdge = () => openWorkspace();
@@ -630,24 +442,22 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     onRightEdgeSwipe: direction === 'rtl' ? openSessionsFromEdge : openWorkspaceFromEdge,
   });
 
-  // Settings owns a drill-down of its own (nav → page list → item), so the
-  // hardware back button asks it to step up before the shell closes it.
-  const settingsBackRef = React.useRef<(() => boolean) | null>(null);
-  const registerSettingsBackHandler = React.useCallback((handler: (() => boolean) | null) => {
-    settingsBackRef.current = handler;
-  }, []);
+  const { settingsBackRef, previewBackRef, parentSessionBackRef, registerSettingsBackHandler, registerPreviewBackHandler, registerParentSessionBack } = useMobileBackHandlers();
 
-  // Top-most layer first: a plan or fullscreen surface can sit ABOVE a drawer
-  // (opened from the drawer footer / workspace tabs), so they close before the
-  // drawers underneath.
   const handleNativeBack = React.useCallback(() => {
-    // A sheet, dialog, select or menu open on top of everything goes first,
-    // so back inside a surface's editor does not close the whole surface.
     if (closeTopmostBackLayer()) {
+      return true;
+    }
+    if (openReceivedPage) {
+      setOpenReceivedPage(null);
       return true;
     }
     if (openPlan) {
       setOpenPlan(null);
+      return true;
+    }
+    if (guestPage) {
+      closeGuestPage();
       return true;
     }
     if (activeSurface === 'settings' && settingsBackRef.current?.()) {
@@ -658,10 +468,8 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
       return true;
     }
     if (workspaceOpen) {
+      if (workspaceTab === 'preview' && previewBackRef.current?.()) return true;
       closeWorkspace();
-      return true;
-    }
-    if (workspaceAsPanel && closeMostRecentContextZone(effectiveDirectory)) {
       return true;
     }
     if (sessionsSheetOpen) {
@@ -669,23 +477,18 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
       return true;
     }
     return false;
-  }, [activeSurface, closeSurface, closeWorkspace, effectiveDirectory, openPlan, sessionsSheetOpen, workspaceAsPanel, workspaceOpen]);
+  }, [activeSurface, closeGuestPage, closeSurface, closeWorkspace, guestPage, openPlan, openReceivedPage, previewBackRef, sessionsSheetOpen, settingsBackRef, workspaceOpen, workspaceTab]);
 
-  useNativeAndroidBackButton(handleNativeBack);
+  useAndroidParentSessionBack(handleNativeBack, parentSessionBackRef);
 
-  // The footer update item follows the shared update store, which in the
-  // Capacitor shell tracks the app build (store updates), not the server. The
-  // native app reaches server updates through Settings → About instead.
+  useMobileWebBackButton(handleNativeBack, Boolean(openPlan || openReceivedPage || guestPage || activeSurface || workspaceOpen || sessionsSheetOpen));
+
   const showUpdateItem = !showCapacitorOnlyFeatures
     && updateAvailable
     && (updateRuntimeType === 'desktop' || updateRuntimeType === 'web');
 
-  // Tablets pack the app-level pages (settings, instances, a plan) into a
-  // centered dialog instead of covering the whole screen.
   const surfaceVariant = isTabletLayout ? 'dialog' as const : 'fullscreen' as const;
 
-  // App-level footer of the sessions list — the same on a phone drawer and a
-  // tablet sidebar: connected instance, pending web update, settings.
   const overviewAvailable = useUIStore((state) => state.overviewFeatureAvailable);
   const sessionsFooter = React.useMemo(
     () => ({
@@ -702,143 +505,71 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     [openSettingsSurface, openSurface, overviewAvailable, showCapacitorOnlyFeatures, showUpdateItem],
   );
 
-  // A started run or a loop file to edit replaces the page: back to the chat,
-  // with the files drawer on top for a loop file.
   const leaveScheduledTasks = React.useCallback((reason: ScheduledTasksLeaveReason) => {
     closeSurface();
     setSessionsSheetOpen(false);
     if (reason === 'file') openFilesSurface();
   }, [closeSurface, openFilesSurface]);
 
-  // A session started from the board replaces the page: back to the chat.
   const leaveSourceBoard = React.useCallback(() => {
     closeSurface();
     setSessionsSheetOpen(false);
   }, [closeSurface]);
 
-  // A session opened from the overview replaces the page: back to the chat.
   const leaveOverview = React.useCallback(() => {
     closeSurface();
     setSessionsSheetOpen(false);
-    if (isTabletLayout && !roomyForPanels) setSidebarOpen(false);
-  }, [closeSurface, isTabletLayout, roomyForPanels]);
+    if (isTabletLayout && !persistentSidebar) setSidebarOpen(false);
+  }, [closeSurface, isTabletLayout, persistentSidebar]);
 
-  // An opened archived session replaces the page: back to the chat, the same
-  // way picking a session from the list gives the space back.
   const leaveArchive = React.useCallback(() => {
     closeSurface();
     setSessionsSheetOpen(false);
-    if (isTabletLayout && !roomyForPanels) setSidebarOpen(false);
-  }, [closeSurface, isTabletLayout, roomyForPanels]);
+    if (isTabletLayout && !persistentSidebar) setSidebarOpen(false);
+  }, [closeSurface, isTabletLayout, persistentSidebar]);
 
-  const openMcpCreateSettings = React.useCallback(() => {
-    const baseName = 'new-mcp-server';
-    let newName = baseName;
-    let counter = 1;
-    while (mcpServers.some((server) => server.name === newName)) {
-      newName = `${baseName}-${counter}`;
-      counter += 1;
-    }
-
-    const draft: McpDraft = {
-      name: newName,
-      scope: 'user',
-      type: 'local',
-      command: [],
-      url: '',
-      environment: [],
-      headers: [],
-      oauthEnabled: true,
-      oauthClientId: '',
-      oauthClientSecret: '',
-      oauthScope: '',
-      oauthRedirectUri: '',
-      oauthCallbackPort: '',
-      oauthAuthServerMetadataUrl: '',
-      protocol: 'legacy',
-      timeoutStartup: '',
-      timeoutCatalog: '',
-      timeoutExecution: '',
-      codemode: 'default',
-      disabled: false,
-    };
-
-    setMcpDraft(draft);
-    setSelectedMcp(newName);
-    setSettingsPage('mcp');
-    openSettingsSurface('page-content');
-  }, [mcpServers, openSettingsSurface, setMcpDraft, setSelectedMcp, setSettingsPage]);
-
-  const chatContent = (
-    <main ref={chatMainRef} className="relative min-h-0 flex-1 overflow-hidden" data-page-scroll-lock="true">
-      <div className="h-full w-full">
-        <ErrorBoundary>
-          <ChatView />
-        </ErrorBoundary>
-      </div>
-      <ErrorBoundary><RunOverview /></ErrorBoundary>
-    </main>
-  );
 
   return (
-    <MobileWorkspaceActivityProvider activity={workspaceActivity}>
     <DedicatedMobileAppProvider actions={mobileActions}>
       <div
-        className="oc-mobile-app-shell main-content-safe-area flex h-[100dvh] flex-row bg-background text-foreground"
+        className="oc-mobile-app-shell main-content-safe-area oc-side-safe-area flex h-[100dvh] flex-row bg-background text-foreground"
         data-page-scroll-lock="true"
       >
-        {/* iPad: persistent full-height sessions sidebar; the chat column and
-            its header butt against it (iPadOS-style split layout). Always
-            mounted so open/close animates width, same as the desktop Sidebar. */}
         {isTabletLayout ? (
           <aside
             ref={leftResize.asideRef}
             className={cn(
-              // bg-background, not bg-sidebar: the session/worktree/project
-              // rows are opaque bg-background (the swipe actions live under
-              // them), so a tinted sidebar would show through as row-shaped
-              // bands. Same surface as the phone drawer.
-              'relative flex h-full shrink-0 flex-col overflow-hidden border-e border-border/70 bg-background will-change-[width] motion-reduce:transition-none',
-              !sidebarOpen && 'border-e-0',
+              'oc-ipad-sidebar relative flex h-full shrink-0 flex-col overflow-hidden',
             )}
             style={{
-              width: sidebarOpen ? leftResize.width : 0,
-              minWidth: sidebarOpen ? leftResize.width : 0,
-              maxWidth: sidebarOpen ? leftResize.width : 0,
+              width: sidebarWidth,
+              minWidth: sidebarWidth,
+              maxWidth: sidebarWidth,
               ['--oc-ipad-sidebar-width' as string]: `${leftResize.width}px`,
               overflowX: 'clip',
-              paddingTop: 'var(--oc-safe-area-top, 0px)',
-              transitionProperty: leftResize.isResizing ? 'none' : 'width, min-width, max-width',
-              transitionDuration: '200ms',
-              transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
             }}
             aria-hidden={!sidebarOpen}
             data-page-scroll-lock="true"
           >
             <div
               className={cn(
-                'flex h-full shrink-0 flex-col transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                'flex h-full shrink-0 flex-col border-e border-edge bg-background transition-[translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
                 leftResize.isResizing && 'pointer-events-none',
-                !sidebarOpen && 'pointer-events-none select-none opacity-0',
+                !sidebarOpen && 'pointer-events-none select-none',
               )}
-              style={{ width: 'var(--oc-ipad-sidebar-width)', overflowX: 'hidden' }}
+              style={{ width: 'var(--oc-ipad-sidebar-width)', overflowX: 'hidden', paddingTop: 'var(--oc-safe-area-top, 0px)', translate: leftSlide.inPlace ? undefined : offStart }}
             >
               <ErrorBoundary>
                 <MobileSessionsSheet
-                  open={sidebarOpen}
+                  open={leftSlide.placed}
                   variant="sidebar"
-                  // The surface asks to close after picking a session/project
-                  // or creating a worktree: give the space back to the chat
-                  // where the sidebar is a guest, keep it put where it is not.
                   onOpenChange={(value) => {
-                    if (!value && !roomyForPanels) setSidebarOpen(false);
+                    if (!value && !persistentSidebar) setSidebarOpen(false);
                   }}
                   footer={sessionsFooter}
                 />
               </ErrorBoundary>
             </div>
-            {/* After the content, not before it: panes stack their own overlays
-                and the handle has to sit above every one of them. */}
             {sidebarOpen ? (
               <IpadSidebarResizeHandle
                 side="left"
@@ -856,21 +587,16 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
             onOpenWorkspace={openWorkspace}
             compactTitle={isTabletLayout}
           />
-          <MobileTabletContextWorkspace
-            sidebar={sidebarFit}
-            enabled={workspaceAsPanel}
-            retainContextWorkspace={retainTabletContext}
-            mobileFileEditorHost={mobileFileEditorHost}
-            mobileFileEditorVisible={workspaceOpen && workspaceTab === 'files' && Boolean(currentMobileFileTarget)}
-            mobileResourceMonitor={mobileResourceMonitor}
-          >
-            {chatContent}
-          </MobileTabletContextWorkspace>
+          <main ref={chatMainRef} className="relative min-h-0 flex-1 overflow-hidden" data-page-scroll-lock="true">
+            <div className="h-full w-full">
+              <ErrorBoundary>
+                <ChatView registerParentSessionBack={registerParentSessionBack} />
+              </ErrorBoundary>
+            </div>
+            <ErrorBoundary><RunOverview /></ErrorBoundary>
+          </main>
         </div>
 
-        {/* Mounted permanently on phones (parked off-screen while closed) so
-            the sessions/worktree state stays warm and the drawer opens with
-            data already on screen — see MobileSessionsDrawerContainer. */}
         {!isTabletLayout ? (
           <MobileSessionsSheet
             open={sessionsSheetOpen}
@@ -879,27 +605,55 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
           />
         ) : null}
 
-        {!workspaceAsPanel ? (
-          <ErrorBoundary>
-            <MobileWorkspaceDrawer
-              open={workspaceOpen}
-              onClose={closeWorkspace}
-              tab={workspaceTab}
-              onTabChange={setWorkspaceTab}
-              mobileResourceMonitor={mobileResourceMonitor}
-              pendingChangesDiff={currentPendingDiff}
-              sharedFileEditor
-              onFileEditorHostChange={setMobileFileEditorHost}
-              onMobileFileChange={handleMobileFileChange}
-              onMobileFileOpen={handleMobileFileOpen}
-              onMobileChangesNavigation={handleMobileChangesNavigation}
-              onOpenPlan={setOpenPlan}
-              onOpenMcpSettings={openMcpCreateSettings}
+        <aside
+          ref={rightResize.asideRef}
+          className={cn(
+            'relative flex h-full shrink-0 flex-col overflow-hidden',
+          )}
+          style={{
+            width: workspacePanelWidth,
+            minWidth: workspacePanelWidth,
+            maxWidth: workspacePanelWidth,
+            ['--oc-ipad-sidebar-width' as string]: `${rightResize.width}px`,
+            overflowX: 'clip',
+          }}
+          aria-hidden={!workspacePanelWidth}
+          data-page-scroll-lock="true"
+        >
+          <div
+            className={cn(
+              'flex h-full min-h-0 shrink-0 flex-col transition-[translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+              workspaceAsPanel && 'border-s border-edge bg-background',
+              rightResize.isResizing && 'pointer-events-none',
+              !workspaceSlide.inPlace && 'pointer-events-none select-none',
+            )}
+            style={{ width: 'var(--oc-ipad-sidebar-width)', overflowX: 'hidden', paddingTop: 'var(--oc-safe-area-top, 0px)', translate: workspaceSlide.inPlace ? undefined : offEnd }}
+          >
+            <ErrorBoundary>
+              <MobileWorkspaceDrawer
+                open={workspaceAsPanel ? workspaceSlide.placed : workspaceOpen}
+                onClose={closeWorkspace}
+                tab={workspaceTab}
+                onTabChange={setWorkspaceTab}
+                registerPreviewBackHandler={registerPreviewBackHandler}
+                pendingChangesDiff={pendingChangesDiff}
+                pendingChangesCommit={pendingChangesCommit}
+                onOpenPlan={setOpenPlan}
+                onOpenReceivedPage={setOpenReceivedPage}
+                variant={workspaceAsPanel ? 'panel' : 'drawer'}
+              />
+            </ErrorBoundary>
+          </div>
+          {workspaceAsPanel && workspaceOpen ? (
+            <IpadSidebarResizeHandle
+              side="right"
+              isResizing={rightResize.isResizing}
+              ariaLabel={t('sidebar.resize.rightPanelAria')}
+              handleProps={rightResize.handleProps}
             />
-          </ErrorBoundary>
-        ) : null}
+          ) : null}
+        </aside>
 
-        {/* Layered above the workspace drawer's Notes tab, which opened it. */}
         {openPlan ? (
           <MobileFullscreenSurface
             open
@@ -911,6 +665,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
             <ErrorBoundary>
               <PlanView
                 savedProjectPlan={{ projectRef: openPlan.projectRef, planId: openPlan.id }}
+                onClose={() => setOpenPlan(null)}
                 onNavigatedToChat={() => {
                   closeSurface();
                   closeWorkspace();
@@ -919,6 +674,51 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
             </ErrorBoundary>
           </MobileFullscreenSurface>
         ) : null}
+
+        {openReceivedPage ? (
+          <MobileFullscreenSurface
+            open
+            variant={surfaceVariant}
+            onClose={() => setOpenReceivedPage(null)}
+            ariaLabel={openReceivedPage.title}
+            title={openReceivedPage.title}
+          >
+            <ErrorBoundary>
+              <ReceivedPagePanel
+                receivedId={openReceivedPage.receivedId}
+                onAddedToChat={() => {
+                  flushSync(() => {
+                    setOpenReceivedPage(null);
+                    closeWorkspace();
+                  });
+                  const pill = document.querySelector<HTMLElement>('[data-composer-morph-prompt="true"]');
+                  if (pill) pill.click();
+                  else focusChatInput();
+                }}
+              />
+            </ErrorBoundary>
+          </MobileFullscreenSurface>
+        ) : null}
+
+        {guestPage ? (
+          <MobileFullscreenSurface
+            open
+            variant={surfaceVariant}
+            dialogAlign="app"
+            onClose={closeGuestPage}
+            ariaLabel={guestPage.pageTitle ?? guestPage.name}
+            title={guestPage.pageTitle ?? guestPage.name}
+            disableEscapeDismiss
+          >
+            <ErrorBoundary>
+              <React.Suspense fallback={null}>
+                <PluginPane key={guestPage.id} mode={pluginModeFromId(guestPage.id)} surface="page" />
+              </React.Suspense>
+            </ErrorBoundary>
+          </MobileFullscreenSurface>
+        ) : null}
+
+        <ErrorBoundary><GuestHosts /></ErrorBoundary>
 
         {activeSurface === 'instances' && showCapacitorOnlyFeatures ? (
           <MobileFullscreenSurface
@@ -951,8 +751,6 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
                 isWindowed
                 initialMobileStage={settingsInitialMobileStage}
                 registerBackHandler={registerSettingsBackHandler}
-                // About is shown in the native app too: there it checks and
-                // installs updates of the connected server (AboutSettings).
                 visiblePageSlugs={[...MOBILE_SETTINGS_PAGES]}
                 onClose={closeSurface}
               />
@@ -1045,15 +843,14 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
             title={t('mobile.menu.update')}
           >
             <ErrorBoundary>
-              <div className="h-full overflow-auto px-5 py-4">
+              <ScrollableOverlay outerClassName="h-full" className="px-5 py-4" disableHorizontal>
                 <AboutSettings initialUpdateDialogOpen />
-              </div>
+              </ScrollableOverlay>
             </ErrorBoundary>
           </MobileFullscreenSurface>
         ) : null}
       </div>
     </DedicatedMobileAppProvider>
-    </MobileWorkspaceActivityProvider>
   );
 };
 
@@ -1074,32 +871,18 @@ function MobileAppContent({ apis }: MobileAppProps) {
   const setIsMobile = useUIStore((state) => state.setIsMobile);
   const refreshSourceControlAuth = useSourceControlAuthStore((state) => state.refreshAll);
   const refreshSourceControlProviders = useSourceControlProviderRegistry((state) => state.refresh);
-  // The mobile shell has no layout-level session list sync, so a lost
-  // `session.deleted` is reconciled here from the same complete global
-  // active+archived snapshots, refreshed whenever the sessions sheet opens.
-  const globalActiveSessions = useGlobalSessionsStore((state) => state.activeSessions);
-  const globalArchivedSessions = useGlobalSessionsStore((state) => state.archivedSessions);
-  const hasAuthoritativeGlobalSessions = useGlobalSessionsStore((state) => state.status === 'ready');
-  const cleanupSessions = React.useMemo(
-    () => [...globalActiveSessions, ...globalArchivedSessions],
-    [globalActiveSessions, globalArchivedSessions],
-  );
-  useAuthoritativeSessionCleanup({ hasAuthoritativeGlobalSessions, sessions: cleanupSessions });
+  const authoritativeSessions = useGlobalSessionsStore((state) => state.authoritativeSessions);
+  const cleanupSessions = React.useMemo(() => authoritativeSessions ?? [], [authoritativeSessions]);
+  useAuthoritativeSessionCleanup({
+    hasAuthoritativeGlobalSessions: authoritativeSessions != null,
+    sessions: cleanupSessions,
+  });
   const [connectionEpoch, setConnectionEpoch] = React.useState(0);
   const [runtimeEndpointEpoch, setRuntimeEndpointEpoch] = React.useState(0);
   const [showConnectionRecovery, setShowConnectionRecovery] = React.useState(false);
-  // Cold-launch auto-connect to the last instance: 'pending'/'attempting' hold the
-  // splash so we don't flash the connect screen; 'done' means we either connected or
-  // exhausted the attempt (then the connect screen shows).
   const [autoConnectPhase, setAutoConnectPhase] = React.useState<'pending' | 'attempting' | 'done'>('pending');
-  // Why the cold-launch auto-connect fell through to the connect screen.
   const [autoConnectNotice, setAutoConnectNotice] = React.useState<MobileConnectionNotice | null>(null);
-  // The instance the splash says we are connecting to. Read once on mount —
-  // auto-connect targets the most-recent saved connection from the same list.
   const autoConnectLabel = React.useMemo(() => getAutoConnectTargetLabel(), []);
-  // Bumped to force a re-render (and thus a fresh `sdk` prop for SyncProvider)
-  // after a same-device transport swap — reconnects the sync layer in place with
-  // no remount. The value itself is unused; only the re-render matters.
   const [, bumpTransportSwitch] = React.useReducer((count: number) => count + 1, 0);
   const isNativeMobileApp = React.useMemo(() => isCapacitorMobileApp(), []);
   const lastNativeResumeSyncEventAtRef = React.useRef(0);
@@ -1111,23 +894,12 @@ function MobileAppContent({ apis }: MobileAppProps) {
     nativeResumeValidationSeqRef.current = validationSeq;
 
     if (!apiBaseUrl) {
-      // Already disconnected — e.g. a previous re-probe ran mid network flux
-      // (Android Wi-Fi switch with no cellular fallback) and found nothing
-      // reachable. When a resume/online signal arrives, silently retry the last
-      // saved instance instead of dead-ending on the connect screen until the
-      // user restarts the app. Success fires runtime-endpoint-changed, which
-      // re-bootstraps everything.
       logMobileConnectEvent('resume:auto-connect', {});
       void autoConnectLastInstance();
       return;
     }
     logMobileConnectEvent('resume:reprobe', {});
 
-    // Re-probe the active device's transports on resume: the network may have
-    // changed while the app slept, so hot-switch LAN⇄relay if a better transport
-    // is now reachable — no re-pairing. A 'switched' outcome already fired the
-    // runtime-endpoint-changed subscription (which re-bootstraps the app), so we
-    // only refresh in place when the transport is 'unchanged'.
     const refreshInPlace = () => {
       void initializeApp();
       void refreshSourceControlProviders(apis.sourceControl);
@@ -1149,29 +921,16 @@ function MobileAppContent({ apis }: MobileAppProps) {
         return;
       }
       if (outcome === 'needs-login') {
-        // Token explicitly rejected (revoked/expired) — tell the user why they
-        // land back on the connect screen instead of silently bouncing them.
         setAutoConnectNotice({ kind: 'auth-expired', label: getAutoConnectTargetLabel() ?? '' });
         disconnect('needs-login');
         return;
       }
       if (outcome === 'relay-limit') {
-        // The relay refused this device over its limits. The parked tunnel
-        // makes no attempt of its own, so the grace ladder below would only
-        // keep the user on a frozen session. The connect screen says why;
-        // tapping the instance, or the next resume/online, tries again.
         setAutoConnectNotice({ kind: 'relay-limit', label: getAutoConnectTargetLabel() ?? '' });
         disconnect('relay-limit');
         return;
       }
       if (outcome === 'unreachable') {
-        // Right after a resume or Wi-Fi switch the network is often still
-        // settling (Android without a SIM has NO connectivity for a few
-        // seconds; a WireGuard tunnel re-handshakes; a relay cold start pays
-        // TLS + WS + E2EE before it can answer), so a single fast probe races
-        // the network coming up. Retry on a widening grace ladder before
-        // tearing the connection down — the last attempt runs with the full
-        // connect budget so slow-but-alive transports get a real chance.
         const retryDelaysMs = [4000, 10000];
         const retryAt = (attempt: number) => {
           window.setTimeout(() => {
@@ -1220,15 +979,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
   useNativeMobileChrome();
   useNativeMobileLifecycle(handleNativeResume);
 
-  // Network-change re-probe. The resume hook only fires on background→foreground,
-  // but on Android switching Wi-Fi (quick-settings tile) does NOT background the
-  // app — no visibility/appState event ever fires, so the app would sit on a dead
-  // LAN transport instead of hot-switching to relay. The webview's `online` event
-  // fires on connectivity changes (new Wi-Fi, cellular back, airplane off), so
-  // run the same re-probe then. Debounced: the first seconds after `online` the
-  // route is often not usable yet, and rapid offline/online flaps must collapse
-  // into one probe. iOS also gets this (harmless — same seq-guarded operation the
-  // resume path runs; a concurrent duplicate supersedes via the seq ref).
   React.useEffect(() => {
     if (!isNativeMobileApp) return;
     let timer: number | undefined;
@@ -1243,28 +993,16 @@ function MobileAppContent({ apis }: MobileAppProps) {
     };
   }, [isNativeMobileApp, handleNativeResume]);
 
-  // A confirmed mid-session auth expiry (classified centrally from live 401
-  // traffic) runs the same seq-guarded re-probe the resume path uses: it ends
-  // in needs-login → the native welcome screen with the auth-expired notice.
-  // The shared web banner never renders on native (the session gate is not
-  // mounted here), so this is the only surface reacting to the signal.
   React.useEffect(() => {
     if (!isNativeMobileApp) return;
     return useAuthSessionStore.subscribe((store, previous) => {
       if (store.state === 'expired' && previous.state !== 'expired') {
         handleNativeResume();
-        // The probe ladder owns the outcome from here; the shared store goes
-        // back to 'ok' so a later expiry can signal again.
         useAuthSessionStore.getState().markAuthenticated();
       }
     });
   }, [isNativeMobileApp, handleNativeResume]);
 
-  // The runtime tunnel can be refused over the relay's limits on a reconnect
-  // while the app is in the foreground. It then parks without a resume to
-  // wake it, and the shell would sit on "reconnecting" over a frozen session.
-  // The resume re-probe settles it: a reachable LAN takes over, otherwise the
-  // connect screen explains the refusal.
   React.useEffect(() => {
     if (!isNativeMobileApp) return;
     return subscribeActiveRelayTunnelStatus((status) => {
@@ -1277,34 +1015,15 @@ function MobileAppContent({ apis }: MobileAppProps) {
     return () => registerRuntimeAPIs(null);
   }, [apis]);
 
-  // Switching instances (or disconnecting) only changes the runtime endpoint; the
-  // stores still hold the previous instance's data. Mirror the web App.tsx reset
-  // sequence so the UI fully re-bootstraps against the new server instead of going
-  // stale. The SyncProvider is keyed by runtimeEndpointEpoch so it remounts too.
   React.useEffect(() => {
     return subscribeRuntimeEndpointChanged((detail) => {
-      // Catch-all trail entry: EVERY endpoint change lands here regardless of
-      // which code path triggered it, so a "kicked to the connect screen"
-      // report always shows what dropped the runtime even when the trigger
-      // itself is not instrumented.
       logMobileConnectEvent('endpoint:changed', {
         runtimeKey: detail.runtimeKey || 'none',
         previousRuntimeKey: detail.previousRuntimeKey || 'none',
         connected: Boolean(detail.apiBaseUrl),
       });
-      // A LAN⇄relay swap for the SAME device keeps the runtime key stable. Treat
-      // that as a transport-only change: rebind the sync layer to the new
-      // transport but keep the user's session/connection state — no reconnecting
-      // screen, no bounce back to the draft. Only a real instance switch (key
-      // change) does the full reset.
       const sameDevice = Boolean(detail.runtimeKey) && detail.runtimeKey === detail.previousRuntimeKey;
       if (sameDevice) {
-        // Transport-only swap for the same device: rebind the SDK to the new
-        // transport and force a re-render so SyncProvider receives the new `sdk`
-        // prop. Its event-pipeline + bootstrap effects (keyed on `sdk`) then
-        // reconnect over the new transport WITHOUT remounting — so the message
-        // pagination refs, the open session, and the whole view are preserved.
-        // No key bump, no flash, no bounce to the draft.
         reconnectAppForTransportSwitch();
         bumpTransportSwitch();
         return;
@@ -1315,12 +1034,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
     });
   }, []);
 
-  // On cold launch, silently reconnect to the most-recent saved instance so a
-  // returning user — and notification deep-links — land in the app instead of the
-  // connect screen. The splash is held while we try (see render below). If there's
-  // no saved instance, it's unreachable, or it needs a (re)login, we fall through
-  // to the connect screen. A successful switchRuntimeEndpoint fires the endpoint-
-  // changed subscription above, which bumps the epochs and bootstraps the app.
   React.useEffect(() => {
     if (!isNativeMobileApp || isConnected || getRuntimeApiBaseUrl()) {
       setAutoConnectPhase('done');
@@ -1332,22 +1045,11 @@ function MobileAppContent({ apis }: MobileAppProps) {
       const outcome = await autoConnectLastInstance()
         .catch((): AutoConnectOutcome => ({ status: 'no-candidate' }));
       if (cancelled) return;
-      // Landing on the connect screen silently reads as data loss — say WHY
-      // the saved instance didn't come back (unreachable vs revoked auth).
       if (outcome.status === 'unreachable' || outcome.status === 'relay-limit') {
         setAutoConnectNotice({ kind: outcome.status, label: outcome.label });
       } else if (outcome.status === 'needs-login') {
         setAutoConnectNotice({ kind: 'auth-expired', label: outcome.label });
       }
-      // Release the splash on the fast verdict — a dead server must not pin
-      // the logo for the full connect budget. The fast probe races a
-      // just-woken network/relay (WireGuard re-handshake, relay TLS + WS +
-      // E2EE cold start), so a false "unreachable" is common right after
-      // launch: retry once IN THE BACKGROUND with the full budget. A success
-      // switches the runtime and the app moves in from the connect screen on
-      // its own; a manual connect the user started meanwhile wins via
-      // skipIfConnected. A relay refusal over its limits gets no such retry:
-      // dialing again at once only counts against the same limits.
       setAutoConnectPhase('done');
       if (outcome.status === 'unreachable') {
         void autoConnectLastInstance({ fast: false, skipIfConnected: true }).catch(() => null);
@@ -1356,20 +1058,10 @@ function MobileAppContent({ apis }: MobileAppProps) {
     return () => {
       cancelled = true;
     };
-    // Run once on mount — auto-connect is a cold-launch concern only.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Cold launch with a PERSISTED runtime endpoint (the auto-connect effect
-  // above skips this case): the app used to just sit on the recovery splash
-  // for 8s while bootstrap failed, then show a vague "unable to reach server"
-  // screen. Classify the failure with a fast re-probe instead: unreachable or
-  // rejected auth drops straight to the connect screen with a banner saying
-  // why; a switched/alive transport lets bootstrap proceed as usual.
   React.useEffect(() => {
-    // NOTE: do NOT gate on isConnected here — the persisted store can claim a
-    // stale `isConnected: true` at mount, which would skip the classification
-    // exactly when it's needed. Check it at resolution time instead.
     if (!isNativeMobileApp || !getRuntimeApiBaseUrl()) return;
     let cancelled = false;
     const dropToConnectScreen = (notice: MobileConnectionNotice | null) => {
@@ -1380,7 +1072,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
     };
     void reprobeActiveConnection().then(async (outcome) => {
       if (cancelled) return;
-      // A genuinely live connection established itself while we probed.
       if (outcome === 'switched' || outcome === 'unchanged') return;
       const label = getAutoConnectTargetLabel();
       if (outcome === 'needs-login') {
@@ -1388,12 +1079,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
         return;
       }
       if (outcome === 'unreachable') {
-        // A fast probe racing the just-woken network/relay produces false
-        // "unreachable" verdicts (seen in the field: the same LAN candidate
-        // refuses on launch and answers 200 two minutes later). Show the
-        // connect screen on the fast verdict — no splash hostage — and retry
-        // once in the background with the full budget; a success reconnects
-        // the app from the connect screen on its own.
         dropToConnectScreen(label ? { kind: 'unreachable', label } : null);
         void autoConnectLastInstance({ fast: false, skipIfConnected: true }).catch(() => null);
         return;
@@ -1402,9 +1087,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
         dropToConnectScreen({ kind: 'relay-limit', label: label ?? '' });
         return;
       }
-      // 'no-connection': at cold start the runtime key may not map to a saved
-      // connection yet — fall back to the auto-connect path, which both
-      // classifies the failure and connects when everything is actually fine.
       const fallback = await autoConnectLastInstance().catch((): AutoConnectOutcome => ({ status: 'no-candidate' }));
       if (cancelled || fallback.status === 'connected') return;
       if (fallback.status === 'needs-login') {
@@ -1418,8 +1100,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
     return () => {
       cancelled = true;
     };
-    // Run once on mount — a cold-launch classification only; live drops are
-    // handled by the resume/online re-probe paths.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1428,11 +1108,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
   }, [setIsMobile]);
 
   React.useEffect(() => {
-    // Never bootstrap without a runtime endpoint on native: with apiBaseUrl ''
-    // the resolver falls back to the webview's own origin, where Capacitor's
-    // static server answers every request with index.html — the bootstrap
-    // "succeeds" against a fake backend and flips isConnected back on, leaving
-    // the user in an empty shell after a disconnect.
     if (isNativeMobileApp && !getRuntimeApiBaseUrl()) return;
     void initializeApp();
   }, [connectionEpoch, initializeApp, isNativeMobileApp]);
@@ -1443,34 +1118,27 @@ function MobileAppContent({ apis }: MobileAppProps) {
     if (agentsCount === 0) void loadAgents({ source: 'mobileApp:recovery' });
   }, [agentsCount, isConnected, loadAgents, loadProviders, providersCount]);
 
-  // Cold-launch continuity: after the launch instance connects, reopen the
-  // session that was open on this instance last time — but only after an
-  // authoritative sessions snapshot confirms it still exists, and only if the
-  // user hasn't opened a session in the meantime. An open new-session draft
-  // does NOT block the restore: ChatContainer auto-opens the draft whenever no
-  // session is active, so at this point it reflects the boot default, not a
-  // user choice. Runs once per successful launch connect; in-app instance
-  // switches keep using the in-memory per-runtime session memory instead.
   const lastSessionRestoreDoneRef = React.useRef(false);
-  // While true, a logo overlay covers the shell so the user never sees the
-  // intermediate auto-opened draft before the restore decision lands.
   const [lastSessionRestorePending, setLastSessionRestorePending] = React.useState(isNativeMobileApp);
   React.useEffect(() => {
     if (!isNativeMobileApp || !isConnected || lastSessionRestoreDoneRef.current) return;
     let cancelled = false;
-    // Safety valve: the overlay must never strand the user on the splash if
-    // the snapshot hangs — fall through to the draft after a bounded wait.
     const overlayTimeoutId = window.setTimeout(() => setLastSessionRestorePending(false), 6000);
+    const attempt = beginLastSessionRestore({ selectNow: true, refresh: true });
+    const showSelectedSession = () => {
+      if (useSessionUIStore.getState().currentSessionId) setLastSessionRestorePending(false);
+    };
+    const stopWatchingSelection = useSessionUIStore.subscribe(showSelectedSession);
+    showSelectedSession();
     void (async () => {
-      const result = await restoreLastActiveSession({ refresh: true });
+      const result = await attempt();
       if (cancelled) return;
-      // A failed list read keeps the ref unset so the next connect (a stale
-      // persisted isConnected can fire this early) retries the restore.
       if (result !== 'failed') lastSessionRestoreDoneRef.current = true;
       setLastSessionRestorePending(false);
     })();
     return () => {
       cancelled = true;
+      stopWatchingSelection();
       window.clearTimeout(overlayTimeoutId);
     };
   }, [connectionEpoch, isConnected, isNativeMobileApp]);
@@ -1480,9 +1148,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
     opencodeClient.setDirectory(currentDirectory);
   }, [currentDirectory, isConnected]);
 
-  // Gated on isConnected (and re-run on reconnect/instance switch): probing the
-  // Source-control auth status before the runtime is reachable cached a "not connected"
-  // answer that stuck until something else forced a re-check.
   React.useEffect(() => {
     if (!isConnected) return;
     void refreshSourceControlProviders(apis.sourceControl);
@@ -1490,9 +1155,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
     void refreshTrackers(apis.trackers);
   }, [apis.sourceControl, apis.trackers, isConnected, refreshSourceControlAuth, refreshSourceControlProviders]);
 
-  // Worktree discovery for every project, and its refresh on the server's
-  // worktree and session events, run in the sessions drawer's list, which is
-  // the desktop sidebar's and stays mounted while the drawer is closed.
 
   React.useEffect(() => {
     if (!error) return;
@@ -1501,17 +1163,11 @@ function MobileAppContent({ apis }: MobileAppProps) {
   }, [clearError, error]);
 
   React.useEffect(() => {
-    // Native: only while an instance is selected and reconnecting. Browser: the
-    // runtime is same-origin (no explicit base URL), so any not-connected spell
-    // counts — the splash holds until this fires, then the error screen shows.
     const waitingOnConnection = !isConnected && (isNativeMobileApp ? Boolean(getRuntimeApiBaseUrl()) : true);
     if (!waitingOnConnection) {
       setShowConnectionRecovery(false);
       return;
     }
-    // Native decides faster: the cold-start classification has usually already
-    // resolved by then, so this is the "server picked but bootstrap won't
-    // finish" fallback (e.g. older servers where auth can't be probed).
     const timeout = window.setTimeout(() => {
       setShowConnectionRecovery(true);
     }, isNativeMobileApp ? 4000 : 8000);
@@ -1525,32 +1181,21 @@ function MobileAppContent({ apis }: MobileAppProps) {
   useRoutingSync();
   useEnterprisePolicySync();
   useSourceControlProviderSync(apis.sourceControl);
-  // Same as App.tsx: the session's memory index and the Memory tab both read
-  // this snapshot, and without it the phone showed no memory at all.
+  useTrackerProviderSync(apis.trackers);
+  useQuotaProviderSync();
+  useGuestCatalogSync();
+  useGuestMarksSync();
+  useBrowserProviderSync();
   useAgentMemorySync(currentDirectory || null);
   useRouter();
-  // APNs is the only notification channel on the native app (background-capable,
-  // focus-suppressed server-side via the visibility beacon). Local notifications are
-  // intentionally disabled — they can't tell foreground from background in a WKWebView
-  // (document.hasFocus() is unreliable) and leaked while the app was open; the in-app SSE
-  // notification dispatch is no-op'd for native in renderMobileApp.
   useNativePushRegistration({ enabled: isNativeMobileApp && isConnected });
-  // Single native deep-link entry point: notification taps AND the openchamber:// URL
-  // scheme (widgets, Live Activities, external links). Registered unconditionally so a
-  // cold-launch tap/open isn't lost on the connect/splash screen; intents stash until
-  // the app is ready (connected + initialized) and shell handlers are registered.
-  useDeepLinkSource({ ready: isNativeMobileApp && isConnected && isInitialized });
+  useKeepScreenAwake(isConnected);
+  useNativeWidgetSync({ enabled: isNativeMobileApp && isConnected && isInitialized });
+  useDeepLinkSource({ ready: isNativeMobileApp && isConnected && isInitialized, switchToServer: switchToSavedInstance });
   const fontsReady = useFontsReady();
 
-  // `isConnected` is a LIVE flag that flips false on every transient SSE/WS drop and
-  // back true on reconnect. We must NOT blank the whole app to a loader on those —
-  // only on the initial connect / instance switch (connectionPhase 'connecting').
-  // While 'reconnecting' (we were connected before), keep MobileShell mounted so the
-  // UI doesn't reload on every network blip.
   const isReconnecting = !isConnected && connectionPhase === 'reconnecting';
 
-  // Hold a logo splash until the UI web font is loaded, so the first UI the user sees
-  // already uses the real font instead of flashing the fallback and reflowing (FOUT).
   if (!fontsReady) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-[var(--splash-background,var(--surface-background))] text-foreground">
@@ -1559,15 +1204,9 @@ function MobileAppContent({ apis }: MobileAppProps) {
     );
   }
 
-  // No runtime endpoint on native = explicitly disconnected (last instance
-  // deleted, revoked token, unreachable). The connect screen is the only valid
-  // UI then — regardless of what a stale isConnected flag claims (the store can
-  // be poisoned by a bootstrap that ran against the webview's own origin).
   const hasRuntimeEndpoint = Boolean(getRuntimeApiBaseUrl());
 
   if (isNativeMobileApp && (!hasRuntimeEndpoint || (!isConnected && !isReconnecting))) {
-    // A runtime endpoint is already selected (first connect or switching instances):
-    // show a loader while it re-bootstraps instead of flashing the onboarding screen.
     if (hasRuntimeEndpoint) {
       return (
         <main className="flex min-h-dvh items-center justify-center bg-[var(--splash-background,var(--surface-background))] px-6 text-center text-foreground">
@@ -1577,8 +1216,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
               <>
                 <div className="space-y-2">
                   <h1 className="typography-h3 text-foreground">{t('sessionAuth.error.networkTitle')}</h1>
-                  {/* Native copy — the browser-oriented sessionAuth description
-                      (Desktop Network Access etc.) reads as noise here. */}
                   <p className="typography-markdown text-muted-foreground">{t('mobile.connect.recovery.description')}</p>
                 </div>
                 <Button
@@ -1597,15 +1234,10 @@ function MobileAppContent({ apis }: MobileAppProps) {
         </main>
       );
     }
-    // Cold-launch auto-connect is still resolving — hold the splash instead of
-    // flashing the connect screen. Only show the connect screen once we've finished
-    // (no saved instance, unreachable, or needs re-login).
     if (autoConnectPhase !== 'done') {
       return (
         <main className="relative flex min-h-dvh items-center justify-center bg-[var(--splash-background,var(--surface-background))] text-foreground">
           <OpenChamberLogo width={120} height={120} isAnimated variant="splash" />
-          {/* Absolutely positioned below the (still perfectly centered) logo so
-              the text never pushes it up. 50% + half the 120px logo + a gap. */}
           {autoConnectLabel ? (
             <div className="absolute inset-x-0 top-[calc(50%+84px)] flex flex-col items-center gap-0.5 px-6 text-center">
               <p className="typography-small text-muted-foreground">{t('mobile.connect.splash.connectingTo')}</p>
@@ -1629,9 +1261,6 @@ function MobileAppContent({ apis }: MobileAppProps) {
   }
 
   if (!isConnected && !isReconnecting) {
-    // Browser: the initial connect takes a beat — hold the logo splash instead
-    // of flashing the unreachable-server error while it resolves. The error
-    // only shows once the recovery delay has expired (genuinely unreachable).
     if (!showConnectionRecovery) {
       return (
         <main className="flex min-h-dvh items-center justify-center bg-[var(--splash-background,var(--surface-background))] text-foreground">
@@ -1651,15 +1280,10 @@ function MobileAppContent({ apis }: MobileAppProps) {
 
   return (
     <ErrorBoundary>
-        <SyncProvider key={runtimeEndpointEpoch} sdk={opencodeClient.getSdkClient()} directory={currentDirectory || ''}>
-          <RuntimeAPIProvider apis={apis}>
-          <FireworksProvider>
-            <TooltipProvider delayDuration={300} skipDelayDuration={150}>
+      <SyncProvider key={runtimeEndpointEpoch} sdk={opencodeClient.getSdkClient()} directory={currentDirectory || ''}>
+        <RuntimeAPIProvider apis={apis}>
+          <TooltipProvider delayDuration={300} skipDelayDuration={150}>
             <div className="h-full bg-background text-foreground">
-              {/* Cold-launch continuity: keep the boot logo up over the shell
-                  until the last-session restore decides between session and
-                  draft — otherwise the auto-opened draft flashes first. The
-                  shell (and sync) still mounts and warms up underneath. */}
               <AppStartupOverlay ready={!isNativeMobileApp || !lastSessionRestorePending} animated />
               <SyncAppEffects backgroundWorkEnabled={isInitialized} />
               <OpenCodeUpdateToast />
@@ -1670,14 +1294,15 @@ function MobileAppContent({ apis }: MobileAppProps) {
                 setConnectionEpoch((value) => value + 1);
               }} />
               <AppLinkConfirmDialog />
-              <SharedTrustConfirmDialog />
+              <SnippetQuickCreateDialog />
+              <GlobalQuestionDialogs />
+              <OpenCodeTrustDialog />
               {isolatedSpacesEnabled ? <><SpaceAccessDialog /><SpaceActionsSheet /><SpaceApplyDialog /><SpaceDeleteDialog /><SpaceSetupOutputDialog /></> : null}
               <MobileToaster />
               {isInitialized ? <ConfigUpdateOverlay /> : null}
             </div>
-            </TooltipProvider>
-          </FireworksProvider>
-          </RuntimeAPIProvider>
+          </TooltipProvider>
+        </RuntimeAPIProvider>
       </SyncProvider>
     </ErrorBoundary>
   );
@@ -1689,10 +1314,6 @@ export function MobileApp(props: MobileAppProps) {
     getRuntimeApiBaseUrl,
     getRuntimeApiBaseUrl,
   );
-  // Native connection selection must mount before there is a server to probe.
-  // The tree keeps one shape across connect/disconnect: a remount on every
-  // connect re-ran the cold-launch re-probe, and its fast-timeout verdict on a
-  // slow server dropped the runtime again, looping connect → drop → connect.
   return (
     <OpenCodeCompatibilityGate enabled={!isCapacitorMobileApp() || Boolean(endpoint)}>
       <MobileAppContent {...props} />

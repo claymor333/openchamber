@@ -1,40 +1,24 @@
 import { planZoneFit } from '@/lib/workspace/zoneFit';
-import { CONTEXT_ZONE_DEFAULT_WIDTH, CONTEXT_ZONES, getZoneView, isZoneShown, resolveZoneActiveTab } from '@/lib/workspace/zones';
+import { canZoneExpand, CONTEXT_ZONE_DEFAULT_WIDTH, CONTEXT_ZONES, getZoneView, isZoneShown, resolveZoneActiveTab } from '@/lib/workspace/zones';
 import { useUIStore } from '@/stores/useUIStore';
 
 type Side = 'left' | 'right';
-/** Why the session sidebar was folded: a side zone that needed its room, or a zone expanded. */
 export type SidebarFoldReason = Side | 'expanded';
 type UIState = ReturnType<typeof useUIStore.getState>;
 
-export type ZoneFitSidebar = {
-  isOpen: () => boolean;
-  width: () => number;
-  setOpen: (open: boolean) => void;
-  subscribeToUserChanges: (listener: () => void) => () => void;
-};
-
 type ZoneFitWatch = {
   directoryKey: string;
-  /** What was folded and why, kept across calls so a project switch can undo it. */
   folded: { current: SidebarFoldReason | null };
-  /** The workspace row's width now: left zone, chat and right zone. */
   readRowWidth: () => number | undefined;
-  /** A shell-owned sidebar, when the desktop sidebar store does not own it. */
-  sidebar?: ZoneFitSidebar;
 };
 
-/**
- * Keeps the chat usable for one project's zones (`ZoneFitArbiter`): a side
- * zone that opens without room folds the session sidebar, then closes the
- * zone on the other side (`planZoneFit`), and both come back when it closes,
- * the sidebar only if the user has not toggled it since. An expanded zone
- * folds the sidebar too and gives it back on collapse. Returns the
- * unsubscribe.
- */
-export const watchZoneFit = ({ directoryKey, folded, readRowWidth, sidebar }: ZoneFitWatch): (() => void) => {
-  const sidebarIsOpen = (state: UIState) => sidebar?.isOpen() ?? state.isSidebarOpen;
-  const sidebarWidth = (state: UIState) => sidebar?.width() ?? state.sidebarWidth;
+const displacedZones = new Set<string>();
+const displacedKey = (directoryKey: string, zone: string) => `${directoryKey}\0${zone}`;
+
+export const isZoneDisplaced = (directoryKey: string, zone: string): boolean =>
+  displacedZones.has(displacedKey(directoryKey, zone));
+
+export const watchZoneFit = ({ directoryKey, folded, readRowWidth }: ZoneFitWatch): (() => void) => {
   const sidesShown = (state: UIState) => {
     const panel = state.contextPanelByDirectory[directoryKey];
     return {
@@ -46,56 +30,46 @@ export const watchZoneFit = ({ directoryKey, folded, readRowWidth, sidebar }: Zo
     const panel = state.contextPanelByDirectory[directoryKey];
     const tab = shown && panel ? resolveZoneActiveTab(panel, state.contextSurfaceZones, side) : null;
     if (!tab) return 0;
-    return panel?.sizeByZone[side] ?? CONTEXT_ZONE_DEFAULT_WIDTH;
+    return state.contextZoneSizes[side] ?? CONTEXT_ZONE_DEFAULT_WIDTH;
   };
-  // A zone shown expanded, as ContextPanel draws it: a side zone showing
-  // only the file tree does not expand.
   const anyZoneExpanded = (state: UIState): boolean => {
     const panel = state.contextPanelByDirectory[directoryKey];
     if (!panel) return false;
-    const editorShown = panel.tabs.some((tab) => tab.mode === 'file' && tab.targetPath)
-      && (state.contextEditorVisible || !state.contextEditorTreeVisible);
-    return CONTEXT_ZONES.some((zone) => {
-      if (!getZoneView(panel, zone).expanded) return false;
-      const tab = isZoneShown(panel, state.contextSurfaceZones, zone)
-        ? resolveZoneActiveTab(panel, state.contextSurfaceZones, zone)
-        : null;
-      return Boolean(tab) && (zone === 'bottom' || tab?.mode !== 'file' || editorShown);
-    });
+    return CONTEXT_ZONES.some((zone) => getZoneView(panel, zone).expanded && canZoneExpand(panel, state, zone));
   };
 
   let displaced: { side: Side; by: Side; tabId: string } | null = null;
+  const setDisplaced = (next: typeof displaced) => {
+    if (displaced) displacedZones.delete(displacedKey(directoryKey, displaced.side));
+    displaced = next;
+    if (next) displacedZones.add(displacedKey(directoryKey, next.side));
+  };
   let settingSidebar = false;
   let previous = sidesShown(useUIStore.getState());
   let previousExpanded = anyZoneExpanded(useUIStore.getState());
 
   const setFoldReason = (reason: SidebarFoldReason | null) => {
     folded.current = reason;
-    if (!sidebar) useUIStore.getState().setSidebarFoldedForExpandedZone(reason === 'expanded');
+    useUIStore.getState().setSidebarFoldedForExpandedZone(reason === 'expanded');
   };
   const setSidebar = (open: boolean) => {
     settingSidebar = true;
-    if (sidebar) sidebar.setOpen(open);
-    else useUIStore.getState().setSidebarOpen(open);
+    useUIStore.getState().setSidebarOpen(open);
     settingSidebar = false;
   };
   const unfoldSidebar = () => {
     setFoldReason(null);
-    if (!sidebarIsOpen(useUIStore.getState())) setSidebar(true);
+    if (!useUIStore.getState().isSidebarOpen) setSidebar(true);
   };
 
-  // A fold for an expanded zone saved before a restart.
-  if (!sidebar && !folded.current && useUIStore.getState().sidebarFoldedForExpandedZone) {
+  if (!folded.current && useUIStore.getState().sidebarFoldedForExpandedZone) {
     folded.current = 'expanded';
   }
-  // The project switched to may not show what the sidebar folded for: the
-  // reason is gone, so the sidebar comes back.
   const foldedFor = folded.current;
   if (foldedFor && !(foldedFor === 'expanded' ? previousExpanded : previous[foldedFor])) {
     unfoldSidebar();
   }
-  // A zone shown expanded there takes the sidebar's room.
-  if (!folded.current && previousExpanded && sidebarIsOpen(useUIStore.getState())) {
+  if (!folded.current && previousExpanded && useUIStore.getState().isSidebarOpen) {
     setFoldReason('expanded');
     setSidebar(false);
   }
@@ -103,42 +77,33 @@ export const watchZoneFit = ({ directoryKey, folded, readRowWidth, sidebar }: Zo
   const makeRoom = (state: UIState, opening: Side, shown: Record<Side, boolean>) => {
     const rowWidth = readRowWidth();
     if (!rowWidth) return;
-    // A sidebar folded only for an expanded zone comes back on collapse: the
-    // row is planned as it will be then, the sidebar room this zone may take.
     const foldedForExpanded = folded.current === 'expanded';
     const plan = planZoneFit({
-      rowWidth: foldedForExpanded ? rowWidth - sidebarWidth(state) : rowWidth,
+      rowWidth: foldedForExpanded ? rowWidth - state.sidebarWidth : rowWidth,
       leftWidth: shownWidth(state, 'left', shown.left),
       rightWidth: shownWidth(state, 'right', shown.right),
-      sidebarWidth: sidebarIsOpen(state) || foldedForExpanded ? sidebarWidth(state) : null,
+      sidebarWidth: state.isSidebarOpen || foldedForExpanded ? state.sidebarWidth : null,
       opening,
     });
     if (plan.displace) {
       const tabId = getZoneView(state.contextPanelByDirectory[directoryKey], plan.displace).activeTabId;
-      if (tabId) displaced = { side: plan.displace, by: opening, tabId };
+      if (tabId) setDisplaced({ side: plan.displace, by: opening, tabId });
     }
     if (plan.collapseSidebar) {
-      // Taken over from an expanded zone, the sidebar is already closed and
-      // stays so when that zone collapses.
       setFoldReason(opening);
-      if (sidebarIsOpen(state)) setSidebar(false);
+      if (state.isSidebarOpen) setSidebar(false);
     }
     if (plan.displace) state.closeContextZone(directoryKey, plan.displace);
   };
 
   const giveBack = (closed: Side) => {
-    // The zone this arbiter closed to make room: the room stays taken, now
-    // by the zone that displaced it.
     if (displaced?.side === closed) {
       if (folded.current === closed) setFoldReason(displaced.by);
       return;
     }
     const restore = displaced?.by === closed ? displaced : null;
-    if (restore) displaced = null;
+    if (restore) setDisplaced(null);
     if (folded.current === closed) {
-      // A zone coming back takes the room over: the sidebar stays folded
-      // for it. Unfolding first would let it measure a row the sidebar
-      // has not given back yet.
       if (restore) {
         setFoldReason(restore.side);
       } else {
@@ -148,58 +113,34 @@ export const watchZoneFit = ({ directoryKey, folded, readRowWidth, sidebar }: Zo
     if (restore) useUIStore.getState().setActiveContextPanelTab(directoryKey, restore.tabId);
   };
 
-  const unsubscribeStore = useUIStore.subscribe((state, prevState) => {
-    // The user's own sidebar toggle is theirs to keep.
-    if (!sidebar && state.isSidebarOpen !== prevState.isSidebarOpen && !settingSidebar) setFoldReason(null);
+  const unsubscribe = useUIStore.subscribe((state, prevState) => {
+    if (state.isSidebarOpen !== prevState.isSidebarOpen && !settingSidebar) setFoldReason(null);
     const shown = sidesShown(state);
     const expanded = anyZoneExpanded(state);
     const before = previous;
     const expandedBefore = previousExpanded;
-    // Updated first: the actions below notify this listener again.
     previous = shown;
     previousExpanded = expanded;
     const sides = ['left', 'right'] as const;
     const opened = sides.filter((side) => shown[side] && !before[side]);
     const closed = sides.filter((side) => !shown[side] && before[side]);
-    // A surface moved from one side to the other closes one and opens the
-    // other in this one notification. The room the closing side held goes
-    // to the opening one: the sidebar stays folded, and nothing it had
-    // displaced comes back into the side the surface now takes.
     for (const side of closed) {
       const opposite = side === 'left' ? 'right' : 'left';
       if (!opened.includes(opposite)) continue;
       if (folded.current === side) setFoldReason(opposite);
-      if (displaced?.by === side) displaced = null;
+      if (displaced?.by === side) setDisplaced(null);
     }
-    // Closes first, so a give-back never lands after a fold it would undo.
     for (const side of closed) giveBack(side);
     for (const side of opened) makeRoom(state, side, shown);
-    // In the same notification as the expand, so the sidebar folds while
-    // the zone grows and both animate together.
-    if (expanded && !expandedBefore && sidebarIsOpen(state)) {
+    if (expanded && !expandedBefore && state.isSidebarOpen) {
       setFoldReason('expanded');
       setSidebar(false);
     } else if (!expanded && expandedBefore && folded.current === 'expanded') {
       unfoldSidebar();
     }
   });
-  const unsubscribeSidebar = sidebar?.subscribeToUserChanges(() => setFoldReason(null));
-  // The mobile shell mounts this watcher when it enters the shared-panel
-  // layout. Reconcile zones already open from the previous roomy layout with
-  // its local sessions sidebar just as desktop does for zones opened live.
-  if (sidebar) {
-    const state = useUIStore.getState();
-    const shown = sidesShown(state);
-    const opening = (['left', 'right'] as const)
-      .filter((side) => shown[side])
-      .sort((a, b) => (
-        (resolveZoneActiveTab(state.contextPanelByDirectory[directoryKey], state.contextSurfaceZones, b)?.touchedAt ?? 0)
-        - (resolveZoneActiveTab(state.contextPanelByDirectory[directoryKey], state.contextSurfaceZones, a)?.touchedAt ?? 0)
-      ))[0];
-    if (opening) makeRoom(state, opening, shown);
-  }
   return () => {
-    unsubscribeStore();
-    unsubscribeSidebar?.();
+    unsubscribe();
+    setDisplaced(null);
   };
 };

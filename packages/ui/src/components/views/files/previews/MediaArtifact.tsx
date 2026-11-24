@@ -1,24 +1,13 @@
 import React from 'react';
 
+import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
+import { ContentState } from '@/components/ui/content-state';
 import { useI18n } from '@/lib/i18n';
 import { ArtifactMetaBar } from './ArtifactMetaBar';
 import { formatArtifactDimensions, formatArtifactDuration, formatArtifactSize } from './artifactMeta';
 
-// One renewal per this window: a file that fails again right after a fresh URL
-// cannot be played, and retrying it would loop.
 const RENEW_RETRY_WINDOW_MS = 10_000;
 
-/**
- * Native playback with the browser's own controls. The runtime's media engine
- * decides what it can decode; a codec it lacks surfaces as the element's error,
- * and the viewer says so instead of showing a dead player.
- *
- * The player fetches byte ranges as it plays and seeks, each with the URL token
- * in `src`. A range asked for after that token expired fails, so the first
- * error asks `renewSrc` for a URL with a fresh token and resumes at the same
- * position and speed. A renewal that returns the same URL means the token was not the
- * problem.
- */
 export const MediaArtifact: React.FC<{
   kind: 'audio' | 'video';
   src: string;
@@ -73,10 +62,12 @@ export const MediaArtifact: React.FC<{
         ]}
       />
       {failed ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <div className="max-w-md typography-ui text-muted-foreground">{t('filesView.artifact.media.unplayable')}</div>
-          {download}
-        </div>
+        <ContentState
+          icon={<FileTypeIcon filePath={name} className="size-10" />}
+          title={name}
+          description={t('filesView.artifact.media.unplayable')}
+          actions={download}
+        />
       ) : kind === 'video' ? (
         <div className="flex min-h-0 flex-1 items-center justify-center bg-[var(--surface-background)] p-3">
           <video
@@ -92,7 +83,7 @@ export const MediaArtifact: React.FC<{
         </div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
-          <div className="typography-ui-label truncate text-foreground">{name}</div>
+          <div dir="auto" className="typography-ui-label truncate text-foreground">{name}</div>
           <audio
             src={src}
             controls

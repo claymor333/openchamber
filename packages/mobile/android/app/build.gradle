@@ -12,11 +12,12 @@ android {
     namespace "com.openchamber.app"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.openchamber.fork"
+        applicationId "com.openchamber.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode ciVersionCode ? ciVersionCode.toInteger() : 1
         versionName ciVersionName ?: "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -34,17 +35,12 @@ android {
         }
     }
     buildTypes {
-        debug {
-            // Debug builds are labelled apart from the upstream app that shares the Java namespace.
-            resValue "string", "app_name", "OpenChamber Monitor Debug"
-            resValue "string", "title_activity_main", "OpenChamber Monitor Debug"
-        }
         release {
             if (hasCiSigning) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
@@ -56,6 +52,7 @@ repositories {
 }
 
 dependencies {
+    implementation "com.squareup.okhttp3:okhttp:5.5.1"
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
@@ -67,21 +64,22 @@ dependencies {
     // plugin (firebaseMessagingVersion in variables.gradle), not a new library.
     implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
     implementation "androidx.core:core:$androidxCoreVersion"
+    // MobileDevTunnelPlugin asks whether Capacitor's bridge is closed to subframes. Same
+    // artifact and version Capacitor itself uses (androidxWebkitVersion), not a new library.
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    testImplementation 'junit:junit:4.13.2'
+    // The share intake reads real content:// URIs, so it is tested on a device, not in a shadow.
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation 'androidx.test:core:1.7.0'
 }
 
 apply from: 'capacitor.build.gradle'
 
 try {
     def servicesJSON = file('google-services.json')
-    // The plugin fails the build when the file has no client for the applicationId, so it is
-    // applied only for a package the file registers. Other packages build without push.
-    def registeredPackages = servicesJSON.text
-        ? new groovy.json.JsonSlurper().parse(servicesJSON).client.collect { it.client_info.android_client_info.package_name }
-        : []
-    if (registeredPackages.contains(android.defaultConfig.applicationId)) {
+    if (servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
-    } else {
-        logger.warn("google-services.json has no client for ${android.defaultConfig.applicationId}; Push Notifications are not configured for this build")
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")

@@ -5,16 +5,10 @@ import type { InstalledGuest } from '@/lib/guests/types';
 import { extensionSectionId, type ExtensionSectionId } from './sections';
 
 export type WorkStatusExtensionSections = {
-  /** Section ids of available extensions, in catalog order. */
   ids: ExtensionSectionId[];
   byId: ReadonlyMap<ExtensionSectionId, InstalledGuest>;
 };
 
-/**
- * Extension sections the panel and the sections dialog may place. VS Code
- * remains unsupported; roomy mobile tablets receive only the approved curated
- * Resource Monitor source from `useGuestStatusSections`.
- */
 export const useWorkStatusExtensionSections = (): WorkStatusExtensionSections => {
   const guests = useGuestStatusSections();
   return React.useMemo(() => {

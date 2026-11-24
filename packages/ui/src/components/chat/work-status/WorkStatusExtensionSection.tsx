@@ -6,48 +6,25 @@ import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { guestPackageIconSrc, resolveGuestIconName } from '@/lib/guests/icon';
 import { useI18n } from '@/lib/i18n';
 import type { InstalledGuest } from '@/lib/guests/types';
-import { getRuntimeKey } from '@/lib/runtime-switch';
 import { getRuntimeUrlResolver } from '@/lib/runtime-url';
 import { pluginModeFromId } from '@/lib/surfaces/modes';
 import type { GuestStatusControlBinding } from '@/lib/guests/status-controls';
 import { useUIStore } from '@/stores/useUIStore';
-import { useMobileWorkspaceActivityContext } from '@/lib/mobileWorkspaceActivity';
 import { WorkStatusCollapsibleSection } from './WorkStatusPrimitives';
 import { StatusHeaderControls } from './StatusHeaderControls';
 import { GuestStatusViewBody } from './WorkStatusGuestView';
 import { useReportWorkStatusPresence } from './presenceContext';
 import { extensionSectionId } from './sections';
 
-// Loaded only when an extension section is expanded; most panels never need it.
 const PluginPane = React.lazy(() => import('@/components/layout/PluginPane').then((module) => ({ default: module.PluginPane })));
 
-/**
- * Last height each extension's page asked for, for this app session. Folding a
- * section unmounts its frame; reopening starts at the height the page last had
- * instead of jumping from the manifest default. One number per installed
- * extension (keyed by id and version), so it stays tiny; not persisted.
- */
 const rememberedHeights = new Map<string, number>();
 
-/**
- * An extension's own section (`contributes.statusSection`): the host draws the
- * header from the extension's title and icon. The body is the app's own rows
- * when the extension declares a `source`, otherwise its sandboxed page.
- *
- * The frame exists only while the section is expanded — the collapsible drops
- * its children when folded, and the panel drops the section when it is hidden
- * or the panel itself is — so a folded section costs nothing. Its height is
- * what the guest last asked for through `setHeight`, clamped by the SDK range
- * and remembered for the session; taller content scrolls inside the frame.
- */
 export const WorkStatusExtensionSection: React.FC<{
   guest: InstalledGuest;
   directory: string | null;
-  /** A covered panel remains mounted for its fade, but must stop reading now. */
-  active?: boolean;
-}> = ({ guest, directory, active = true }) => {
+}> = ({ guest, directory }) => {
   const { t } = useI18n();
-  const mobileWorkspace = useMobileWorkspaceActivityContext() !== null;
   const sectionId = extensionSectionId(guest.id);
   const expanded = useUIStore(React.useCallback(
     (state) => state.workStatusExpandedSections[sectionId] ?? (guest.statusDefaultExpanded ?? true),
@@ -74,7 +51,7 @@ export const WorkStatusExtensionSection: React.FC<{
     <WorkStatusCollapsibleSection
       id={sectionId}
       title={guest.statusTitle ?? guest.name}
-      iconNode={<GuestIcon icon={resolveGuestIconName(guest.icon)} iconSrc={iconSrc} className="size-3.5 shrink-0 text-muted-foreground" />}
+      iconNode={<GuestIcon icon={resolveGuestIconName(guest.icon)} iconSrc={iconSrc} className="size-[13px] shrink-0 text-muted-foreground" />}
       defaultExpanded={guest.statusDefaultExpanded ?? true}
       actionLayout={actionLayout}
       action={expanded && statusControls ? (
@@ -86,19 +63,13 @@ export const WorkStatusExtensionSection: React.FC<{
       ) : undefined}
     >
       {guest.statusSource ? (
-        // Drawn by the app from the service's answers: no frame, and the
-        // section is as tall as its rows. Keyed so a project change starts
-        // from an empty view instead of showing the last project's.
         <div data-guest-status-body={guest.id}>
           <ErrorBoundary fallback={<div className="px-1 text-xs text-muted-foreground">{t('contextPanel.plugin.loadFailed')}</div>}>
             <GuestStatusViewBody
-              key={mobileWorkspace
-                ? JSON.stringify([getRuntimeKey(), guest.id, guest.storageId ?? '', guest.version ?? '', guest.statusSource.path, directory ?? ''])
-                : `${guest.id}:${directory ?? ''}`}
+              key={`${guest.id}:${directory ?? ''}`}
               guestId={guest.id}
               source={guest.statusSource}
               directory={directory}
-              active={active}
               onStatusControls={setStatusControls}
             />
           </ErrorBoundary>

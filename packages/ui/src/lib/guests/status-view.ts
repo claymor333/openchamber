@@ -4,11 +4,6 @@ import { z } from 'zod';
 
 import { proxyGuestServiceRequest } from './service';
 
-/**
- * Why a source section shows no fresh view: the service did not answer with a
- * success (`unreachable`), or answered with something that is not a view the
- * host can draw (`invalid`).
- */
 export type GuestStatusViewFailure = 'unreachable' | 'invalid';
 
 export type GuestStatusViewRead =
@@ -17,16 +12,12 @@ export type GuestStatusViewRead =
 
 type GuestStatusActionResult =
   | { ok: true }
-  /** `message` is the service's own explanation when it gave one. */
   | { ok: false; message: string | null };
 
 const actionFailureSchema = z.object({ message: z.string().trim().min(1).max(300) });
 
-/** What the service is told about where the section shows. */
 type GuestStatusContext = {
-  /** The project the Work Status panel shows; absent without one. */
   directory: string | null;
-  /** The app's language, so the service can format numbers and words for it. */
   locale: string;
 };
 
@@ -47,7 +38,6 @@ const parseView = (body: string): GuestStatusView | null => {
   }
 };
 
-/** Tells the service a control was activated. */
 export const postGuestStatusAction = async (
   guestId: string,
   path: string,
@@ -68,13 +58,6 @@ export const postGuestStatusAction = async (
   }
 };
 
-/**
- * Reads a source section, keeping what did not change. An answer identical to
- * the last one returns the last view itself, unparsed; otherwise each row and
- * the header controls keep their previous objects while unchanged. Rows are
- * memoized by identity, so a sample that moves one number redraws one row and
- * leaves the header alone.
- */
 export const createGuestStatusViewReader = (
   guestId: string,
   path: string,
@@ -112,7 +95,6 @@ export const createGuestStatusViewReader = (
   };
 };
 
-/** Whether anyone can see the app, and a way to hear when they can again. */
 export type StatusViewVisibility = {
   isHidden: () => boolean;
   onVisible: (listener: () => void) => () => void;
@@ -130,14 +112,7 @@ const documentVisibility = (): StatusViewVisibility => ({
 });
 
 export type StatusViewPoller = {
-  /**
-   * Read now, as after an action; a read in flight is followed by one more.
-   * Resolves once a read that started after the call has been delivered, so
-   * the caller knows the view it shows reflects what happened before.
-   */
   refresh: () => Promise<void>;
-  /** Stop/continue polling without creating a second timer chain. */
-  setActive: (active: boolean) => void;
   stop: () => void;
 };
 
@@ -146,35 +121,22 @@ type StatusViewPolling = {
   interval: number;
   onRead: (result: GuestStatusViewRead) => void;
   visibility?: StatusViewVisibility;
-  active?: boolean;
   schedule?: (callback: () => void, delay: number) => number;
   cancel?: (id: number) => void;
 };
 
-/**
- * Reads a source section now and then every `interval` after the previous
- * read finished, so a slow service is never asked twice at once. Nothing is
- * read while the document is hidden or the owning surface is inactive; the
- * next read happens when it becomes visible/active. Results that arrive after
- * `stop`, or while inactive, are dropped.
- */
 export const startStatusViewPolling = ({
   read,
   interval,
   onRead,
   visibility = documentVisibility(),
-  active: initiallyActive = true,
   schedule = (callback, delay) => window.setTimeout(callback, delay),
   cancel = (id) => window.clearTimeout(id),
 }: StatusViewPolling): StatusViewPoller => {
   let stopped = false;
-  let active = initiallyActive;
   let running = false;
-  let activityGeneration = 0;
-  let resumeAfterCurrentRead = false;
   let again = false;
   let timer: number | null = null;
-  // Reads are numbered as they start; a waiter wants one numbered at least `from`.
   let started = 0;
   let waiters: Array<{ from: number; resolve: () => void }> = [];
 
@@ -186,26 +148,17 @@ export const startStatusViewPolling = ({
 
   const tick = async (): Promise<void> => {
     timer = null;
-    if (stopped || !active || visibility.isHidden()) return;
+    if (stopped || visibility.isHidden()) return;
     if (running) {
       again = true;
       return;
     }
     running = true;
-    const generation = activityGeneration;
     started += 1;
     const number = started;
     const result = await read();
     running = false;
     if (stopped) return;
-    if (!active || generation !== activityGeneration) {
-      if (active && resumeAfterCurrentRead) {
-        resumeAfterCurrentRead = false;
-        again = false;
-        void tick();
-      }
-      return;
-    }
     onRead(result);
     release(number);
     if (again) {
@@ -232,29 +185,8 @@ export const startStatusViewPolling = ({
       void tick();
       return fresh;
     },
-    setActive: (nextActive) => {
-      if (stopped || active === nextActive) return;
-      active = nextActive;
-      if (!active) {
-        activityGeneration += 1;
-        resumeAfterCurrentRead = false;
-        again = false;
-        if (timer !== null) cancel(timer);
-        timer = null;
-        return;
-      }
-      if (running) {
-        resumeAfterCurrentRead = true;
-        return;
-      }
-      if (timer === null) {
-        again = false;
-        void tick();
-      }
-    },
     stop: () => {
       stopped = true;
-      active = false;
       if (timer !== null) cancel(timer);
       unsubscribe();
       release(Number.POSITIVE_INFINITY);

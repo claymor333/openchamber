@@ -1,59 +1,70 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-  orderMobileWorkspaceTabs,
-  resolveMobileWorkspaceTab,
-  RESOURCE_MONITOR_WORKSPACE_TAB,
-  shownMobileWorkspaceTabs,
-  shouldMountMobileResourceMonitorPane,
-  stripMobileWorkspaceTabs,
-} from './mobileWorkspaceTabs';
+import { orderMobileWorkspaceTabs, shownMobileWorkspaceTabs, storedMobileWorkspaceTabOrder, stripMobileWorkspaceTabs, withReceivedPagesTab } from './mobileWorkspaceTabs';
 
 describe('mobile workspace tabs', () => {
-  test('a saved order keeps its tabs first and appends tabs it does not name', () => {
-    expect(orderMobileWorkspaceTabs(['terminal', 'gone', 'changes', 'terminal'])).toEqual(['terminal', 'changes', 'files', 'notes', 'mcp']);
-    expect(orderMobileWorkspaceTabs([])).toEqual(['changes', 'files', 'terminal', 'notes', 'mcp']);
+  test('the native app adds the browser before Project knowledge, also to an order saved without it', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { Capacitor: { isNativePlatform: () => true }, location: { protocol: 'https:' } },
+    });
+    try {
+      expect(orderMobileWorkspaceTabs([])).toEqual(['status', 'changes', 'files', 'terminal', 'preview', 'notes']);
+      expect(orderMobileWorkspaceTabs(['notes', 'status', 'changes', 'files', 'terminal'])).toEqual(['preview', 'notes', 'status', 'changes', 'files', 'terminal']);
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'window', descriptor);
+      else Reflect.deleteProperty(globalThis, 'window');
+    }
+  });
+
+  test('hosted mobile never offers the browser and drops it from a saved order', () => {
+    expect(orderMobileWorkspaceTabs(['preview', 'files'])).toEqual(['status', 'changes', 'files', 'terminal', 'notes']);
+  });
+
+  test('a saved order keeps its tabs and places tabs it does not name where they go by default', () => {
+    expect(orderMobileWorkspaceTabs(['terminal', 'gone', 'changes', 'terminal'])).toEqual(['status', 'files', 'terminal', 'changes', 'notes']);
+    expect(orderMobileWorkspaceTabs([])).toEqual(['status', 'changes', 'files', 'terminal', 'notes']);
+  });
+
+  test('an order saved before Status existed gets it first and loses the MCP tab', () => {
+    expect(orderMobileWorkspaceTabs(['mcp', 'files', 'changes', 'terminal', 'notes'])).toEqual(['status', 'files', 'changes', 'terminal', 'notes']);
   });
 
   test('hidden tabs leave the strip, but never all of them', () => {
-    expect(shownMobileWorkspaceTabs(['files'], ['changes', 'mcp'])).toEqual(['files', 'terminal', 'notes']);
-    expect(shownMobileWorkspaceTabs([], ['changes', 'files', 'terminal', 'notes', 'mcp'])).toEqual(['changes', 'files', 'terminal', 'notes', 'mcp']);
+    expect(shownMobileWorkspaceTabs(['files'], ['changes', 'mcp'])).toEqual(['status', 'files', 'terminal', 'notes']);
+    expect(shownMobileWorkspaceTabs([], ['status', 'changes', 'files', 'terminal', 'notes'])).toEqual(['status', 'changes', 'files', 'terminal', 'notes']);
   });
 
   test('a hidden tab something opened stays in the strip, in its place, while it is open', () => {
-    expect(stripMobileWorkspaceTabs([], ['files', 'terminal'], 'files')).toEqual(['changes', 'files', 'notes', 'mcp']);
-    expect(stripMobileWorkspaceTabs([], ['files', 'terminal'], 'notes')).toEqual(['changes', 'notes', 'mcp']);
+    expect(stripMobileWorkspaceTabs([], ['files', 'terminal'], 'files')).toEqual(['status', 'changes', 'files', 'notes']);
+    expect(stripMobileWorkspaceTabs([], ['files', 'terminal'], 'notes')).toEqual(['status', 'changes', 'notes']);
   });
 
-  test('Resource Monitor is appended only when the curated mobile guest is available', () => {
-    expect(orderMobileWorkspaceTabs([], true)).toEqual(['changes', 'files', 'terminal', 'notes', 'mcp', 'resource-monitor']);
-    expect(orderMobileWorkspaceTabs(['resource-monitor', 'files'], false)).toEqual(['files', 'changes', 'terminal', 'notes', 'mcp']);
-    expect(shownMobileWorkspaceTabs([], ['resource-monitor'], true)).toEqual(['changes', 'files', 'terminal', 'notes', 'mcp']);
-    expect(stripMobileWorkspaceTabs([], ['changes', 'resource-monitor'], RESOURCE_MONITOR_WORKSPACE_TAB, true))
-      .toEqual(['files', 'terminal', 'notes', 'mcp', 'resource-monitor']);
+  test('a new extension tab goes last; a saved one keeps its place; one not available now is left out', () => {
+    expect(orderMobileWorkspaceTabs([], ['plugin:tasks'])).toEqual(['status', 'changes', 'files', 'terminal', 'notes', 'plugin:tasks']);
+    const saved = ['plugin:tasks', 'status', 'changes', 'plugin:gone', 'files', 'terminal', 'notes'];
+    expect(orderMobileWorkspaceTabs(saved, ['plugin:tasks', 'plugin:config'])).toEqual(['plugin:tasks', 'status', 'changes', 'files', 'terminal', 'notes', 'plugin:config']);
+    expect(orderMobileWorkspaceTabs(saved)).toEqual(['status', 'changes', 'files', 'terminal', 'notes']);
+    expect(shownMobileWorkspaceTabs(saved, ['plugin:tasks'], ['plugin:tasks'])).toEqual(['status', 'changes', 'files', 'terminal', 'notes']);
   });
 
-  test('the selected tab falls back when Resource Monitor is hidden or no longer approved', () => {
-    expect(resolveMobileWorkspaceTab(RESOURCE_MONITOR_WORKSPACE_TAB, [], [], true)).toBe(RESOURCE_MONITOR_WORKSPACE_TAB);
-    expect(resolveMobileWorkspaceTab(RESOURCE_MONITOR_WORKSPACE_TAB, [], ['resource-monitor'], true)).toBe('changes');
-    expect(resolveMobileWorkspaceTab(RESOURCE_MONITOR_WORKSPACE_TAB, [], [], false)).toBe('changes');
+  test('a stored order keeps the saved place of an extension that is not available now', () => {
+    const previous = ['status', 'plugin:gone', 'changes', 'files', 'terminal', 'notes', 'plugin:tasks'];
+    expect(storedMobileWorkspaceTabOrder(['plugin:tasks', 'status', 'changes', 'files', 'terminal', 'notes'], previous))
+      .toEqual(['plugin:tasks', 'status', 'plugin:gone', 'changes', 'files', 'terminal', 'notes']);
+    // Unavailable tabs that led the saved order stay first, in their saved order.
+    expect(storedMobileWorkspaceTabOrder(['notes', 'status', 'changes', 'files', 'terminal'], ['plugin:a', 'plugin:b', 'status', 'changes', 'files', 'terminal', 'notes']))
+      .toEqual(['plugin:a', 'plugin:b', 'notes', 'status', 'changes', 'files', 'terminal']);
+    expect(storedMobileWorkspaceTabOrder(['notes', 'unknown', 'files'], [])).toEqual(['status', 'changes', 'terminal', 'notes', 'files']);
   });
+});
 
-  test('the panel mounts only while the workspace surface and compatible guest are active', () => {
-    const active = {
-      workspaceOpen: true,
-      surfaceVisible: true,
-      tab: RESOURCE_MONITOR_WORKSPACE_TAB,
-      guestAvailable: true,
-      documentVisible: true,
-      nativeAppActive: true,
-    } as const;
-    expect(shouldMountMobileResourceMonitorPane(active)).toBe(true);
-    expect(shouldMountMobileResourceMonitorPane({ ...active, workspaceOpen: false })).toBe(false);
-    expect(shouldMountMobileResourceMonitorPane({ ...active, surfaceVisible: false })).toBe(false);
-    expect(shouldMountMobileResourceMonitorPane({ ...active, guestAvailable: false })).toBe(false);
-    expect(shouldMountMobileResourceMonitorPane({ ...active, documentVisible: false })).toBe(false);
-    expect(shouldMountMobileResourceMonitorPane({ ...active, nativeAppActive: false })).toBe(false);
-    expect(shouldMountMobileResourceMonitorPane({ ...active, tab: 'changes' })).toBe(false);
+describe('the shared pages tab', () => {
+  test('sits right after Status wherever the user put Status, and first without it', () => {
+    expect(withReceivedPagesTab(['changes', 'status', 'files'])).toEqual(['changes', 'status', 'pages', 'files']);
+    expect(withReceivedPagesTab(['status', 'changes'])).toEqual(['status', 'pages', 'changes']);
+    expect(withReceivedPagesTab(['changes', 'files'])).toEqual(['pages', 'changes', 'files']);
+    expect(withReceivedPagesTab(['changes', 'pages', 'status'])).toEqual(['changes', 'status', 'pages']);
   });
 });
