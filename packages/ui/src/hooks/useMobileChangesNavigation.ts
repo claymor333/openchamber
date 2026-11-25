@@ -24,6 +24,11 @@ export type MobileChangesInitialDiff = {
   sessionId?: string | null;
   directory?: string | null;
 };
+export type MobileChangesNavigation = {
+  directory: string;
+  runtimeKey: string;
+  diff: { path: string; staged: boolean } | null;
+};
 
 export const LIST_ROUTE: ChangesRoute = { type: 'list' };
 
@@ -43,11 +48,14 @@ const selectedTurnOf = (request: { turnId?: string; sessionId?: string | null; d
   turnId: request.turnId, turnSessionId: request.sessionId, turnDirectory: request.directory,
 });
 export function useMobileChangesNavigation({
-  ownerKey, initialDiff, visible,
+  ownerKey, initialDiff, visible, rootDirectory, runtimeKey, onNavigationChange,
 }: {
   ownerKey: string;
   initialDiff?: MobileChangesInitialDiff | null;
   visible: boolean;
+  rootDirectory: string;
+  runtimeKey: string;
+  onNavigationChange?: (navigation: MobileChangesNavigation) => void;
 }) {
   const ownerKeyRef = React.useRef(ownerKey);
   ownerKeyRef.current = ownerKey;
@@ -108,6 +116,13 @@ export function useMobileChangesNavigation({
     setTurnFileRequest(null);
     setNavigation({ ownerKey: ownerKeyRef.current, mode: 'working', route: { type: 'diff', path: initialDiff.path, staged: initialDiff.staged } });
   }, [initialDiff]);
+  React.useEffect(() => {
+    onNavigationChange?.({
+      directory: rootDirectory,
+      runtimeKey,
+      diff: route.type === 'diff' ? { path: route.path, staged: route.staged } : null,
+    });
+  }, [onNavigationChange, rootDirectory, route, runtimeKey]);
   return {
     navigation, setNavigation, turnFileRequest, setTurnFileRequest, mode, route,
     modeMenuOpen, setModeMenuOpen, changeMode, setRoute, turnFileStatusReadRef,

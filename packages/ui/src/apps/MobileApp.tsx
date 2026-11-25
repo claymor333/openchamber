@@ -46,7 +46,7 @@ import { resolvePlanRequestOwner } from '@/hooks/useProjectContextOwner';
 import { opencodeClient } from '@/lib/opencode/client';
 import type { RuntimeAPIs } from '@/lib/api/types';
 import type { ProjectRef } from '@/lib/projectContextApi';
-import { readTabletLayout, useOrientation, useTabletLayout } from '@/lib/device';
+import { readTabletLayout, useOrientation } from '@/lib/device';
 import { useHardwareKeyboard } from '@/lib/hardwareKeyboard';
 import { useI18n } from '@/lib/i18n';
 import { subscribeOpenchamberEvents } from '@/lib/openchamberEvents';
@@ -64,6 +64,8 @@ import { useSourceControlProviderRegistry } from '@/lib/source-control/providers
 import { refreshTrackers } from '@/stores/useTrackerAuthStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { useChatWidthAttribute } from '@/hooks/useChatWidthAttribute';
+import { useMobileTabletWorkspace } from '@/hooks/useMobileTabletWorkspace';
+import { useTabletZoneSidebar } from '@/hooks/useTabletZoneSidebar';
 import { closeTopmostBackLayer } from '@/lib/mobileBackLayers';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -86,13 +88,12 @@ import { MobileSourceBoard } from '@/components/sourceBoard/SourceBoardView';
 import { OverviewPage } from '@/components/overview/OverviewView';
 import { ScheduledTasksView, type ScheduledTasksLeaveReason } from '@/components/session/ScheduledTasksDialog';
 import { MobileWorkspaceDrawer } from './MobileWorkspaceDrawer';
-import type { MobileChangesCommitRequest } from './mobileChangesCommitRequest';
+import { MobileTabletContextWorkspace } from './MobileTabletContextWorkspace';
+import { closeMostRecentContextZone } from './mobileTabletContext';
 import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigation';
-import { connectMobileWorkspaceOpener, shownMobileWorkspaceTabs, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
+import { shownMobileWorkspaceTabs } from '@/lib/mobileWorkspaceTabs';
 import { GuestHosts } from '@/components/layout/GuestHosts';
 import { useGuestPages, usePhoneGuestPanelModes } from '@/hooks/useGuestSurfaces';
-import { phoneGuestPanelModes } from '@/lib/guests/phone';
-import { useGuestsStore } from '@/lib/guests/store';
 import { isPluginContextPanelMode, pluginModeFromId } from '@/lib/surfaces/modes';
 import { DedicatedMobileAppProvider, type MobileAppActions } from './mobileAppContext';
 import { autoConnectLastInstance, getAutoConnectTargetLabel, logMobileConnectEvent, reprobeActiveConnection, suppressAutoConnectUntilManualConnect, switchToSavedInstance, type AutoConnectOutcome } from './mobileConnections';
@@ -116,7 +117,6 @@ import {
 } from './ipadSidebarResize';
 import { ReceivedPagePanel } from '@/components/chat/sharePages/received/ReceivedPagePanel';
 import { focusChatInput } from '@/components/chat/composer/editor/dom';
-import { hasReceivedPages, useReceivedPagesStore } from '@/components/chat/sharePages/received/receivedPagesStore';
 
 const MOBILE_SETTINGS_PAGES = [
   'general',
@@ -170,32 +170,20 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     if (runOverviewOpen) setSessionsSheetOpen(false);
   }, [runOverviewOpen]);
   const [activeSurface, setActiveSurface] = React.useState<MobileSurface | null>(null);
-  const [workspaceOpen, setWorkspaceOpen] = React.useState(false);
-  const [workspaceTab, setWorkspaceTab] = React.useState<MobileWorkspaceTab>(() => {
-    const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
-    return shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs)[0];
-  });
-  const openWorkspace = React.useCallback(() => {
-    const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
-    const extensions = phoneGuestPanelModes(useGuestsStore.getState().guests);
-    const shown = shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs, extensions);
-    const pagesShown = hasReceivedPages(useReceivedPagesStore.getState());
-    setWorkspaceTab((current) => (shown.some((id) => id === current) || (current === 'pages' && pagesShown) ? current : shown[0]));
-    setWorkspaceOpen(true);
-  }, []);
+  const { effectiveDirectory, isTabletLayout, roomyForPanels, roomyForOnePanel, hybridContextEnabled, openHybridTab, openWorkspace, hybridZoneOpen,
+    workspaceOpen, setWorkspaceOpen, workspaceTab, setWorkspaceTab, setChangesRequest, pendingChangesDiff,
+    pendingChangesCommit, retainTabletContext, mobileFileEditorHost, setMobileFileEditorHost, mobileFileTarget,
+    handleMobileFileChange, handleMobileFileOpen, handleMobileChangesNavigation } = useMobileTabletWorkspace();
   const [openPlan, setOpenPlan] = React.useState<{ id: string; title: string; projectRef: ProjectRef } | null>(null);
   const [openReceivedPage, setOpenReceivedPage] = React.useState<{ receivedId: string; title: string } | null>(null);
 
   const [settingsInitialMobileStage, setSettingsInitialMobileStage] = React.useState<'nav' | 'page-content'>('nav');
-  const [changesRequest, setChangesRequest] = React.useState<{ diff: MobileChangesInitialDiff } | { commit: MobileChangesCommitRequest } | null>(null);
-  const pendingChangesDiff = changesRequest && 'diff' in changesRequest ? changesRequest.diff : null;
-  const pendingChangesCommit = changesRequest && 'commit' in changesRequest ? changesRequest.commit : null;
   const extensionTabs = usePhoneGuestPanelModes();
   React.useEffect(() => {
     if (!isPluginContextPanelMode(workspaceTab) || extensionTabs.includes(workspaceTab)) return;
     const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
     setWorkspaceTab(shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs, extensionTabs)[0]);
-  }, [extensionTabs, workspaceTab]);
+  }, [extensionTabs, setWorkspaceTab, workspaceTab]);
   const openGuestPageId = useUIStore((state) => state.openGuestPageId);
   const guestPages = useGuestPages();
   const guestPage = guestPages.find((guest) => guest.id === openGuestPageId) ?? null;
@@ -219,7 +207,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
 
   const closeWorkspace = React.useCallback(() => {
     setWorkspaceOpen(false);
-  }, []);
+  }, [setWorkspaceOpen]);
 
   const openSettingsSurface = React.useCallback((stage: 'nav' | 'page-content') => {
     setSettingsInitialMobileStage(stage);
@@ -231,7 +219,6 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     [openSettingsSurface],
   );
 
-  const { enabled: isTabletLayout, roomyForPanels, roomyForOnePanel } = useTabletLayout();
   const persistentSidebar = roomyForPanels || roomyForOnePanel;
   const orientation = useOrientation();
   const isPortrait = orientation === 'portrait';
@@ -240,10 +227,13 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     const layout = readTabletLayout();
     return layout.roomyForPanels || layout.roomyForOnePanel;
   });
+  const leftResize = useIpadSidebarResize('left', 'openchamber.ipad.leftSidebarWidth', IPAD_LEFT_SIDEBAR_WIDTH);
+  const { sidebar: sidebarFit, notifyUserChange: notifySidebarChange } = useTabletZoneSidebar(sidebarOpen, leftResize.width, setSidebarOpen);
 
   const toggleSidebar = React.useCallback(() => {
+    notifySidebarChange();
     setSidebarOpen((current: boolean) => !current);
-  }, []);
+  }, [notifySidebarChange]);
 
   const wasTabletLayoutRef = React.useRef(isTabletLayout);
   React.useEffect(() => {
@@ -255,8 +245,9 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
   const openFilesSurface = React.useCallback(() => {
     setChangesRequest(null);
     setWorkspaceTab('files');
+    if (openHybridTab('files')) return;
     setWorkspaceOpen(true);
-  }, []);
+  }, [openHybridTab, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
 
   React.useEffect(() => subscribeOpenchamberEvents((event) => {
     if (event.type !== 'file-open-request') return;
@@ -311,26 +302,17 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
   const openChangesSurface = React.useCallback((diff: MobileChangesInitialDiff | null = null) => {
     setChangesRequest(diff ? { diff } : null);
     setWorkspaceTab('changes');
+    if (openHybridTab('changes', diff)) return;
     setWorkspaceOpen(true);
-  }, []);
+  }, [openHybridTab, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
 
-  React.useEffect(() => connectMobileWorkspaceOpener((request) => {
-    useUIStore.getState().setOpenGuestPage(null);
-    if (request.tab === 'changes' && request.commit) {
-      setChangesRequest({ commit: { scope: 'commit', directory: request.commit.directory } });
-    }
-    setWorkspaceTab(request.tab);
-    setWorkspaceOpen(true);
-  }), []);
-
-  const leftResize = useIpadSidebarResize('left', 'openchamber.ipad.leftSidebarWidth', IPAD_LEFT_SIDEBAR_WIDTH);
   const rightResize = useIpadSidebarResize(
     'right',
     'openchamber.ipad.rightSidebarWidth',
     IPAD_RIGHT_SIDEBAR_WIDTH,
     IPAD_WORKSPACE_SIDEBAR_MAX_WIDTH,
   );
-  const workspaceAsPanel = roomyForPanels || roomyForOnePanel;
+  const workspaceAsPanel = roomyForOnePanel && !hybridContextEnabled;
 
   const displacedPanelRef = React.useRef<'sidebar' | 'workspace' | null>(null);
   const previousPanelsRef = React.useRef({ sidebarOpen, workspaceOpen });
@@ -363,7 +345,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
       displacedPanelRef.current = null;
       setWorkspaceOpen(true);
     }
-  }, [roomyForOnePanel, roomyForPanels, sidebarOpen, workspaceOpen]);
+  }, [roomyForOnePanel, roomyForPanels, setWorkspaceOpen, sidebarOpen, workspaceOpen]);
   const leftSlide = useIpadPanelSlide(isTabletLayout && sidebarOpen);
   const workspaceSlide = useIpadPanelSlide(workspaceAsPanel && workspaceOpen);
   const workspaceDisplaced = roomyForOnePanel && sidebarOpen;
@@ -390,6 +372,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
 
   const mobileActions = React.useMemo<MobileAppActions>(
     () => ({
+      sharedContextPanelsAvailable: hybridContextEnabled,
       openChanges: ({ diffPath, staged, scope, turnId, sessionId, directory } = {}) => {
         openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId, sessionId, directory } : null);
       },
@@ -398,7 +381,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
       openPlan: setOpenPlan,
       openReceivedPage: setOpenReceivedPage,
     }),
-    [openChangesSurface, openFilesSurface, openSurface],
+    [hybridContextEnabled, openChangesSurface, openFilesSurface, openSurface],
   );
 
   const deepLinkHandlers = React.useMemo(
@@ -427,7 +410,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
         openSettingsSurface(section ? 'page-content' : 'nav');
       },
     }),
-    [isTabletLayout, openChangesSurface, openFilesSurface, openSettingsSurface, openSurface, setSettingsPage],
+    [isTabletLayout, openChangesSurface, openFilesSurface, openSettingsSurface, openSurface, setSettingsPage, setWorkspaceOpen, setWorkspaceTab],
   );
   useDeepLinkHandlers(deepLinkHandlers);
 
@@ -472,16 +455,17 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
       closeWorkspace();
       return true;
     }
+    if (hybridContextEnabled && effectiveDirectory && closeMostRecentContextZone(effectiveDirectory)) return true;
     if (sessionsSheetOpen) {
       setSessionsSheetOpen(false);
       return true;
     }
     return false;
-  }, [activeSurface, closeGuestPage, closeSurface, closeWorkspace, guestPage, openPlan, openReceivedPage, previewBackRef, sessionsSheetOpen, settingsBackRef, workspaceOpen, workspaceTab]);
+  }, [activeSurface, closeGuestPage, closeSurface, closeWorkspace, effectiveDirectory, guestPage, hybridContextEnabled, openPlan, openReceivedPage, previewBackRef, sessionsSheetOpen, settingsBackRef, workspaceOpen, workspaceTab]);
 
   useAndroidParentSessionBack(handleNativeBack, parentSessionBackRef);
 
-  useMobileWebBackButton(handleNativeBack, Boolean(openPlan || openReceivedPage || guestPage || activeSurface || workspaceOpen || sessionsSheetOpen));
+  useMobileWebBackButton(handleNativeBack, Boolean(openPlan || openReceivedPage || guestPage || activeSurface || workspaceOpen || sessionsSheetOpen || hybridZoneOpen));
 
   const showUpdateItem = !showCapacitorOnlyFeatures
     && updateAvailable
@@ -587,6 +571,13 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
             onOpenWorkspace={openWorkspace}
             compactTitle={isTabletLayout}
           />
+          <MobileTabletContextWorkspace
+            sidebar={sidebarFit}
+            enabled={hybridContextEnabled}
+            retainContextWorkspace={retainTabletContext}
+            mobileFileEditorHost={mobileFileEditorHost}
+            mobileFileEditorVisible={workspaceOpen && workspaceTab === 'files' && Boolean(mobileFileTarget)}
+          >
           <main ref={chatMainRef} className="relative min-h-0 flex-1 overflow-hidden" data-page-scroll-lock="true">
             <div className="h-full w-full">
               <ErrorBoundary>
@@ -595,6 +586,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
             </div>
             <ErrorBoundary><RunOverview /></ErrorBoundary>
           </main>
+          </MobileTabletContextWorkspace>
         </div>
 
         {!isTabletLayout ? (
@@ -635,6 +627,11 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
                 onClose={closeWorkspace}
                 tab={workspaceTab}
                 onTabChange={setWorkspaceTab}
+                sharedFileEditor
+                onFileEditorHostChange={setMobileFileEditorHost}
+                onMobileFileChange={handleMobileFileChange}
+                onMobileFileOpen={handleMobileFileOpen}
+                onMobileChangesNavigation={handleMobileChangesNavigation}
                 registerPreviewBackHandler={registerPreviewBackHandler}
                 pendingChangesDiff={pendingChangesDiff}
                 pendingChangesCommit={pendingChangesCommit}

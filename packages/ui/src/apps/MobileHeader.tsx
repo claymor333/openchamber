@@ -9,11 +9,67 @@ import { useUIStore } from '@/stores/useUIStore';
 import { useGitStore, useIsGitRepo } from '@/stores/useGitStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSession } from '@/sync/sync-context';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useMobileAppActions } from './mobileAppContext';
 
 
 import { MobileSessionMetadataButton } from './MobileSessionMetadata';
 import { MobileSessionSwitcher } from './MobileSessionSwitcher';
 import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
+
+const MobileWorkStatusToggleButton: React.FC<{ onToggle?: () => void }> = ({ onToggle }) => {
+  const { t } = useI18n();
+  const enabled = useUIStore((state) => state.workStatusPanelEnabled);
+  const fits = useUIStore((state) => state.workStatusPanelFits);
+  const setEnabled = useUIStore((state) => state.setWorkStatusPanelEnabled);
+  const overlayOpen = useUIStore((state) => state.workStatusOverlayOpen);
+  const setOverlayOpen = useUIStore((state) => state.setWorkStatusOverlayOpen);
+  const shownInline = enabled && fits;
+  const toggleActive = shownInline || overlayOpen;
+  const tooltip = enabled && !fits
+    ? (overlayOpen ? t('header.workStatusPanel.hide') : t('header.workStatusPanel.showOverlay'))
+    : enabled
+      ? t('header.workStatusPanel.hide')
+      : t('header.workStatusPanel.show');
+
+  const handleToggle = () => {
+    onToggle?.();
+    if (enabled && !fits) {
+      setOverlayOpen(!overlayOpen);
+      return;
+    }
+    setEnabled(!enabled);
+  };
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          data-work-status-toggle="true"
+          aria-pressed={toggleActive}
+          aria-label={t('header.workStatusPanel.toggleAria')}
+          onClick={handleToggle}
+          className={cn(
+            'flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-interactive-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            toggleActive && 'text-foreground',
+          )}
+          style={{ touchAction: 'manipulation' }}
+        >
+          <Icon name="list-indefinite" className="size-5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{tooltip}</TooltipContent>
+    </Tooltip>
+  );
+};
+
+const MobileWorkStatusToggle: React.FC<{ onToggle?: () => void }> = ({ onToggle }) => {
+  const mobileActions = useMobileAppActions();
+  return mobileActions?.sharedContextPanelsAvailable
+    ? <MobileWorkStatusToggleButton onToggle={onToggle} />
+    : null;
+};
 
 export const MobileHeader: React.FC<{
   onOpenSessions: () => void;
@@ -21,6 +77,8 @@ export const MobileHeader: React.FC<{
   compactTitle?: boolean;
 }> = ({ onOpenSessions, onOpenWorkspace, compactTitle = false }) => {
   const { t } = useI18n();
+  const mobileActions = useMobileAppActions();
+  const sharedContextPanelsAvailable = mobileActions?.sharedContextPanelsAvailable === true;
   const [metadataOpen, setMetadataOpen] = React.useState(false);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
   const titleRef = React.useRef<HTMLButtonElement>(null);
@@ -46,10 +104,14 @@ export const MobileHeader: React.FC<{
     || sessionTitle
     || (currentSessionId ? t('mobile.sessions.untitled') : t('sessions.switcher.draftTitle'));
 
+  const previousSession = React.useRef({ currentSessionId, effectiveDirectory });
   React.useEffect(() => {
-    setMetadataOpen(false);
-    setSwitcherOpen(false);
-  }, [currentSessionId, effectiveDirectory]);
+    const changed = previousSession.current.currentSessionId !== currentSessionId
+      || previousSession.current.effectiveDirectory !== effectiveDirectory;
+    previousSession.current = { currentSessionId, effectiveDirectory };
+    if (changed || sharedContextPanelsAvailable) setMetadataOpen(false);
+    if (changed) setSwitcherOpen(false);
+  }, [currentSessionId, effectiveDirectory, sharedContextPanelsAvailable]);
 
   const handleOpenSessions = React.useCallback(() => {
     setMetadataOpen(false);
@@ -117,7 +179,7 @@ export const MobileHeader: React.FC<{
 
           {compactTitle ? <div className="min-w-0 flex-1" /> : null}
 
-          {runOverviewKey ? null : (
+          {runOverviewKey || sharedContextPanelsAvailable ? null : (
             <MobileSessionMetadataButton
               open={metadataOpen}
               onOpenChange={handleMetadataOpenChange}
@@ -126,6 +188,11 @@ export const MobileHeader: React.FC<{
               isNewSessionDraftOpen={isNewSessionDraftOpen}
             />
           )}
+
+          <MobileWorkStatusToggle onToggle={() => {
+            setMetadataOpen(false);
+            setSwitcherOpen(false);
+          }} />
 
           <button
             type="button"

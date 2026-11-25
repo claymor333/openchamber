@@ -25,9 +25,11 @@ import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 
 import { MobileChangesSurface } from './MobileChangesSurface';
+import type { MobileChangesNavigation } from '@/hooks/useMobileChangesNavigation';
 import type { MobileChangesCommitRequest } from './mobileChangesCommitRequest';
 import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigation';
 import { MobileFilesSurface } from './MobileFilesSurface';
+import type { MobileFilesRoute } from './mobileFilesList';
 import { MobileStatusPane } from './MobileStatusPane';
 import { useEdgeSwipe } from './useEdgeSwipe';
 import { isVimEditorEventTarget } from '@/lib/editorFocus';
@@ -46,13 +48,18 @@ export const MobileWorkspaceDrawer: React.FC<{
   onClose: () => void;
   tab: MobileWorkspaceTab;
   onTabChange: (tab: MobileWorkspaceTab) => void;
+  sharedFileEditor: boolean;
+  onFileEditorHostChange: (host: HTMLDivElement | null) => void;
+  onMobileFileChange: (path: string | null, root: string) => void;
+  onMobileFileOpen: (path: string, root: string) => void;
+  onMobileChangesNavigation: (navigation: MobileChangesNavigation) => void;
   registerPreviewBackHandler: (handler: (() => boolean) | null) => void;
   pendingChangesDiff: MobileChangesInitialDiff | null;
   pendingChangesCommit: MobileChangesCommitRequest | null;
   onOpenPlan: (plan: { id: string; title: string; projectRef: ProjectRef }) => void;
   onOpenReceivedPage: (page: { receivedId: string; title: string }) => void;
   variant?: 'drawer' | 'panel';
-}> = ({ open, onClose, tab, onTabChange, registerPreviewBackHandler, pendingChangesDiff, pendingChangesCommit, onOpenPlan, onOpenReceivedPage, variant = 'drawer' }) => {
+}> = ({ open, onClose, tab, onTabChange, sharedFileEditor, onFileEditorHostChange, onMobileFileChange, onMobileFileOpen, onMobileChangesNavigation, registerPreviewBackHandler, pendingChangesDiff, pendingChangesCommit, onOpenPlan, onOpenReceivedPage, variant = 'drawer' }) => {
   const { t, direction } = useI18n();
   const rootRef = React.useRef<HTMLElement | null>(null);
   const drawerRef = React.useRef<HTMLElement>(null);
@@ -70,6 +77,10 @@ export const MobileWorkspaceDrawer: React.FC<{
   const guests = useGuestsStore((state) => state.guests);
   const guestBadges = useGuestBadgeStore((state) => state.countByGuest);
   const [statusSectionsOpen, setStatusSectionsOpen] = React.useState(false);
+  const fileRoute = React.useRef<{ root: string; runtimeKey: string; route: MobileFilesRoute } | null>(null);
+  const rememberFileRoute = React.useCallback((next: { root: string; runtimeKey: string; route: MobileFilesRoute }) => {
+    fileRoute.current = next;
+  }, []);
   const tabRef = React.useRef(tab);
   React.useEffect(() => {
     tabRef.current = tab;
@@ -265,6 +276,7 @@ export const MobileWorkspaceDrawer: React.FC<{
                 initialDiff={pendingChangesDiff}
                 initialCommit={pendingChangesCommit}
                 onNavigatedToChat={onClose}
+                onNavigationChange={onMobileChangesNavigation}
               />
             </ErrorBoundary>
           </div>
@@ -272,7 +284,15 @@ export const MobileWorkspaceDrawer: React.FC<{
         {visitedTabs.has('files') ? (
           <div className={cn('h-full', tab !== 'files' && 'hidden')}>
             <ErrorBoundary>
-              <MobileFilesSurface visible={open && tab === 'files'} />
+              <MobileFilesSurface
+                visible={open && tab === 'files'}
+                initialRoute={fileRoute.current}
+                onRouteChange={rememberFileRoute}
+                sharedEditor={sharedFileEditor}
+                onEditorHostChange={onFileEditorHostChange}
+                onActiveFileChange={onMobileFileChange}
+                onOpenFile={onMobileFileOpen}
+              />
             </ErrorBoundary>
           </div>
         ) : null}

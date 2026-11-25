@@ -16,6 +16,7 @@ import { Icon } from '@/components/icon/Icon';
 import { useFileTreeUpload } from '@/components/views/files/useFileTreeUpload';
 import { AUTO_RELIST_MAX_ENTRIES, useFileTreeChanges, type FileTreeChangeBatch } from '@/components/views/files/useFileTreeChanges';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
+import { useMobileFilesRouteHandoff } from '@/hooks/useMobileFilesRouteHandoff';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useDraftSpaceTarget } from '@/lib/spaces/useDraftSpaceTarget';
@@ -83,21 +84,41 @@ const formatFileSize = (size?: number): string => {
 type MobileFilesSurfaceProps = {
   onClose?: () => void;
   visible?: boolean;
+  sharedEditor?: boolean;
+  onEditorHostChange?: (host: HTMLDivElement | null) => void;
+  onActiveFileChange?: (path: string | null, root: string) => void;
+  onOpenFile?: (path: string, root: string) => void;
+  initialRoute?: { root: string; runtimeKey: string; route: MobileFilesRoute } | null;
+  onRouteChange?: (route: { root: string; runtimeKey: string; route: MobileFilesRoute }) => void;
 };
 
-export const MobileFilesSurface: React.FC<MobileFilesSurfaceProps> = ({ onClose, visible = true }) => {
+export const MobileFilesSurface: React.FC<MobileFilesSurfaceProps> = ({ onClose, visible = true, ...sharedProps }) => {
   const draftSpace = useDraftSpaceTarget();
   const root = normalizePath(panelContentDirectory(draftSpace, useEffectiveDirectory()));
   if (draftSpace?.kind === 'preparing') return <SpacePreparing />;
-  return <MobileFilesSurfaceForRoot key={root} root={root} onClose={onClose} visible={visible} />;
+  return <MobileFilesSurfaceForRoot key={root} root={root} onClose={onClose} visible={visible} {...sharedProps} />;
 };
 
-const MobileFilesSurfaceForRoot: React.FC<MobileFilesSurfaceProps & { root: string; visible: boolean }> = ({ root, onClose, visible }) => {
+const MobileFilesSurfaceForRoot: React.FC<MobileFilesSurfaceProps & { root: string; visible: boolean }> = ({
+  root,
+  onClose,
+  visible,
+  sharedEditor = false,
+  onEditorHostChange,
+  onActiveFileChange,
+  onOpenFile,
+  initialRoute,
+  onRouteChange,
+}) => {
   const { t } = useI18n();
   const { files } = useRuntimeAPIs();
   const showGitignored = useFilesViewShowGitignored();
   const setSelectedPath = useFilesViewTabsStore((state) => state.setSelectedPath);
-  const [route, setRoute] = React.useState<MobileFilesRoute>(() => ({ type: 'browser', directory: root }));
+  const [route, setRoute] = React.useState<MobileFilesRoute>(() => (
+    initialRoute?.root === root && initialRoute.runtimeKey === getRuntimeKey()
+      ? initialRoute.route : { type: 'browser', directory: root }
+   ));
+  useMobileFilesRouteHandoff(root, route, onRouteChange, onActiveFileChange);
   const [entries, setEntries] = React.useState<FileListEntry[]>([]);
   const [entriesDirectory, setEntriesDirectory] = React.useState<string | null>(null);
   const [isLoadingDirectory, setIsLoadingDirectory] = React.useState(false);
@@ -223,6 +244,7 @@ const MobileFilesSurfaceForRoot: React.FC<MobileFilesSurfaceProps & { root: stri
 
   const openFile = (path: string) => {
     setSelectedPath(root, path);
+    onOpenFile?.(path, root);
     setRoute({ type: 'file', path, returnDirectory: currentDirectory || root });
   };
 
@@ -232,9 +254,10 @@ const MobileFilesSurfaceForRoot: React.FC<MobileFilesSurfaceProps & { root: stri
     const target = normalizePath(pendingFileNavigation?.path ?? pendingFileFocusPath ?? '');
     if (!target || !root) return;
     setSelectedPath(root, target, { allowOutsideRoot: true });
+    onOpenFile?.(target, root);
     setRoute((current) => ({ type: 'file', path: target, returnDirectory: current.type === 'file' ? current.returnDirectory : root }));
     if (pendingFileFocusPath) useUIStore.getState().setPendingFileFocusPath(null);
-  }, [pendingFileFocusPath, pendingFileNavigation, root, setSelectedPath]);
+  }, [onOpenFile, pendingFileFocusPath, pendingFileNavigation, root, setSelectedPath]);
 
   const list = mobileFilesList({
     runtimeKey: getRuntimeKey(), route, query, entriesDirectory, directoryError, searchResultsFor, isSearching,
@@ -262,11 +285,15 @@ const MobileFilesSurfaceForRoot: React.FC<MobileFilesSurfaceProps & { root: stri
           </div>
         </header>
         <div className="min-h-0 flex-1 overflow-hidden">
-          <ErrorBoundary>
-            <React.Suspense fallback={<MobileFilesState loading message={t('filesView.state.loading')} />}>
-              <LazyFilesEditor visible={visible} />
-            </React.Suspense>
-          </ErrorBoundary>
+          {sharedEditor && onEditorHostChange ? (
+            <div ref={onEditorHostChange} className="h-full min-h-0 w-full overflow-hidden" data-mobile-file-editor-host="" />
+          ) : (
+            <ErrorBoundary>
+              <React.Suspense fallback={<MobileFilesState loading message={t('filesView.state.loading')} />}>
+                <LazyFilesEditor visible={visible} />
+              </React.Suspense>
+            </ErrorBoundary>
+          )}
         </div>
       </div>
     );
