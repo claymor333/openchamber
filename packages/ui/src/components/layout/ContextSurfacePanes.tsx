@@ -7,6 +7,7 @@ import { ChatView } from '@/components/views/ChatView';
 import { Icon } from '@/components/icon/Icon';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useGuestTabsInScope } from '@/hooks/useGuestSurfaces';
+import { useSharedFileEditorCloseHandler, useSharedFileEditorVisibility } from '@/hooks/useSharedFileEditorHandoff';
 import { useDraftSpaceTarget } from '@/lib/spaces/useDraftSpaceTarget';
 import { panelContentDirectory } from '@/lib/spaces/space-creation-requests';
 import { spaceIdOfDirectory } from '@/lib/spaces/space-route';
@@ -206,7 +207,14 @@ const ZonePane: React.FC<{
   );
 };
 
-export const ContextSurfacePanes: React.FC = () => {
+export const ContextSurfacePanes: React.FC<{
+  enabled?: boolean;
+  externalFileEditor?: boolean;
+  onFileEditorSlotChange?: (host: HTMLElement | null) => void;
+  onFileEditorVisibleChange?: (visible: boolean) => void;
+  onFileEditorInteractiveChange?: (interactive: boolean) => void;
+  registerFileEditorCloseHandler?: (handler: ((path: string) => void) | null) => void;
+}> = ({ enabled = true, externalFileEditor = false, onFileEditorSlotChange, onFileEditorVisibleChange, onFileEditorInteractiveChange, registerFileEditorCloseHandler }) => {
   const { t } = useI18n();
   const effectiveDirectory = useEffectiveDirectory() ?? '';
   const directoryKey = React.useMemo(
@@ -239,10 +247,10 @@ export const ContextSurfacePanes: React.FC = () => {
     const viewOf = (zone: ContextZone) => {
       const activeTab = panelState ? resolveZoneActiveTab(panelState, placement, zone) : null;
       const covered = zone === 'bottom' && chatCovered;
-      return { activeTab, isOpen: Boolean(panelState && getZoneView(panelState, zone).isOpen && activeTab) && !covered };
+      return { activeTab, isOpen: enabled && Boolean(panelState && getZoneView(panelState, zone).isOpen && activeTab) && !covered };
     };
     return { left: viewOf('left'), right: viewOf('right'), bottom: viewOf('bottom') };
-  }, [chatCovered, panelState, placement]);
+  }, [chatCovered, enabled, panelState, placement]);
   const zones = {
     left: { ...storedZones.left, activeTab: useClosingZoneTab(storedZones.left.activeTab, storedZones.left.isOpen) },
     right: { ...storedZones.right, activeTab: useClosingZoneTab(storedZones.right.activeTab, storedZones.right.isOpen) },
@@ -291,38 +299,50 @@ export const ContextSurfacePanes: React.FC = () => {
   const liveBrowserTabLimit = useUIStore((state) => state.liveBrowserTabLimit);
   const agentBrowserSharesLogins = useUIStore((state) => state.agentBrowserSharesLogins);
 
-  React.useEffect(() => registerBrowserOpener((url, context) => {
+  React.useEffect(() => {
+    if (!enabled) return undefined;
+    return registerBrowserOpener((url, context) => {
     const directory = context.directory ? normalizeContextPanelDirectoryKey(context.directory) : directoryKey;
     if (!directory) return null;
     const tabId = openAgentBrowserTab(directory, url, context.sessionId);
     if (tabId) wakeBrowserTab(directory, tabId);
     return tabId;
-  }), [directoryKey, openAgentBrowserTab, wakeBrowserTab]);
-  React.useEffect(() => registerBrowserCloser((directory, tabId) => {
-    const tabs = useUIStore.getState().contextPanelByDirectory[directory]?.tabs;
-    if (!tabs?.some((tab) => tab.id === tabId && tab.mode === 'browser')) return false;
-    closeContextPanelTab(directory, tabId);
-    return true;
-  }), [closeContextPanelTab]);
-  React.useEffect(() => subscribeOpenchamberEvents((event) => {
+    });
+  }, [directoryKey, enabled, openAgentBrowserTab, wakeBrowserTab]);
+  React.useEffect(() => {
+    if (!enabled) return undefined;
+    return registerBrowserCloser((directory, tabId) => {
+      const tabs = useUIStore.getState().contextPanelByDirectory[directory]?.tabs;
+      if (!tabs?.some((tab) => tab.id === tabId && tab.mode === 'browser')) return false;
+      closeContextPanelTab(directory, tabId);
+      return true;
+    });
+  }, [closeContextPanelTab, enabled]);
+  React.useEffect(() => {
+    if (!enabled) return undefined;
+    return subscribeOpenchamberEvents((event) => {
     if (event.type !== 'file-open-request') return;
     const directory = event.directory ?? effectiveDirectory;
     if (!directory) return;
     openContextFile(directory, event.path);
-  }), [effectiveDirectory, openContextFile]);
-  React.useEffect(() => subscribeOpenchamberEvents((event) => {
+    });
+  }, [effectiveDirectory, enabled, openContextFile]);
+  React.useEffect(() => {
+    if (!enabled) return undefined;
+    return subscribeOpenchamberEvents((event) => {
     if (event.type !== 'plan-open-request') return;
     const directory = event.directory ?? effectiveDirectory;
     const projectRef = resolvePlanRequestOwner(directory, event.projectId);
     if (!directory || !projectRef) return;
     useUIStore.getState().openProjectKnowledgePlan(directory, resolveProjectContextId(projectRef), event.planId);
-  }), [effectiveDirectory]);
+    });
+  }, [effectiveDirectory, enabled]);
 
   const storedBrowserTab = storedZones[browserZone.zone].activeTab;
   const shownBrowserTabId = storedBrowserTab?.mode === 'browser' ? storedBrowserTab.id : null;
   React.useEffect(() => {
-    setShownBrowserTab(directoryKey, shownBrowserTabId);
-  }, [directoryKey, shownBrowserTabId]);
+    setShownBrowserTab(directoryKey, enabled ? shownBrowserTabId : null);
+  }, [directoryKey, enabled, shownBrowserTabId]);
 
   const fileActiveTab = storedZones[fileZone.zone].activeTab;
   React.useEffect(() => {
@@ -344,6 +364,10 @@ export const ContextSurfacePanes: React.FC = () => {
   const handleCloseEditorFile = React.useCallback((filePath: string) => {
     if (directoryKey) closeContextFile(directoryKey, filePath);
   }, [closeContextFile, directoryKey]);
+  const setFileEditorSlotRef = React.useCallback((element: HTMLDivElement | null) => {
+    onFileEditorSlotChange?.(element);
+  }, [onFileEditorSlotChange]);
+  useSharedFileEditorCloseHandler(fileActiveTab?.mode === 'file', handleCloseEditorFile, registerFileEditorCloseHandler);
 
   const chatActiveTab = chatZone.isOpen && chatZone.activeTab?.mode === 'chat' ? chatZone.activeTab : null;
   const activeChatSessionID = chatActiveTab ? getSessionIDFromDedupeKey(chatActiveTab.dedupeKey) : null;
@@ -510,6 +534,9 @@ export const ContextSurfacePanes: React.FC = () => {
   }, [directoryKey, t, terminalZoneOfPlacement]);
 
   const headerSlotFor = (zone: ContextZone, active: boolean): HTMLElement | null => (active ? headerSlots[zone] : null);
+  const fileEditorVisible = enabled && !contentHidden(fileZone.zone) && isFileTabActive && showsEditor;
+  const fileEditorInteractive = enabled && interactive[fileZone.zone];
+  useSharedFileEditorVisibility(fileEditorVisible, fileEditorInteractive, onFileEditorVisibleChange, onFileEditorInteractiveChange);
 
 
   const [seenPluginTabs, setSeenPluginTabs] = React.useState<ReadonlySet<string>>(() => new Set());
@@ -537,7 +564,13 @@ export const ContextSurfacePanes: React.FC = () => {
           ) : hasOpenEditorFile || !contextEditorTreeVisible ? (
             <div className={cn('h-full min-w-0 flex-1', hasOpenEditorFile && !showsEditor && 'hidden')}>
               {hasOpenEditorFile ? (
-                <React.Suspense fallback={null}><FilesView visible={!contentHidden(fileZone.zone) && isFileTabActive && showsEditor} onCloseFile={handleCloseEditorFile} /></React.Suspense>
+                externalFileEditor ? (
+                  <div ref={setFileEditorSlotRef} className="h-full min-w-0 flex-1" />
+                ) : (
+                  <React.Suspense fallback={null}>
+                    <FilesView visible={fileEditorVisible} onCloseFile={handleCloseEditorFile} />
+                  </React.Suspense>
+                )
               ) : (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <Icon name="file-code" className="h-12 w-12 text-muted-foreground/50" />

@@ -5,13 +5,18 @@ import { useZoneHostsStore } from './zoneHosts';
 
 type HostParent = HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void };
 
-export const MovablePane: React.FC<{ zone: ContextZone; children: React.ReactNode }> = ({ zone, children }) => {
+export const MovablePane: React.FC<{
+  zone: ContextZone;
+  hostOverride?: HTMLElement | null;
+  children: React.ReactNode;
+}> = ({ zone, hostOverride, children }) => {
   const [node] = React.useState(() => {
     const element = document.createElement('div');
     element.style.display = 'contents';
     return element;
   });
-  const host = useZoneHostsStore((state) => state.body[zone]);
+  const zoneHost = useZoneHostsStore((state) => state.body[zone]);
+  const host = hostOverride === undefined ? zoneHost : hostOverride;
 
   React.useLayoutEffect(() => {
     const parent: HostParent | null = host ?? useZoneHostsStore.getState().body[zone];

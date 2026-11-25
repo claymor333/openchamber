@@ -7,6 +7,10 @@ frames, file tree, project-action controls and extension hosts. The tab store,
 its scopes and seeding belong to `stores/DOCUMENTATION.md`
 (`useSessionTabsStore`); surface implementations own their content and editors.
 
+Roomy tablets use these same context zones and rail. Their touch resize target
+is wider and appears after the zone opens; the shared panel owns live resizing
+and commits the resulting size to the same store used on desktop.
+
 ## Context panel file tab menu
 
 The menu of a file tab in `ContextPanel.tsx` acts on the right-clicked tab,

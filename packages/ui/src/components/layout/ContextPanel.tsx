@@ -63,6 +63,7 @@ import { ContextPanelHeaderSlotProvider } from './contextPanelHeaderSlot';
 import { CLOSED_ZONE_VIEW, CONTEXT_ZONE_DEFAULT_WIDTH, getZoneView, isZoneShown, resolveZoneActiveTab, sideZoneWidth, type ContextZone } from '@/lib/workspace/zones';
 import { registerCloseTabTarget } from '@/lib/closeTabTarget';
 import { useClosingZoneTab } from './useClosingZoneTab';
+import { ContextPanelEdgeHandle } from './ContextPanelResizeHandle';
 import { ZoneMoveMenuItems } from './ZoneMoveMenuItems';
 import { beginZoneDrag, cancelZoneDrag, finishZoneDrag, startZoneDragGesture, updateZoneDrag } from './zoneDrag';
 import { setZoneBody, setZoneHeaderSlot } from './zoneHosts';
@@ -369,7 +370,7 @@ const maxPanelHeight = (availableHeight: number | null): number => {
   return Math.max(CONTEXT_PANEL_MIN_HEIGHT, availableHeight - CONTEXT_CHAT_MIN_HEIGHT);
 };
 
-export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | 'side' }> = ({ zone = 'right', variant }) => {
+export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | 'side'; touchTargets?: boolean }> = ({ zone = 'right', variant, touchTargets = false }) => {
   const geometry = ZONE_GEOMETRY[zone];
   const layoutAnimationMs = useLayoutAnimationMs();
   const isVertical = geometry.axis === 'y';
@@ -1044,7 +1045,9 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
     sizeFromDragRef.current = false;
   });
 
-  const contentHidden = !isZoneExposed(isOpen, useOpenWhenSettled(isOpen), activeTab?.mode);
+  const settledOpen = useOpenWhenSettled(isOpen);
+  const touchResizeActive = touchTargets && isOpen && settledOpen && !isExpanded;
+  const contentHidden = !isZoneExposed(isOpen, settledOpen, activeTab?.mode);
   const contentShown = useOpenUntilSettled(isOpen);
   const panelStyle: React.CSSProperties = {
     ...(variant === 'center' ? null : isVertical
@@ -1072,7 +1075,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
       tabIndex={-1}
       className={cn(
         // external: https://developer.mozilla.org/en-US/docs/Web/CSS/overflow A hidden axis also makes clip on the other axis compute to hidden.
-        'flex min-h-0 flex-col overflow-clip bg-background',
+        touchResizeActive ? 'flex min-h-0 flex-col bg-background overflow-visible' : 'flex min-h-0 flex-col bg-background overflow-clip',
         'isolate',
         variant === 'center' ? 'relative min-h-0 w-full flex-1' : isVertical ? 'relative w-full flex-shrink-0' : 'relative h-full flex-shrink-0',
         variant === 'center' ? null : isVertical ? 'transition-[height]' : 'transition-[width]',
@@ -1084,14 +1087,10 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
       {zone === 'right' ? (
         <div ref={setWorkStatusHost} className={cn('absolute inset-y-0 z-0 flex', cardBesidePanel ? 'inset-s-0' : 'inset-e-0', chatCovered && 'invisible')} />
       ) : null}
-      {isOpen && variant !== 'center' && (
-        <div
-          className={geometry.handle}
-          style={{ marginInlineStart: panelOffset }}
-          onPointerDown={handleResizeStart}
-          role="separator"
-          aria-orientation={isVertical ? 'horizontal' : 'vertical'}
-          aria-label={t('contextPanel.actions.resizePanelAria')}
+      {isOpen && variant !== 'center' && (!touchTargets || touchResizeActive) && (
+        <ContextPanelEdgeHandle
+          zone={zone} touchTargets={touchTargets} fallbackClass={geometry.handle}
+          offset={panelOffset} onPointerDown={handleResizeStart} vertical={isVertical} label={t('contextPanel.actions.resizePanelAria')}
         />
       )}
       <div

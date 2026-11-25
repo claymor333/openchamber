@@ -51,6 +51,8 @@ test('mobile drawer keeps its terminal Escape exception', async () => {
             React.createElement(SyncProvider, { sdk, directory: '', children:
               React.createElement(MobileWorkspaceDrawer, {
                 open: true, tab, onClose: () => { closes += 1; }, onTabChange: empty,
+                sharedFileEditor: false, onFileEditorHostChange: empty,
+                onMobileFileChange: empty, onMobileFileOpen: empty, onMobileChangesNavigation: empty,
                 registerPreviewBackHandler: empty, pendingChangesDiff: null, pendingChangesCommit: null,
                 onOpenPlan: empty, onOpenReceivedPage: empty,
               }),

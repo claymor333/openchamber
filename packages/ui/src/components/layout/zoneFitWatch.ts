@@ -6,10 +6,18 @@ type Side = 'left' | 'right';
 export type SidebarFoldReason = Side | 'expanded';
 type UIState = ReturnType<typeof useUIStore.getState>;
 
+export type ZoneFitSidebar = {
+  isOpen: () => boolean;
+  width: () => number;
+  setOpen: (open: boolean) => void;
+  subscribeToUserChanges: (listener: () => void) => () => void;
+};
+
 type ZoneFitWatch = {
   directoryKey: string;
   folded: { current: SidebarFoldReason | null };
   readRowWidth: () => number | undefined;
+  sidebar?: ZoneFitSidebar;
 };
 
 const displacedZones = new Set<string>();
@@ -18,7 +26,9 @@ const displacedKey = (directoryKey: string, zone: string) => `${directoryKey}\0$
 export const isZoneDisplaced = (directoryKey: string, zone: string): boolean =>
   displacedZones.has(displacedKey(directoryKey, zone));
 
-export const watchZoneFit = ({ directoryKey, folded, readRowWidth }: ZoneFitWatch): (() => void) => {
+export const watchZoneFit = ({ directoryKey, folded, readRowWidth, sidebar }: ZoneFitWatch): (() => void) => {
+  const sidebarIsOpen = (state: UIState) => sidebar?.isOpen() ?? state.isSidebarOpen;
+  const sidebarWidth = (state: UIState) => sidebar?.width() ?? state.sidebarWidth;
   const sidesShown = (state: UIState) => {
     const panel = state.contextPanelByDirectory[directoryKey];
     return {
@@ -50,26 +60,27 @@ export const watchZoneFit = ({ directoryKey, folded, readRowWidth }: ZoneFitWatc
 
   const setFoldReason = (reason: SidebarFoldReason | null) => {
     folded.current = reason;
-    useUIStore.getState().setSidebarFoldedForExpandedZone(reason === 'expanded');
+    if (!sidebar) useUIStore.getState().setSidebarFoldedForExpandedZone(reason === 'expanded');
   };
   const setSidebar = (open: boolean) => {
     settingSidebar = true;
-    useUIStore.getState().setSidebarOpen(open);
+    if (sidebar) sidebar.setOpen(open);
+    else useUIStore.getState().setSidebarOpen(open);
     settingSidebar = false;
   };
   const unfoldSidebar = () => {
     setFoldReason(null);
-    if (!useUIStore.getState().isSidebarOpen) setSidebar(true);
+    if (!sidebarIsOpen(useUIStore.getState())) setSidebar(true);
   };
 
-  if (!folded.current && useUIStore.getState().sidebarFoldedForExpandedZone) {
+  if (!sidebar && !folded.current && useUIStore.getState().sidebarFoldedForExpandedZone) {
     folded.current = 'expanded';
   }
   const foldedFor = folded.current;
   if (foldedFor && !(foldedFor === 'expanded' ? previousExpanded : previous[foldedFor])) {
     unfoldSidebar();
   }
-  if (!folded.current && previousExpanded && useUIStore.getState().isSidebarOpen) {
+  if (!folded.current && previousExpanded && sidebarIsOpen(useUIStore.getState())) {
     setFoldReason('expanded');
     setSidebar(false);
   }
@@ -79,10 +90,10 @@ export const watchZoneFit = ({ directoryKey, folded, readRowWidth }: ZoneFitWatc
     if (!rowWidth) return;
     const foldedForExpanded = folded.current === 'expanded';
     const plan = planZoneFit({
-      rowWidth: foldedForExpanded ? rowWidth - state.sidebarWidth : rowWidth,
+      rowWidth: foldedForExpanded ? rowWidth - sidebarWidth(state) : rowWidth,
       leftWidth: shownWidth(state, 'left', shown.left),
       rightWidth: shownWidth(state, 'right', shown.right),
-      sidebarWidth: state.isSidebarOpen || foldedForExpanded ? state.sidebarWidth : null,
+      sidebarWidth: sidebarIsOpen(state) || foldedForExpanded ? sidebarWidth(state) : null,
       opening,
     });
     if (plan.displace) {
@@ -91,7 +102,7 @@ export const watchZoneFit = ({ directoryKey, folded, readRowWidth }: ZoneFitWatc
     }
     if (plan.collapseSidebar) {
       setFoldReason(opening);
-      if (state.isSidebarOpen) setSidebar(false);
+      if (sidebarIsOpen(state)) setSidebar(false);
     }
     if (plan.displace) state.closeContextZone(directoryKey, plan.displace);
   };
@@ -113,8 +124,8 @@ export const watchZoneFit = ({ directoryKey, folded, readRowWidth }: ZoneFitWatc
     if (restore) useUIStore.getState().setActiveContextPanelTab(directoryKey, restore.tabId);
   };
 
-  const unsubscribe = useUIStore.subscribe((state, prevState) => {
-    if (state.isSidebarOpen !== prevState.isSidebarOpen && !settingSidebar) setFoldReason(null);
+  const unsubscribeStore = useUIStore.subscribe((state, prevState) => {
+    if (!sidebar && state.isSidebarOpen !== prevState.isSidebarOpen && !settingSidebar) setFoldReason(null);
     const shown = sidesShown(state);
     const expanded = anyZoneExpanded(state);
     const before = previous;
@@ -132,15 +143,28 @@ export const watchZoneFit = ({ directoryKey, folded, readRowWidth }: ZoneFitWatc
     }
     for (const side of closed) giveBack(side);
     for (const side of opened) makeRoom(state, side, shown);
-    if (expanded && !expandedBefore && state.isSidebarOpen) {
+    if (expanded && !expandedBefore && sidebarIsOpen(state)) {
       setFoldReason('expanded');
       setSidebar(false);
     } else if (!expanded && expandedBefore && folded.current === 'expanded') {
       unfoldSidebar();
     }
   });
+  const unsubscribeSidebar = sidebar?.subscribeToUserChanges(() => setFoldReason(null));
+  if (sidebar) {
+    const state = useUIStore.getState();
+    const shown = sidesShown(state);
+    const opening = (['left', 'right'] as const)
+      .filter((side) => shown[side])
+      .sort((a, b) => (
+        (resolveZoneActiveTab(state.contextPanelByDirectory[directoryKey], state.contextSurfaceZones, b)?.touchedAt ?? 0)
+        - (resolveZoneActiveTab(state.contextPanelByDirectory[directoryKey], state.contextSurfaceZones, a)?.touchedAt ?? 0)
+      ))[0];
+    if (opening) makeRoom(state, opening, shown);
+  }
   return () => {
-    unsubscribe();
+    unsubscribeStore();
+    unsubscribeSidebar?.();
     setDisplaced(null);
   };
 };
