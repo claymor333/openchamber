@@ -23,6 +23,7 @@ export const WORK_STATUS_REQUIRED_ROW_WIDTH = WORK_STATUS_COLUMN_WIDTH + WORK_ST
 type Options = {
   isMobile: boolean;
   isVSCode: boolean;
+  isHybridTablet?: boolean;
 };
 
 type Result = {
@@ -33,7 +34,7 @@ type Result = {
   visible: boolean;
 };
 
-export const useWorkStatusVisibility = ({ isMobile, isVSCode }: Options): Result => {
+export const useWorkStatusVisibility = ({ isMobile, isVSCode, isHybridTablet = false }: Options): Result => {
   const [rowNode, setRowNode] = React.useState<HTMLDivElement | null>(null);
   const [wideEnough, setWideEnough] = React.useState<boolean | null>(null);
   const [wideEnoughBesidePanel, setWideEnoughBesidePanel] = React.useState(false);
@@ -111,7 +112,7 @@ export const useWorkStatusVisibility = ({ isMobile, isVSCode }: Options): Result
     if (areaWidthRef.current !== null) applyAreaWidth(areaWidthRef.current);
   }, [applyAreaWidth, contextPanelWidth, sidebarOpen]);
 
-  const roomy = !isMobile && wideEnough === true;
+  const roomy = (!isMobile || isHybridTablet) && wideEnough === true;
   const roomyBesidePanel = roomy && wideEnoughBesidePanel && !contextPanelExpanded;
   const fits = contextPanelOpen && !isVSCode ? roomyBesidePanel : roomy;
   const visible = panelEnabled && fits;

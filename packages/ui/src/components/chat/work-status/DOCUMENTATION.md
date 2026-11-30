@@ -294,6 +294,11 @@ closed, so the panel reappeared only once that number crossed the threshold:
 the chat widened and then narrowed again. The chat area does not move when the
 context panel opens. `useWorkStatusVisibility.test.ts` pins both properties.
 
+On the hybrid tablet the panel is allowed even though the runtime is mobile:
+`isHybridTablet` (the mobile surface with the desktop chat column and
+`ContextPanel` workspace) counts as desktop for this panel, while a phone —
+`isMobile` with no hybrid layout — stays hidden.
+
 ### Why the area is taken at the width the sidebar leaves it
 
 The session sidebar does move the chat area, over its own animation. The
