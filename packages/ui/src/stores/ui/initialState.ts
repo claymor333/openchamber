@@ -179,6 +179,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'showTerminalQuickKeysOnDesktop'
   | 'sessionTabsEnabled'
   | 'sessionTabsPerWorkspace'
+  | 'hybridTabletUIEnabled'
   | 'showOpenCodeUpdateNotifications'
   | 'agentControlToolEnabled'
   | 'agentScheduleToolEnabled'
@@ -419,6 +420,7 @@ export const createInitialUIState = (): Pick<UIStore,
   showTerminalQuickKeysOnDesktop: false,
   sessionTabsEnabled: false,
   sessionTabsPerWorkspace: false,
+  hybridTabletUIEnabled: false,
   showOpenCodeUpdateNotifications: true,
   agentControlToolEnabled: true,
   agentScheduleToolEnabled: true,

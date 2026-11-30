@@ -1121,6 +1121,10 @@
       "scope": "device",
       "local": true
     },
+    "hybridTabletUIEnabled": {
+      "scope": "device",
+      "local": true
+    },
     "mobileKeepScreenAwake": {
       "scope": "device",
       "local": true

@@ -649,6 +649,7 @@ export const LOCAL_DEVICE_KEYS = [
   'showTerminalQuickKeysOnDesktop',
   'dockBadgeEnabled',
   'alwaysShowScrollbars',
+  'hybridTabletUIEnabled',
   'mobileKeepScreenAwake',
   'questionsInChat',
   'agentMemoryViewedAt',

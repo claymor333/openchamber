@@ -293,6 +293,7 @@ export interface UIStore {
   showTerminalQuickKeysOnDesktop: boolean;
   sessionTabsEnabled: boolean;
   sessionTabsPerWorkspace: boolean;
+  hybridTabletUIEnabled: boolean;
   showOpenCodeUpdateNotifications: boolean;
   agentControlToolEnabled: boolean;
   agentScheduleToolEnabled: boolean;
@@ -559,6 +560,7 @@ export interface UIStore {
   setShowTerminalQuickKeysOnDesktop: (value: boolean) => void;
   setSessionTabsEnabled: (value: boolean) => void;
   setSessionTabsPerWorkspace: (value: boolean) => void;
+  setHybridTabletUIEnabled: (value: boolean) => void;
   setNotifyOnSubtasks: (value: boolean) => void;
   setDockBadgeEnabled: (value: boolean) => void;
   setAlwaysShowScrollbars: (value: boolean) => void;
