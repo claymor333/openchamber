@@ -15,6 +15,7 @@ type ColumnTurnNavigation = {
 export const useColumnTurnNavigation = ({
     pinned,
     isMobile,
+    isHybridTablet,
     chatSurfaceMode,
     isDesktopExpandedInput,
     currentSessionId,
@@ -23,6 +24,7 @@ export const useColumnTurnNavigation = ({
 }: {
     pinned: boolean;
     isMobile: boolean;
+    isHybridTablet: boolean;
     chatSurfaceMode: ReturnType<typeof useChatSurfaceMode>;
     isDesktopExpandedInput: boolean;
     currentSessionId: string | null;
@@ -42,7 +44,7 @@ export const useColumnTurnNavigation = ({
         void navigation.scrollToTurnId(turnId, { behavior: 'auto' });
     }, [navigation]);
     const canLoadEarlierPrompts = timelineController.historySignals.canLoadEarlier;
-    const showPromptNavigator = !isMobile
+    const showPromptNavigator = (!isMobile || isHybridTablet)
         && chatSurfaceMode !== 'mini-chat'
         && !isDesktopExpandedInput
         && promptNavigatorEnabled
