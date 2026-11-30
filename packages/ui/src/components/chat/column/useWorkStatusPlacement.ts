@@ -15,6 +15,7 @@ type NewSessionDraft = {
 export const useWorkStatusPlacement = ({
     pinned,
     isMobile,
+    isHybridTablet,
     isVSCode,
     chatSurfaceMode,
     draftOpen,
@@ -24,6 +25,7 @@ export const useWorkStatusPlacement = ({
 }: {
     pinned: boolean;
     isMobile: boolean;
+    isHybridTablet: boolean;
     isVSCode: boolean;
     chatSurfaceMode: ReturnType<typeof useChatSurfaceMode>;
     draftOpen: boolean;
@@ -46,12 +48,13 @@ export const useWorkStatusPlacement = ({
     } = useWorkStatusVisibility({
         isMobile,
         isVSCode,
+        isHybridTablet,
     });
     const attachColumnRoot = React.useCallback((node: HTMLDivElement | null) => {
         columnRootRef.current = node;
         workStatusRowRef(node);
     }, [columnRootRef, workStatusRowRef]);
-    const workStatusPanelMountable = !isMobile
+    const workStatusPanelMountable = (!isMobile || isHybridTablet)
         && !pinned
         && chatSurfaceMode !== 'mini-chat';
     const showWorkStatusPanel = workStatusPanelMountable && workStatusVisible;

@@ -14,6 +14,7 @@ import { useMobileCommentComposerOwner } from './composer/comment/MobileCommentC
 import { ChatQuoteHighlightLayer } from './message/ChatQuoteHighlightLayer';
 import { useChatSurfaceMode } from './useChatSurfaceMode';
 import { useDeviceInfo } from '@/lib/device';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useI18n } from '@/lib/i18n';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { SEMANTIC_TYPOGRAPHY, VSCODE_TYPOGRAPHY, getScaledTypographyStyle } from '@/lib/typography';
@@ -131,6 +132,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     const retryOverlay = useRetryOverlay(currentSessionId, sessionStatusForCurrent, lastIdleAt);
 
     const { isMobile } = useDeviceInfo();
+    const { isHybridTablet } = useHybridTabletLayout();
     const isVSCode = isVSCodeRuntime();
     const chatSurfaceMode = useChatSurfaceMode();
     const draftOpen = !pinned && Boolean(newSessionDraft?.open);
@@ -151,6 +153,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     } = useWorkStatusPlacement({
         pinned,
         isMobile,
+        isHybridTablet,
         isVSCode,
         chatSurfaceMode,
         draftOpen,
@@ -256,6 +259,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
     const { navigation, handlePromptNavigatorSelect, canLoadEarlierPrompts, showPromptNavigator } = useColumnTurnNavigation({
         pinned,
         isMobile,
+        isHybridTablet,
         chatSurfaceMode,
         isDesktopExpandedInput,
         currentSessionId,
@@ -360,6 +364,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             activeTurnId={timelineController.activeTurnId}
             onSelectTurn={handlePromptNavigatorSelect}
             showPromptNavigator={showPromptNavigator}
+            isHybridTablet={isHybridTablet}
             canLoadEarlierPrompts={canLoadEarlierPrompts}
             isLoadingOlderPrompts={timelineController.isLoadingOlder}
             onLoadEarlierPrompts={handleLoadOlderClick}
