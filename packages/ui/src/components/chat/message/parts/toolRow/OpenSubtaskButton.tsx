@@ -2,12 +2,14 @@ import React from 'react';
 import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
 import { cn } from '@/lib/utils';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useUIStore } from '@/stores/useUIStore';
 import { Icon } from '@/components/icon/Icon';
 import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
 import { useChatColumnActions } from '@/components/chat/chatColumnSession';
+import { shouldNavigateSubtaskInPlace } from '../../subtaskNavigation';
 
 export const OpenSubtaskButton: React.FC<{
     sessionId: string;
@@ -16,6 +18,7 @@ export const OpenSubtaskButton: React.FC<{
 }> = ({ sessionId, agent, isMobile }) => {
     const { t } = useI18n();
     const currentDirectory = useEffectiveDirectory();
+    const { isHybridTablet } = useHybridTabletLayout();
     const setCurrentSession = useSessionUIStore((state) => state.setCurrentSession);
     const column = useChatColumnActions();
     const openContextPanelTab = useUIStore((state) => state.openContextPanelTab);
@@ -32,7 +35,7 @@ export const OpenSubtaskButton: React.FC<{
             column.openSession(sessionId, currentDirectory);
             return;
         }
-        if (isMobile || runtime?.runtime.isVSCode) {
+        if (shouldNavigateSubtaskInPlace(true, isMobile, isHybridTablet, Boolean(runtime?.runtime.isVSCode))) {
             setCurrentSession(sessionId, currentDirectory);
             return;
         }
