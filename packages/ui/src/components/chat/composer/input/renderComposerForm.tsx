@@ -70,7 +70,7 @@ type Dependencies = {
     autocompleteState: Pick<ReturnType<typeof useComposerAutocompleteState>, 'openAutocomplete' | 'autocompleteQuery' | 'commandRef' | 'skillRef' | 'snippetRef' | 'mentionRef' | 'emojiRef' | 'closeAutocomplete'>;
     dropState: Pick<ReturnType<typeof useComposerDropState>, 'isDragging' | 'dropZoneRef' | 'isInternalDrag'>;
     i18n: Pick<ReturnType<typeof useI18n>, 't'>;
-    editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef' | 'composerViewStore'>;
+    editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef' | 'setComposerRef' | 'composerViewStore'>;
     draftText: Pick<ReturnType<typeof useComposerDraftText>, 'composerText' | 'editorValueRevision' | 'editorHistoryRevision'>;
     mobilePanels: Pick<ReturnType<typeof useComposerMobilePanels>, 'mobileControlsPanel' | 'setMobileControlsPanel'>;
     sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'claimAttachmentSlot' | 'messageSelectionActive' | 'currentSessionId' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'newSessionDraftOpen' | 'inputMode' | 'btwComposerSessionId' | 'isBtwPanelVisible' | 'hasPendingPermission' | 'btwPanel'>;
@@ -118,7 +118,7 @@ export function renderComposerForm({
     } = autocompleteState;
     const { isDragging, dropZoneRef, isInternalDrag } = dropState;
     const { t } = i18n;
-    const { composerRef, composerViewStore } = editorState;
+    const { composerViewStore } = editorState;
     const { composerText, editorValueRevision, editorHistoryRevision } = draftText;
     const { mobileControlsPanel, setMobileControlsPanel } = mobilePanels;
     const {
@@ -435,7 +435,7 @@ export function renderComposerForm({
                                 : undefined}
                         >
                             <ComposerEditor
-                                ref={composerRef}
+                                ref={editorState.setComposerRef}
                                 scriptAwareWords
                                 viewStore={composerViewStore}
                                 data-testid="chat-input"

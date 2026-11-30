@@ -4,14 +4,19 @@ import type { useComposerMobilePanels } from './useComposerMobilePanels';
 import type { useComposerEditorState } from './useComposerEditorState';
 import type { useComposerColumn } from './useComposerColumn';
 import React from 'react';
+import { useTabletComposerFocusShield } from '@/hooks/useTabletComposerFocusShield';
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import type { ChatInputProps } from './chatInputProps';
 
 type Dependencies = {
     props: Pick<ChatInputProps, 'active'>;
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'currentSessionId'>;
-    preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'currentSessionId' | 'newSessionDraftOpen'>;
+    preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile' | 'isTabletLayout'>;
     column: Pick<ReturnType<typeof useComposerColumn>, 'columnPinned'>;
-    editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerFormRef' | 'composerRef'>;
+    editorState: Pick<
+        ReturnType<typeof useComposerEditorState>,
+        'composerFormRef' | 'composerRef' | 'composerFocusShieldRef' | 'composerUserTapRef' | 'shieldTimerRef'
+    >;
     mobilePanels: Pick<ReturnType<typeof useComposerMobilePanels>, 'setMobileControlsPanel'>;
 };
 
@@ -19,8 +24,8 @@ export function useComposerFocus({
     props, sessionScope, preferences, column, editorState, mobilePanels,
 }: Dependencies) {
     const { active } = props;
-    const { currentSessionId } = sessionScope;
-    const { isMobile } = preferences;
+    const { currentSessionId, newSessionDraftOpen } = sessionScope;
+    const { isMobile, isTabletLayout } = preferences;
     const { columnPinned } = column;
     const { composerFormRef, composerRef } = editorState;
     const { setMobileControlsPanel } = mobilePanels;
@@ -41,5 +46,10 @@ export function useComposerFocus({
         }
     }, [isMobile, setMobileControlsPanel]);
 
-
+    useTabletComposerFocusShield({
+        tabletSurface: isMobileSurfaceRuntime() && isTabletLayout,
+        currentSessionId,
+        newSessionDraftOpen,
+        editorState,
+    });
 }

@@ -49,6 +49,7 @@ describe('useComposerPaste large-text choice', () => {
             // Chromium can restore the pre-paste DOM caret when the choice releases focus.
             focus() { focused = true; selection = { start: 0, end: 0 }; },
             blur() { focused = false; },
+            setFocusable() {},
             isFocused: () => focused,
             getValue: () => value,
             getSelection: () => selection,

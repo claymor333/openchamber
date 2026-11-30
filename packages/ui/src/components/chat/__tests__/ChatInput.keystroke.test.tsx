@@ -148,6 +148,7 @@ plugin({
 
 const { act, Profiler } = await import('react');
 const { createRoot } = await import('react-dom/client');
+const { EditorState } = await import('@codemirror/state');
 const { EditorView } = await import('@codemirror/view');
 const { setLanguageContext } = await import('../composer/editor/composerLanguage');
 const { I18nProvider } = await import('@/lib/i18n');
@@ -559,5 +560,52 @@ test('Enter pressed right after the last key sends the whole text', async () => 
     await unmountComposer(composer);
     useSessionUIStore.setState({ sendMessage });
     useConfigStore.setState({ currentProviderId: config.currentProviderId, currentModelId: config.currentModelId });
+  }
+});
+
+test('the tablet focus shield only blurs its own chat-input editor', async () => {
+  const previousSurface = window.__OPENCHAMBER_SURFACE__;
+  const previousWidth = Object.getOwnPropertyDescriptor(browser, 'innerWidth');
+  const previousHeight = Object.getOwnPropertyDescriptor(browser, 'innerHeight');
+  window.__OPENCHAMBER_SURFACE__ = 'mobile';
+  Object.defineProperty(browser, 'innerWidth', { configurable: true, value: 1280 });
+  Object.defineProperty(browser, 'innerHeight', { configurable: true, value: 900 });
+
+  try {
+    useSessionUIStore.setState({
+      newSessionDraft: { ...useSessionUIStore.getState().newSessionDraft, open: false },
+    });
+    await countComposerRenders('session', async (composerView) => {
+      expect(composerView.contentDOM.tabIndex).toBe(-1);
+
+      const fileHost = document.createElement('section');
+      const fileView = new EditorView({ state: EditorState.create({ doc: 'const file = true;' }), parent: fileHost });
+      const siblingComposerHost = document.createElement('div');
+      siblingComposerHost.setAttribute('data-chat-input', 'true');
+      const siblingComposerView = new EditorView({ state: EditorState.create({ doc: '' }), parent: siblingComposerHost });
+      document.body.append(fileHost, siblingComposerHost);
+
+      try {
+        fileView.contentDOM.focus();
+        expect(document.activeElement).toBe(fileView.contentDOM);
+
+        siblingComposerView.contentDOM.focus();
+        expect(document.activeElement).toBe(siblingComposerView.contentDOM);
+
+        composerView.contentDOM.focus();
+        expect(document.activeElement).not.toBe(composerView.contentDOM);
+      } finally {
+        fileView.destroy();
+        siblingComposerView.destroy();
+        fileHost.remove();
+        siblingComposerHost.remove();
+      }
+    });
+  } finally {
+    window.__OPENCHAMBER_SURFACE__ = previousSurface;
+    if (previousWidth) Object.defineProperty(browser, 'innerWidth', previousWidth);
+    else Reflect.deleteProperty(browser, 'innerWidth');
+    if (previousHeight) Object.defineProperty(browser, 'innerHeight', previousHeight);
+    else Reflect.deleteProperty(browser, 'innerHeight');
   }
 });

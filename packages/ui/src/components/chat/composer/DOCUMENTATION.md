@@ -2209,6 +2209,15 @@ The salvage reader follows the end only while already there; rewrapping text
 keeps a reader who scrolled up in place. Expanding the composer releases this
 height floor and uses the existing fullscreen layout.
 
+`composer/input/useComposerFocus.ts` adds one more correction on the tablet
+surface (mobile surface with tablet size class): opening an existing session can
+hand the tapped row's orphaned focus to the composer and raise the soft keyboard
+unprompted. A short focus shield takes the editor out of the focusable path
+(`tabIndex -1`) and cancels stray focus in a capture-phase `focusin`; a real tap
+on the composer drops the shield. The capture listeners scope themselves to
+that `ChatInput` instance's `data-chat-input="true"` host; they must not blur a
+file editor or a different chat column's composer.
+
 Their timing and focus invariants live in this document. Platform behavior needs
 verification on real hardware.
 
