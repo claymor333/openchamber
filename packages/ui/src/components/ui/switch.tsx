@@ -21,6 +21,23 @@ const Switch = React.forwardRef<
     )}
     {...props}
     aria-busy={loading || undefined}
+    onClick={(event) => {
+      if (props.disabled || props.readOnly || props.checked === undefined) return;
+      let canceled = false;
+      let propagationAllowed = false;
+      const eventDetails: Parameters<NonNullable<SwitchProps['onCheckedChange']>>[1] = {
+        reason: 'none',
+        event: event.nativeEvent,
+        cancel: () => { canceled = true; },
+        allowPropagation: () => { propagationAllowed = true; },
+        get isCanceled() { return canceled; },
+        get isPropagationAllowed() { return propagationAllowed; },
+        trigger: event.currentTarget,
+      };
+      props.onCheckedChange?.(!props.checked, eventDetails);
+      event.preventDefault();
+      event.preventBaseUIHandler();
+    }}
     ref={ref}
   >
     <BaseSwitch.Thumb

@@ -31,6 +31,12 @@ export const Checkbox = React.memo<CheckboxProps>(function Checkbox({
       <BaseCheckbox.Root
         checked={checked}
         onCheckedChange={(next) => onChange(Boolean(next))}
+        onClick={(event) => {
+          if (disabled) return;
+          onChange(!checked);
+          event.preventDefault();
+          event.preventBaseUIHandler();
+        }}
         disabled={disabled}
         indeterminate={indeterminate}
         aria-label={ariaLabel}
