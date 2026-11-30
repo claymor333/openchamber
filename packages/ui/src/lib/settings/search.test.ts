@@ -341,4 +341,24 @@ describe('settings search', () => {
     });
     expect(results.some((result) => result.id === 'integrations.guests')).toBe(false);
   });
+
+  test('entry is available on mobile, hidden on VSCode', () => {
+    const mobileRuntimeCtx = { ...runtimeCtx, isMobile: true, isLinux: true };
+    const options = {
+      query: 'hybrid tablet',
+      runtimeCtx: mobileRuntimeCtx,
+      visiblePageSlugs: undefined,
+      t,
+      getPageTitle: (page: Parameters<typeof buildSettingsSearchResults>[0]['getPageTitle'] extends (s: infer S) => string ? S : never) => page,
+    };
+    const results = buildSettingsSearchResults(options);
+    const hybrid = results.find((result) => result.id === 'appearance.hybrid-tablet-ui');
+    expect(hybrid).toBeDefined();
+    expect(hybrid?.page).toBe('appearance');
+    const vscode = buildSettingsSearchResults({
+      ...options,
+      runtimeCtx: { ...mobileRuntimeCtx, isVSCode: true },
+    });
+    expect(vscode.some((result) => result.id === 'appearance.hybrid-tablet-ui')).toBe(false);
+  });
 });
