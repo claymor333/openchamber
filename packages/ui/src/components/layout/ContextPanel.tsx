@@ -39,6 +39,7 @@ import type { TrackedItem, TrackedItemState } from '@/lib/trackedItems/model';
 import { trackerStateGlyph } from '@/lib/trackers/stateLook';
 import { clampContextEditorTreeWidth, isTrackerBranchTab, useUIStore, type ContextPanelMode } from '@/stores/useUIStore';
 import { useContextZoneCloseAction } from './useContextZoneCloseAction';
+import { resolveContextPanelFrameStyles } from './contextPanelEmbeddedLayout';
 import { useGitStatus } from '@/stores/useGitStore';
 import { useChildStoreManager } from '@/sync/sync-context';
 import { useSessionTurnActivity } from '@/sync/global-session-status';
@@ -346,13 +347,13 @@ const ZONE_GEOMETRY = {
     axis: 'x',
     gutter: 'mb-2 ms-1.5 me-2',
     gutterSize: '0.875rem',
-    handle: 'absolute bottom-2 inset-e-1 top-0 z-50 w-2 cursor-col-resize',
+    handle: 'absolute bottom-2 inset-e-1 top-0 z-50 w-2 cursor-col-resize touch-none',
   },
   bottom: {
     axis: 'y',
     gutter: 'mb-2 mt-2',
     gutterSize: '1rem',
-    handle: 'absolute inset-x-0 top-1 z-50 h-2 cursor-row-resize',
+    handle: 'absolute inset-x-0 top-1 z-50 h-2 cursor-row-resize touch-none',
   },
 } as const;
 
@@ -369,10 +370,11 @@ const maxPanelHeight = (availableHeight: number | null): number => {
   return Math.max(CONTEXT_PANEL_MIN_HEIGHT, availableHeight - CONTEXT_CHAT_MIN_HEIGHT);
 };
 
-export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | 'side' }> = ({ zone = 'right', variant }) => {
+export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | 'side'; embeddedWidth?: number; embeddedResizing?: boolean }> = ({ zone = 'right', variant, embeddedWidth, embeddedResizing = false }) => {
   const geometry = ZONE_GEOMETRY[zone];
   const layoutAnimationMs = useLayoutAnimationMs();
   const isVertical = geometry.axis === 'y';
+  const isEmbedded = embeddedWidth !== undefined && !isVertical;
   const { t, direction } = useI18n();
   const { files, runtime } = useRuntimeAPIs();
   const isRtl = direction === 'rtl';
@@ -457,7 +459,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
     ? WORK_STATUS_COLUMN_WIDTH
     : otherSideWidth;
   const workStatusColumn = zone === 'right' && workStatusReserved && !chatCovered;
-  const cardBesidePanel = workStatusColumn && workStatusBesidePanel && !isExpanded;
+  const cardBesidePanel = !isEmbedded && workStatusColumn && workStatusBesidePanel && !isExpanded;
   const [measuredArea, setMeasuredArea] = React.useState<number | null>(null);
   const measuredAreaSizeRef = React.useRef<number | null>(null);
   const otherSideRef = React.useRef(otherSideReserved);
@@ -472,11 +474,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
     setMeasuredArea(measured !== null && areaDecidesRef.current(measured) ? measured : null);
   }, [isVertical]);
   const areaSize = measuredArea !== null ? measuredArea - otherSideReserved : null;
-  const size = isTreeOnly
-    ? desiredSize
-    : isExpanded && areaSize !== null
-      ? (isVertical ? Math.max(CONTEXT_PANEL_MIN_HEIGHT, areaSize - expandedChatSize) : Math.max(CONTEXT_PANEL_MIN_WIDTH, areaSize - expandedChatSize))
-      : clampSize(desiredSize, areaSize);
+  const size = isEmbedded ? clampWidth(embeddedWidth, Number.POSITIVE_INFINITY) : isTreeOnly ? desiredSize : isExpanded && areaSize !== null ? (isVertical ? Math.max(CONTEXT_PANEL_MIN_HEIGHT, areaSize - expandedChatSize) : Math.max(CONTEXT_PANEL_MIN_WIDTH, areaSize - expandedChatSize)) : clampSize(desiredSize, areaSize);
   const showsChatTabs = isOpen && activeTab?.mode === 'chat';
   const chatSessionIDs = React.useMemo(() => {
     const ids: string[] = [];
@@ -583,7 +581,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
   }, [clampSize, isTreeOnly]);
 
   const handleResizeStart = React.useCallback((event: React.PointerEvent) => {
-    if (!isOpen || !directoryKey) {
+    if (isEmbedded || !isOpen || !directoryKey) {
       return;
     }
 
@@ -605,7 +603,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
     releaseResizeHoldRef.current?.();
     releaseResizeHoldRef.current = holdLayoutAnimation(isVertical ? 'height' : 'width');
     event.preventDefault();
-  }, [cardBesidePanel, directoryKey, isOpen, isVertical, size]);
+  }, [cardBesidePanel, directoryKey, isEmbedded, isOpen, isVertical, size]);
 
   const finishResize = React.useCallback(() => {
     const finalSize = clampSizeForDrag(resizingSizeRef.current ?? size);
@@ -1046,15 +1044,10 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
 
   const contentHidden = !isZoneExposed(isOpen, useOpenWhenSettled(isOpen), activeTab?.mode);
   const contentShown = useOpenUntilSettled(isOpen);
-  const panelStyle: React.CSSProperties = {
-    ...(variant === 'center' ? null : isVertical
-      ? { height: slotSize, maxHeight: '100%' }
-      : { width: slotSize, maxWidth: '100%' }),
-    transitionDuration: coverChanged || isResizing ? '0ms' : `${layoutAnimationMs}ms`,
-    transitionTimingFunction: LAYOUT_ANIMATION_EASING,
-  };
-
-  const cardSize = `calc(${size}px - ${geometry.gutterSize})`;
+  const { panelStyle, cardSize, cardStyle, suppressTransition } = resolveContextPanelFrameStyles({
+    embeddedWidth, embeddedResizing, isVertical, variant, zone, size, slotSize, gutterSize: geometry.gutterSize,
+    panelOffset, leftZoneShown, rightSlotFilled, coverChanged, isResizing, layoutAnimationMs, easing: LAYOUT_ANIMATION_EASING,
+  });
   const slotSizeRef = React.useRef(slotSize);
   slotSizeRef.current = slotSize;
   const cardSizeRef = React.useRef(cardSize);
@@ -1077,6 +1070,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
         variant === 'center' ? 'relative min-h-0 w-full flex-1' : isVertical ? 'relative w-full flex-shrink-0' : 'relative h-full flex-shrink-0',
         variant === 'center' ? null : isVertical ? 'transition-[height]' : 'transition-[width]',
         'motion-reduce:transition-none',
+        suppressTransition && 'transition-none',
       )}
       style={panelStyle}
     >
@@ -1084,7 +1078,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
       {zone === 'right' ? (
         <div ref={setWorkStatusHost} className={cn('absolute inset-y-0 z-0 flex', cardBesidePanel ? 'inset-s-0' : 'inset-e-0', chatCovered && 'invisible')} />
       ) : null}
-      {isOpen && variant !== 'center' && (
+      {isOpen && variant !== 'center' && !isEmbedded && (
         <div
           className={geometry.handle}
           style={{ marginInlineStart: panelOffset }}
@@ -1105,17 +1099,11 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
           isVertical ? null : 'h-[calc(100%-0.5rem)]',
           'oc-panel-edge overflow-hidden rounded-[10px] bg-background',
           isVertical ? 'transition-[height,opacity]' : 'transition-[width,opacity,margin-inline-start]',
+          suppressTransition && 'transition-none',
           !isOpen && 'opacity-0',
           contentHidden && 'pointer-events-none select-none'
         )}
-        style={{
-          ...(isVertical
-            ? { height: variant === 'center' ? 'calc(100% - 0.5rem)' : cardSize, width: `calc(100% - ${(leftZoneShown ? 0 : 0.5) + (rightSlotFilled ? 0 : 0.375)}rem)` }
-            : { width: cardSize }),
-          ...(zone === 'right' ? { marginInlineStart: `calc(0.5rem + ${panelOffset})` } : null),
-          transitionDuration: isResizing ? '0ms' : `${layoutAnimationMs}ms`,
-          transitionTimingFunction: LAYOUT_ANIMATION_EASING,
-        }}
+        style={cardStyle}
         inert={contentHidden || undefined}
       >
       <DockedPanelSurfaceContext.Provider value>
