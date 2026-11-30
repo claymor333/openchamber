@@ -19,6 +19,7 @@ import { SIDEBAR_SESSION_SEARCH_ITEMS } from './search-sidebar-sessions';
 import { SESSION_COST_SEARCH_ITEMS, SESSION_GOAL_SEARCH_ITEMS } from './search-session-limits';
 import { VOICE_SEARCH_ITEMS } from './search-voice';
 import { SKILLS_SEARCH_ITEMS } from './search-skills';
+import { MOBILE_LAYOUT_SEARCH_ITEMS } from './search-mobile-layout';
 
 type SettingsSearchTitle =
   | { titleKey: I18nKey; titleParams?: I18nParams; literalTitle?: never }
@@ -287,14 +288,6 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     isAvailable: (ctx) => ctx.isDesktop && !ctx.isMobile && !ctx.isVSCode,
   },
   {
-    id: 'layout.mobile-workspace-tabs',
-    page: 'general',
-    titleKey: 'settings.layout.general.mobileTabs.title',
-    descriptionKey: 'settings.layout.general.mobileTabs.info',
-    keywords: ['tabs', 'workspace', 'panel', 'order', 'hide', 'status', 'git', 'files', 'terminal', 'mobile'],
-    isAvailable: (ctx) => ctx.isMobile,
-  },
-  {
     id: 'appearance.open-tracker-links-on-board',
     page: 'general',
     titleKey: 'settings.openchamber.visual.field.openTrackerLinksOnBoard',
@@ -324,6 +317,7 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['terminal', 'keyboard', 'esc', 'ctrl', 'arrows'],
     isAvailable: (ctx) => !ctx.isMobile && !ctx.isVSCode,
   },
+  ...MOBILE_LAYOUT_SEARCH_ITEMS,
   {
     id: 'appearance.usage-reports',
     page: 'general',

@@ -26,6 +26,7 @@ import { SettingsPageLayout } from '@/components/sections/shared/SettingsPageLay
 import { SettingsAnchorGate } from '@/components/sections/shared/SettingsSection';
 import { isDesktopLocalOriginActive, isDesktopShell, isVSCodeRuntime, isWebRuntime } from '@/lib/desktop';
 import { isCapacitorApp } from '@/lib/platform';
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import { useI18n } from '@/lib/i18n';
 import { subscribeRuntimeEndpointChanged } from '@/lib/runtime-switch';
 import type { OpenChamberSection } from './types';
@@ -147,6 +148,7 @@ const VisualSectionContent: React.FC = () => {
         'spacing',
         'scrollbars',
         'inputBarOffset',
+        ...(isMobileSurfaceRuntime() && !isVSCode ? ['hybridTabletUI' as const] : []),
         'animatedActivityIndicators',
     ]} />;
 };

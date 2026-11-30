@@ -31,6 +31,8 @@ import { useI18n } from '@/lib/i18n';
 import { useEnterpriseMode } from '@/stores/useEnterprisePolicyStore';
 import { useFontPreferences } from '@/hooks/useFontPreferences';
 import { normalizeMobileKeyboardMode, supportsMobileKeyboardResizeContent, type MobileKeyboardMode } from '@/lib/mobileKeyboardMode';
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
+import { HybridTabletSettingRow } from './HybridTabletSettingRow';
 import {
     SettingsSection,
     SettingsTwoColumn,
@@ -38,14 +40,9 @@ import {
     SettingsFieldRow,
     SettingsCheckboxRow,
     SettingsChipGroup,
-    SETTINGS_SELECT_TRIGGER_CLASS,
-    SETTINGS_ICON_BUTTON_CLASS,
-    SETTINGS_CONTROL_CLUSTER_CLASS,
-    SETTINGS_NUMBER_STEPPER_ROW_CLASS,
-    SETTINGS_NUMBER_UNIT_CLASS,
-    SETTINGS_NUMBER_INPUT_CLASS,
-    SETTINGS_FIELDS_STACK_CLASS,
-    SETTINGS_OPTION_STACK_CLASS,
+    SETTINGS_SELECT_TRIGGER_CLASS, SETTINGS_ICON_BUTTON_CLASS, SETTINGS_CONTROL_CLUSTER_CLASS,
+    SETTINGS_NUMBER_STEPPER_ROW_CLASS, SETTINGS_NUMBER_UNIT_CLASS, SETTINGS_NUMBER_INPUT_CLASS,
+    SETTINGS_FIELDS_STACK_CLASS, SETTINGS_OPTION_STACK_CLASS,
     SETTINGS_HELPER_CLASS,
 } from '@/components/sections/shared/SettingsSection';
 
@@ -131,7 +128,7 @@ const WEEK_START_OPTIONS: Option<'auto' | 'monday' | 'sunday'>[] = [
     },
 ];
 
-type VisibleSetting = 'theme' | 'windowControlsPosition' | 'pwaInstallName' | 'pwaOrientation' | 'mobileKeyboardMode' | 'timeFormat' | 'weekStart' | 'fontSize' | 'terminalFontSize' | 'editorFontSize' | 'spacing' | 'scrollbars' | 'inputBarOffset' | 'animatedActivityIndicators';
+type VisibleSetting = 'theme' | 'windowControlsPosition' | 'pwaInstallName' | 'pwaOrientation' | 'mobileKeyboardMode' | 'timeFormat' | 'weekStart' | 'fontSize' | 'terminalFontSize' | 'editorFontSize' | 'spacing' | 'scrollbars' | 'inputBarOffset' | 'animatedActivityIndicators' | 'hybridTabletUI';
 
 const UI_FONT_WEIGHT_LABEL_KEYS = {
     regular: 'settings.openchamber.visual.option.uiFontWeight.regular',
@@ -231,9 +228,10 @@ export const OpenChamberVisualSettings: React.FC<OpenChamberVisualSettingsProps>
 
     const isVSCode = isVSCodeRuntime();
     const hasThemeSettings = shouldShow('theme') && !isVSCode;
+    const showHybridTabletUISetting = shouldShow('hybridTabletUI') && isMobileSurfaceRuntime() && !isVSCode;
     const showWindowControlsPositionSetting = shouldShow('windowControlsPosition') && showWindowControlsPosition;
     const hasLocalizationSettings = shouldShow('theme') || shouldShow('timeFormat') || shouldShow('weekStart');
-    const hasLayoutSettings = shouldShow('fontSize') || shouldShow('terminalFontSize') || shouldShow('editorFontSize') || shouldShow('spacing') || (shouldShow('scrollbars') && !hasThemeSettings) || (shouldShow('inputBarOffset') && isMobile);
+    const hasLayoutSettings = shouldShow('fontSize') || shouldShow('terminalFontSize') || shouldShow('editorFontSize') || shouldShow('spacing') || (shouldShow('scrollbars') && !hasThemeSettings) || (shouldShow('inputBarOffset') && isMobile) || showHybridTabletUISetting;
     const showPwaInstallNameSetting = shouldShow('pwaInstallName') && isWebRuntime() && browserTab && !isDesktopShell() && !isVSCode;
     const showPwaOrientationSetting = shouldShow('pwaOrientation') && isWebRuntime() && !isDesktopShell() && !isVSCode;
     const showMobileKeyboardModeSetting = shouldShow('mobileKeyboardMode') && isWebRuntime() && !isDesktopShell() && !isVSCode && supportsMobileKeyboardResizeContent();
@@ -677,6 +675,7 @@ export const OpenChamberVisualSettings: React.FC<OpenChamberVisualSettingsProps>
                                 )}
                             </SettingsTwoColumn>
                         ) : null}
+                        {showHybridTabletUISetting && <HybridTabletSettingRow />}
                         {scrollbarSetting}
                     </SettingsSection>
                 )}
