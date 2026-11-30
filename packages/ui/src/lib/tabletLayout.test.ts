@@ -12,15 +12,20 @@ let keyboardOpen = false;
 let nativeShell = false;
 let focusedInput = false;
 
-const setViewport = (width: number, height: number) => {
-  (globalThis as { window?: unknown }).window = {
+const setViewport = (width: number, height: number, nativeScreen?: { width: number; height: number }) => {
+  const windowStub = {
     innerWidth: width,
     innerHeight: height,
     // isIPadApp() reaches for the Capacitor markers; a plain web location
-    // keeps it on its `false` path without mocking the module.
-    location: { protocol: 'https:', search: '' },
+    // keeps it on its `false` path without mocking the module. A native screen
+    // uses the protocol marker so isCapacitorApp() reads its stable dimensions.
+    location: { protocol: nativeScreen ? 'capacitor:' : 'https:', search: '' },
     Capacitor: { isNativePlatform: () => nativeShell },
   };
+  if (nativeScreen) {
+    Object.assign(windowStub, { screen: nativeScreen, __OPENCHAMBER_SURFACE__: 'mobile' });
+  }
+  (globalThis as { window?: unknown }).window = windowStub;
   // SAFETY: the test installs its own minimal DOM global; the shape is ours.
   (globalThis as { document?: unknown }).document = {
     documentElement: { classList: { contains: (name: string) => keyboardOpen && name === 'oc-keyboard-open' } },
@@ -126,5 +131,15 @@ describe('readTabletLayout', () => {
     nativeShell = true;
     expect(withViewport(932, 704).enabled).toBe(true);
     expect(withViewport(932, 404).enabled).toBe(false);
+  });
+
+  test('a native tablet keeps its layout while the OSK shrinks the viewport', () => {
+    setViewport(1280, 350, { width: 1280, height: 800 });
+    expect(readTabletLayout()).toEqual({ enabled: true, roomyForPanels: true, roomyForOnePanel: false });
+  });
+
+  test('a portrait tablet with the OSK up does not become landscape-hybrid', () => {
+    setViewport(768, 470, { width: 768, height: 1024 });
+    expect(readTabletLayout()).toEqual({ enabled: true, roomyForPanels: false, roomyForOnePanel: false });
   });
 });
