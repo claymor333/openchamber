@@ -43,6 +43,7 @@ import { useBrowserProviderSync } from '@/hooks/useBrowserProviderSync';
 import { useGuestCatalogSync } from '@/hooks/useGuestCatalogSync';
 import { useGuestMarksSync } from '@/hooks/useGuestMarksSync';
 import { resolvePlanRequestOwner } from '@/hooks/useProjectContextOwner';
+import { useMobileHybridWorkspace } from '@/hooks/useMobileHybridWorkspace';
 import { opencodeClient } from '@/lib/opencode/client';
 import type { RuntimeAPIs } from '@/lib/api/types';
 import type { ProjectRef } from '@/lib/projectContextApi';
@@ -71,6 +72,8 @@ import { openSessionFromToast } from '@/sync/session-navigation';
 import { SyncProvider } from '@/sync/sync-context';
 import { toast } from '@/components/ui';
 
+import { resolveMobileWorkspaceBackIntent } from './mobileWorkspaceNavigation';
+import { MobileHybridBottomPanel, MobileHybridWorkspaceAside, MobileHybridWorkspaceRail, MobileHybridWorkspaceShell } from './MobileHybridWorkspaceAside';
 import { SyncAppEffects } from './AppEffects';
 import { BusyDots } from '@/components/ui/busy-dots';
 import { MobileConnectionWelcome, type MobileConnectionNotice } from './MobileConnectionWelcome';
@@ -85,14 +88,11 @@ import { ArchiveSessionsView } from '@/components/views/ArchiveView';
 import { MobileSourceBoard } from '@/components/sourceBoard/SourceBoardView';
 import { OverviewPage } from '@/components/overview/OverviewView';
 import { ScheduledTasksView, type ScheduledTasksLeaveReason } from '@/components/session/ScheduledTasksDialog';
-import { MobileWorkspaceDrawer } from './MobileWorkspaceDrawer';
 import type { MobileChangesCommitRequest } from './mobileChangesCommitRequest';
 import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigation';
-import { connectMobileWorkspaceOpener, shownMobileWorkspaceTabs, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
+import { shownMobileWorkspaceTabs, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import { GuestHosts } from '@/components/layout/GuestHosts';
 import { useGuestPages, usePhoneGuestPanelModes } from '@/hooks/useGuestSurfaces';
-import { phoneGuestPanelModes } from '@/lib/guests/phone';
-import { useGuestsStore } from '@/lib/guests/store';
 import { isPluginContextPanelMode, pluginModeFromId } from '@/lib/surfaces/modes';
 import { MobileAppScope, type MobileAppActions } from './MobileAppScope';
 import { autoConnectLastInstance, getAutoConnectTargetLabel, logMobileConnectEvent, reprobeActiveConnection, suppressAutoConnectUntilManualConnect, switchToSavedInstance, type AutoConnectOutcome } from './mobileConnections';
@@ -103,7 +103,6 @@ import { useFontsReady } from './useFontsReady';
 import { useDeepLinkSource } from './deepLinkNavigation';
 import { useMobileDeepLinkHandlers } from './useMobileDeepLinkHandlers';
 import { useEdgeSwipe } from './useEdgeSwipe';
-import { useMobileChatInsets } from '@/lib/mobileChatInsets';
 import { useNativePushRegistration } from './useNativePushRegistration';
 import { useNativeWidgetSync } from './useNativeWidgetSync';
 import { IpadSidebarResizeHandle } from './IpadSidebarResizeHandle';
@@ -117,7 +116,6 @@ import {
 } from './ipadSidebarResize';
 import { ReceivedPagePanel } from '@/components/chat/sharePages/received/ReceivedPagePanel';
 import { focusChatInput } from '@/components/chat/composer/editor/dom';
-import { hasReceivedPages, useReceivedPagesStore } from '@/components/chat/sharePages/received/receivedPagesStore';
 
 const MOBILE_SETTINGS_PAGES = [
   'general',
@@ -157,6 +155,8 @@ const PluginPane = React.lazy(() => import('@/components/layout/PluginPane').the
 
 type MobileSurface = 'archive' | 'board' | 'overview' | 'instances' | 'scheduled' | 'settings' | 'update' | 'usage';
 
+type IpadSidebarStyle = React.CSSProperties & { '--oc-ipad-sidebar-width': string };
+
 const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onActiveConnectionDeleted }) => {
   const { t, direction } = useI18n();
   useTerminalSessionKeepalive();
@@ -176,14 +176,6 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
     return shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs)[0];
   });
-  const openWorkspace = React.useCallback(() => {
-    const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
-    const extensions = phoneGuestPanelModes(useGuestsStore.getState().guests);
-    const shown = shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs, extensions);
-    const pagesShown = hasReceivedPages(useReceivedPagesStore.getState());
-    setWorkspaceTab((current) => (shown.some((id) => id === current) || (current === 'pages' && pagesShown) ? current : shown[0]));
-    setWorkspaceOpen(true);
-  }, []);
   const [openPlan, setOpenPlan] = React.useState<{ id: string; title: string; projectRef: ProjectRef } | null>(null);
   const [openReceivedPage, setOpenReceivedPage] = React.useState<{ receivedId: string; title: string } | null>(null);
 
@@ -252,11 +244,73 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     wasTabletLayoutRef.current = isTabletLayout;
   }, [isTabletLayout, workspaceOpen]);
 
-  const openFilesSurface = React.useCallback(() => {
-    setChangesRequest(null);
-    setWorkspaceTab('files');
-    setWorkspaceOpen(true);
-  }, []);
+  const rightResize = useIpadSidebarResize(
+    'right',
+    'openchamber.ipad.rightSidebarWidth',
+    IPAD_RIGHT_SIDEBAR_WIDTH,
+    IPAD_WORKSPACE_SIDEBAR_MAX_WIDTH,
+  );
+  const pinExpandedPanelRef = React.useRef<(aside: HTMLElement | null, liveWidth: number) => void>(() => {});
+  const leftResize = useIpadSidebarResize(
+    'left',
+    'openchamber.ipad.leftSidebarWidth',
+    IPAD_LEFT_SIDEBAR_WIDTH,
+    undefined,
+    (liveWidth) => pinExpandedPanelRef.current(rightResize.asideRef.current, liveWidth),
+  );
+  const liveRightResizeWidth = rightResize.isResizing ? (rightResize.liveWidthRef.current ?? rightResize.width) : rightResize.width;
+  const liveLeftResizeWidth = leftResize.isResizing ? (leftResize.liveWidthRef.current ?? leftResize.width) : leftResize.width;
+  const workspaceAsPanel = roomyForPanels || roomyForOnePanel;
+
+  const displacedPanelRef = React.useRef<'sidebar' | 'workspace' | null>(null);
+  const previousPanelsRef = React.useRef({ sidebarOpen, workspaceOpen });
+  React.useLayoutEffect(() => {
+    const previous = previousPanelsRef.current;
+    previousPanelsRef.current = { sidebarOpen, workspaceOpen };
+    if (!roomyForOnePanel) {
+      const displaced = displacedPanelRef.current;
+      displacedPanelRef.current = null;
+      if (roomyForPanels && displaced === 'sidebar') setSidebarOpen(true);
+      else if (roomyForPanels && displaced === 'workspace') setWorkspaceOpen(true);
+      return;
+    }
+    const sidebarOpened = sidebarOpen && !previous.sidebarOpen;
+    const workspaceOpened = workspaceOpen && !previous.workspaceOpen;
+    if (sidebarOpen && workspaceOpen) {
+      if (sidebarOpened && !workspaceOpened) {
+        displacedPanelRef.current = 'workspace';
+        setWorkspaceOpen(false);
+      } else {
+        displacedPanelRef.current = 'sidebar';
+        setSidebarOpen(false);
+      }
+      return;
+    }
+    if (!workspaceOpen && previous.workspaceOpen && displacedPanelRef.current === 'sidebar') {
+      displacedPanelRef.current = null;
+      setSidebarOpen(true);
+    } else if (!sidebarOpen && previous.sidebarOpen && displacedPanelRef.current === 'workspace') {
+      displacedPanelRef.current = null;
+      setWorkspaceOpen(true);
+    }
+  }, [roomyForOnePanel, roomyForPanels, sidebarOpen, workspaceOpen]);
+  const leftSlide = useIpadPanelSlide(isTabletLayout && sidebarOpen);
+  const workspaceSlide = useIpadPanelSlide(workspaceAsPanel && workspaceOpen);
+  const workspaceDisplaced = roomyForOnePanel && sidebarOpen;
+  const sidebarDisplaced = roomyForOnePanel && workspaceOpen;
+  const legacyWorkspacePanelWidth = workspaceAsPanel && workspaceSlide.placed && !workspaceDisplaced ? liveRightResizeWidth : 0;
+  const sidebarWidth = isTabletLayout && leftSlide.placed && !sidebarDisplaced ? liveLeftResizeWidth : 0;
+  const offStart = direction === 'rtl' ? '100%' : '-100%';
+  const offEnd = direction === 'rtl' ? '-100%' : '100%';
+
+  const {
+    isHybridTablet, panelIsOpen, anyContextPanelIsOpen, isExpandedHybridPanel, hybridPanelUnexpanding, setHybridPanelUnexpanding,
+    hybridGeometry, contextPanelEmbeddedWidth, pinExpandedPanelToLeftResize, openWorkspace, openFilesSurface, openChangesSurface,
+    closeHybridPanel, closeTopmostHybridPanel,
+  } = useMobileHybridWorkspace({
+    direction, sidebarWidth, liveRightResizeWidth, legacyWorkspacePanelWidth, setWorkspaceOpen, setWorkspaceTab, setChangesRequest,
+  });
+  pinExpandedPanelRef.current = pinExpandedPanelToLeftResize;
 
   React.useEffect(() => subscribeOpenchamberEvents((event) => {
     if (event.type !== 'file-open-request') return;
@@ -308,76 +362,6 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     setOpenPlan({ id: event.planId, title: event.title, projectRef });
   }), []);
 
-  const openChangesSurface = React.useCallback((diff: MobileChangesInitialDiff | null = null) => {
-    setChangesRequest(diff ? { diff } : null);
-    setWorkspaceTab('changes');
-    setWorkspaceOpen(true);
-  }, []);
-
-  React.useEffect(() => connectMobileWorkspaceOpener((request) => {
-    useUIStore.getState().setOpenGuestPage(null);
-    if (request.tab === 'changes' && request.commit) {
-      setChangesRequest({ commit: { scope: 'commit', directory: request.commit.directory } });
-    }
-    setWorkspaceTab(request.tab);
-    setWorkspaceOpen(true);
-  }), []);
-
-  const leftResize = useIpadSidebarResize('left', 'openchamber.ipad.leftSidebarWidth', IPAD_LEFT_SIDEBAR_WIDTH);
-  const rightResize = useIpadSidebarResize(
-    'right',
-    'openchamber.ipad.rightSidebarWidth',
-    IPAD_RIGHT_SIDEBAR_WIDTH,
-    IPAD_WORKSPACE_SIDEBAR_MAX_WIDTH,
-  );
-  const workspaceAsPanel = roomyForPanels || roomyForOnePanel;
-
-  const displacedPanelRef = React.useRef<'sidebar' | 'workspace' | null>(null);
-  const previousPanelsRef = React.useRef({ sidebarOpen, workspaceOpen });
-  React.useLayoutEffect(() => {
-    const previous = previousPanelsRef.current;
-    previousPanelsRef.current = { sidebarOpen, workspaceOpen };
-    if (!roomyForOnePanel) {
-      const displaced = displacedPanelRef.current;
-      displacedPanelRef.current = null;
-      if (roomyForPanels && displaced === 'sidebar') setSidebarOpen(true);
-      else if (roomyForPanels && displaced === 'workspace') setWorkspaceOpen(true);
-      return;
-    }
-    const sidebarOpened = sidebarOpen && !previous.sidebarOpen;
-    const workspaceOpened = workspaceOpen && !previous.workspaceOpen;
-    if (sidebarOpen && workspaceOpen) {
-      if (sidebarOpened && !workspaceOpened) {
-        displacedPanelRef.current = 'workspace';
-        setWorkspaceOpen(false);
-      } else {
-        displacedPanelRef.current = 'sidebar';
-        setSidebarOpen(false);
-      }
-      return;
-    }
-    if (!workspaceOpen && previous.workspaceOpen && displacedPanelRef.current === 'sidebar') {
-      displacedPanelRef.current = null;
-      setSidebarOpen(true);
-    } else if (!sidebarOpen && previous.sidebarOpen && displacedPanelRef.current === 'workspace') {
-      displacedPanelRef.current = null;
-      setWorkspaceOpen(true);
-    }
-  }, [roomyForOnePanel, roomyForPanels, sidebarOpen, workspaceOpen]);
-  const leftSlide = useIpadPanelSlide(isTabletLayout && sidebarOpen);
-  const workspaceSlide = useIpadPanelSlide(workspaceAsPanel && workspaceOpen);
-  const workspaceDisplaced = roomyForOnePanel && sidebarOpen;
-  const sidebarDisplaced = roomyForOnePanel && workspaceOpen;
-  const workspacePanelWidth = workspaceAsPanel && workspaceSlide.placed && !workspaceDisplaced ? rightResize.width : 0;
-  const sidebarWidth = isTabletLayout && leftSlide.placed && !sidebarDisplaced ? leftResize.width : 0;
-  const offStart = direction === 'rtl' ? '100%' : '-100%';
-  const offEnd = direction === 'rtl' ? '-100%' : '100%';
-
-  React.useEffect(() => {
-    useMobileChatInsets.setState({ left: sidebarWidth, right: workspacePanelWidth });
-    return () => useMobileChatInsets.setState({ left: 0, right: 0 });
-  }, [sidebarWidth, workspacePanelWidth]);
-
   useChatWidthAttribute();
 
   React.useEffect(() => {
@@ -402,8 +386,8 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
   );
 
   useMobileDeepLinkHandlers({
-    isTabletLayout, setSidebarOpen, setSessionsSheetOpen, setWorkspaceTab, setWorkspaceOpen, setOpenReceivedPage,
-    openSurface, openFilesSurface, openChangesSurface, openSettingsSurface, closeSurface, closeGuestPage, closeWorkspace,
+    isTabletLayout, isHybridTablet, setSidebarOpen, setSessionsSheetOpen, setWorkspaceTab, setWorkspaceOpen, setOpenReceivedPage,
+    openSurface, openFilesSurface, openChangesSurface, openSettingsSurface, closeSurface, closeGuestPage, closeWorkspace, closeHybridPanel,
   });
 
   const chatMainRef = React.useRef<HTMLElement>(null);
@@ -411,7 +395,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
     if (isTabletLayout) setSidebarOpen(true);
     else setSessionsSheetOpen(true);
   };
-  const openWorkspaceFromEdge = () => openWorkspace();
+  const openWorkspaceFromEdge = openWorkspace;
   useEdgeSwipe(chatMainRef, {
     onLeftEdgeSwipe: direction === 'rtl' ? openWorkspaceFromEdge : openSessionsFromEdge,
     onRightEdgeSwipe: direction === 'rtl' ? openSessionsFromEdge : openWorkspaceFromEdge,
@@ -442,21 +426,26 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
       closeSurface();
       return true;
     }
-    if (workspaceOpen) {
+    const workspaceBackIntent = resolveMobileWorkspaceBackIntent({ panelIsOpen: anyContextPanelIsOpen, workspaceOpen, sessionsSheetOpen });
+    if (workspaceBackIntent === 'context-panel') {
+      closeTopmostHybridPanel();
+      return true;
+    }
+    if (workspaceBackIntent === 'workspace-drawer') {
       if (workspaceTab === 'preview' && previewBackRef.current?.()) return true;
       closeWorkspace();
       return true;
     }
-    if (sessionsSheetOpen) {
+    if (workspaceBackIntent === 'sessions-sheet') {
       setSessionsSheetOpen(false);
       return true;
     }
     return false;
-  }, [activeSurface, closeGuestPage, closeSurface, closeWorkspace, guestPage, openPlan, openReceivedPage, previewBackRef, sessionsSheetOpen, settingsBackRef, workspaceOpen, workspaceTab]);
+  }, [activeSurface, anyContextPanelIsOpen, closeGuestPage, closeSurface, closeTopmostHybridPanel, closeWorkspace, guestPage, openPlan, openReceivedPage, previewBackRef, sessionsSheetOpen, settingsBackRef, workspaceOpen, workspaceTab]);
 
   useAndroidParentSessionBack(handleNativeBack, parentSessionBackRef);
 
-  useMobileWebBackButton(handleNativeBack, Boolean(openPlan || openReceivedPage || guestPage || activeSurface || workspaceOpen || sessionsSheetOpen));
+  useMobileWebBackButton(handleNativeBack, Boolean(openPlan || openReceivedPage || guestPage || activeSurface || panelIsOpen || workspaceOpen || sessionsSheetOpen));
 
   const showUpdateItem = !showCapacitorOnlyFeatures
     && updateAvailable
@@ -504,10 +493,18 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
   }, [closeSurface, isTabletLayout, persistentSidebar]);
 
 
+  const leftSidebarStyle: IpadSidebarStyle = {
+    width: sidebarWidth,
+    minWidth: sidebarWidth,
+    maxWidth: sidebarWidth,
+    '--oc-ipad-sidebar-width': `${liveLeftResizeWidth}px`,
+    overflowX: 'clip',
+  };
+
   return (
     <MobileAppScope actions={mobileActions}>
       <div
-        className="oc-mobile-app-shell main-content-safe-area oc-side-safe-area flex h-[100dvh] flex-row bg-background text-foreground"
+        className="oc-mobile-app-shell main-content-safe-area oc-side-safe-area relative flex h-[100dvh] flex-row bg-background text-foreground"
         data-page-scroll-lock="true"
       >
         {isTabletLayout ? (
@@ -516,13 +513,7 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
             className={cn(
               'oc-ipad-sidebar relative flex h-full shrink-0 flex-col overflow-hidden',
             )}
-            style={{
-              width: sidebarWidth,
-              minWidth: sidebarWidth,
-              maxWidth: sidebarWidth,
-              ['--oc-ipad-sidebar-width' as string]: `${leftResize.width}px`,
-              overflowX: 'clip',
-            }}
+            style={leftSidebarStyle}
             aria-hidden={!sidebarOpen}
             data-page-scroll-lock="true"
           >
@@ -556,7 +547,24 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
           </aside>
         ) : null}
 
-        <div className="flex h-full min-w-0 flex-1 flex-col" data-page-scroll-lock="true">
+        {!isTabletLayout ? (
+          <MobileSessionsSheet
+            open={sessionsSheetOpen}
+            onOpenChange={setSessionsSheetOpen}
+            footer={sessionsFooter}
+          />
+        ) : null}
+
+        <MobileHybridWorkspaceShell isHybridTablet={isHybridTablet}>
+        <div className="flex h-full min-w-0 flex-1" data-chat-area="true">
+        <div
+          className={cn(
+            'flex h-full min-w-0 flex-1 flex-col',
+            (isExpandedHybridPanel || hybridPanelUnexpanding) && 'hidden',
+          )}
+          data-page-scroll-lock="true"
+          data-workspace-chat="true"
+        >
           <MobileHeader
             onOpenSessions={() => (isTabletLayout ? toggleSidebar() : setSessionsSheetOpen(true))}
             onOpenWorkspace={openWorkspace}
@@ -570,64 +578,40 @@ const MobileShell: React.FC<{ onActiveConnectionDeleted: () => void }> = ({ onAc
             </div>
             <ErrorBoundary><RunOverview /></ErrorBoundary>
           </main>
+          <MobileHybridBottomPanel isHybridTablet={isHybridTablet} />
         </div>
 
-        {!isTabletLayout ? (
-          <MobileSessionsSheet
-            open={sessionsSheetOpen}
-            onOpenChange={setSessionsSheetOpen}
-            footer={sessionsFooter}
-          />
-        ) : null}
+        <MobileHybridWorkspaceAside
+          isHybridTablet={isHybridTablet}
+          panelIsOpen={panelIsOpen}
+          isExpandedHybridPanel={isExpandedHybridPanel}
+          hybridPanelUnexpanding={hybridPanelUnexpanding}
+          setHybridPanelUnexpanding={setHybridPanelUnexpanding}
+          workspacePanelWidth={hybridGeometry.workspacePanelWidth}
+          contextPanelEmbeddedWidth={contextPanelEmbeddedWidth}
+          legacyWorkspacePanelWidth={legacyWorkspacePanelWidth}
+          liveRightResizeWidth={liveRightResizeWidth}
+          leftResize={leftResize}
+          rightResize={rightResize}
+          workspaceAsPanel={workspaceAsPanel}
+          workspaceOpen={workspaceOpen}
+          workspaceSlide={workspaceSlide}
+          offEnd={offEnd}
+          closeWorkspace={closeWorkspace}
+          workspaceTab={workspaceTab}
+          setWorkspaceTab={setWorkspaceTab}
+          registerPreviewBackHandler={registerPreviewBackHandler}
+          pendingChangesDiff={pendingChangesDiff}
+          pendingChangesCommit={pendingChangesCommit}
+          setOpenPlan={setOpenPlan}
+          setOpenReceivedPage={setOpenReceivedPage}
+          leftPanelAriaLabel={t('sidebar.resize.leftPanelAria')}
+          rightPanelAriaLabel={t('sidebar.resize.rightPanelAria')}
+        />
+        </div>
+        </MobileHybridWorkspaceShell>
 
-        <aside
-          ref={rightResize.asideRef}
-          className={cn(
-            'relative flex h-full shrink-0 flex-col overflow-hidden',
-          )}
-          style={{
-            width: workspacePanelWidth,
-            minWidth: workspacePanelWidth,
-            maxWidth: workspacePanelWidth,
-            ['--oc-ipad-sidebar-width' as string]: `${rightResize.width}px`,
-            overflowX: 'clip',
-          }}
-          aria-hidden={!workspacePanelWidth}
-          data-page-scroll-lock="true"
-        >
-          <div
-            className={cn(
-              'flex h-full min-h-0 shrink-0 flex-col transition-[translate] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-              workspaceAsPanel && 'border-s border-edge bg-background',
-              rightResize.isResizing && 'pointer-events-none',
-              !workspaceSlide.inPlace && 'pointer-events-none select-none',
-            )}
-            style={{ width: 'var(--oc-ipad-sidebar-width)', overflowX: 'hidden', paddingTop: 'var(--oc-safe-area-top, 0px)', translate: workspaceSlide.inPlace ? undefined : offEnd }}
-          >
-            <ErrorBoundary>
-              <MobileWorkspaceDrawer
-                open={workspaceAsPanel ? workspaceSlide.placed : workspaceOpen} closing={!workspaceOpen}
-                onClose={closeWorkspace}
-                tab={workspaceTab}
-                onTabChange={setWorkspaceTab}
-                registerPreviewBackHandler={registerPreviewBackHandler}
-                pendingChangesDiff={pendingChangesDiff}
-                pendingChangesCommit={pendingChangesCommit}
-                onOpenPlan={setOpenPlan}
-                onOpenReceivedPage={setOpenReceivedPage}
-                variant={workspaceAsPanel ? 'panel' : 'drawer'}
-              />
-            </ErrorBoundary>
-          </div>
-          {workspaceAsPanel && workspaceOpen ? (
-            <IpadSidebarResizeHandle
-              side="right"
-              isResizing={rightResize.isResizing}
-              ariaLabel={t('sidebar.resize.rightPanelAria')}
-              handleProps={rightResize.handleProps}
-            />
-          ) : null}
-        </aside>
+        {isHybridTablet ? <MobileHybridWorkspaceRail /> : null}
 
         {openPlan ? (
           <MobileFullscreenSurface
