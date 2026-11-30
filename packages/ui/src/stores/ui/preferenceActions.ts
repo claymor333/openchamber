@@ -60,6 +60,7 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setShowTerminalQuickKeysOnDesktop'
   | 'setSessionTabsEnabled'
   | 'setSessionTabsPerWorkspace'
+  | 'setHybridTabletUIEnabled'
   | 'setAlwaysShowScrollbars'
   | 'setMobileKeepScreenAwake'
   | 'setQuestionsInChat'
@@ -332,6 +333,10 @@ export const createPreferenceActions: UIStoreSlice<
 
   setSessionTabsPerWorkspace: (value) => {
     set({ sessionTabsPerWorkspace: value });
+  },
+
+  setHybridTabletUIEnabled: (value) => {
+    set({ hybridTabletUIEnabled: value });
   },
 
   setAlwaysShowScrollbars: (value) => {
