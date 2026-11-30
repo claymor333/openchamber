@@ -1,3 +1,4 @@
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
@@ -8,7 +9,7 @@ import { useMultiRunTitle } from '@/lib/multirun/useMultiRuns';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 import { useUIStore } from '@/stores/useUIStore';
-import { useGitStore, useIsGitRepo } from '@/stores/useGitStore';
+import { useGitBranchLabel, useGitStore, useIsGitRepo } from '@/stores/useGitStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSessionSelector } from '@/sync/sync-context';
 
@@ -37,6 +38,9 @@ export const MobileHeader: React.FC<{
   const effectiveDirectory = currentSessionDirectory || currentDirectory;
   const liveSessionTitle = useSessionSelector(currentSessionId, effectiveDirectory || undefined, selectLiveSessionTitle);
   const isNewSessionDraftOpen = useSessionUIStore((state) => Boolean(state.newSessionDraft?.open));
+  const { isHybridTablet } = useHybridTabletLayout();
+  const workStatusPanelEnabled = useUIStore((state) => state.workStatusPanelEnabled);
+  const setWorkStatusPanelEnabled = useUIStore((state) => state.setWorkStatusPanelEnabled);
   const isGitRepo = useIsGitRepo(effectiveDirectory || null);
   const hasUncommittedChanges = useGitStore((state) => {
     if (!effectiveDirectory || isGitRepo !== true) return false;
@@ -55,6 +59,13 @@ export const MobileHeader: React.FC<{
     || liveSessionTitle
     || globalSessionTitle
     || (currentSessionId ? t('mobile.sessions.untitled') : t('sessions.switcher.draftTitle'));
+  const gitBranchForDirectory = useGitBranchLabel(effectiveDirectory || null);
+  const sessionWorktreeBranch = useSessionUIStore((state) => {
+    if (!currentSessionId) return null;
+    return state.worktreeMetadata.get(currentSessionId)?.branch?.trim() ?? null;
+  });
+  const currentBranchLabel = gitBranchForDirectory || sessionWorktreeBranch;
+  const showBranchLine = Boolean(currentBranchLabel && currentSessionId && !runOverviewKey);
 
   React.useEffect(() => {
     setMetadataOpen(false);
@@ -113,15 +124,23 @@ export const MobileHeader: React.FC<{
             onClick={toggleSwitcher}
             style={{ touchAction: 'manipulation' }}
           >
-            <span className="flex min-w-0 items-center gap-1">
-              <span dir="auto" className="block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground">{primaryLabel}</span>
-              <Icon
-                name="arrow-down-s"
-                className={cn(
-                  'size-4 shrink-0 text-muted-foreground transition-transform duration-150',
-                  switcherOpen && 'rotate-180',
-                )}
-              />
+            <span className="flex min-w-0 flex-col items-stretch gap-0.5">
+              <span className="flex min-w-0 items-center gap-1">
+                <span dir="auto" className="block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground">{primaryLabel}</span>
+                <Icon
+                  name="arrow-down-s"
+                  className={cn(
+                    'size-4 shrink-0 text-muted-foreground transition-transform duration-150',
+                    switcherOpen && 'rotate-180',
+                  )}
+                />
+              </span>
+              {showBranchLine ? (
+                <span className="flex min-w-0 items-center gap-1 truncate typography-micro text-[10.5px] font-normal leading-tight text-muted-foreground">
+                  <Icon name="git-branch" className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
+                  <span dir="auto" className="truncate">{currentBranchLabel}</span>
+                </span>
+              ) : null}
             </span>
           </button>
 
@@ -136,6 +155,28 @@ export const MobileHeader: React.FC<{
               isNewSessionDraftOpen={isNewSessionDraftOpen}
             />
           )}
+
+          {isHybridTablet ? (
+            <button
+              type="button"
+              data-work-status-toggle="true"
+              className={cn(
+                MOBILE_HEADER_BUTTON_CLASS,
+                workStatusPanelEnabled ? 'text-foreground' : 'text-muted-foreground',
+              )}
+              aria-pressed={workStatusPanelEnabled}
+              aria-label={t('header.workStatusPanel.toggleAria')}
+              title={workStatusPanelEnabled ? t('header.workStatusPanel.hide') : t('header.workStatusPanel.show')}
+              onClick={() => {
+                setMetadataOpen(false);
+                setSwitcherOpen(false);
+                setWorkStatusPanelEnabled(!workStatusPanelEnabled);
+              }}
+              style={{ touchAction: 'manipulation' }}
+            >
+              <Icon name="list-indefinite" className="size-5" />
+            </button>
+          ) : null}
 
           <button
             type="button"

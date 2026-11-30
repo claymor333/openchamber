@@ -12,8 +12,11 @@ export function useIpadSidebarResize(
   storageKey: string,
   defaultWidth: number,
   maxWidth: number = IPAD_SIDEBAR_MAX_WIDTH,
+  onLiveWidth?: (width: number) => void,
 ) {
   const asideRef = React.useRef<HTMLElement | null>(null);
+  const onLiveWidthRef = React.useRef(onLiveWidth);
+  onLiveWidthRef.current = onLiveWidth;
   const [width, setWidth] = React.useState(() => {
     if (typeof window === 'undefined') return defaultWidth;
     const stored = Number.parseInt(window.localStorage.getItem(storageKey) ?? '', 10);
@@ -37,7 +40,10 @@ export function useIpadSidebarResize(
     aside.style.minWidth = `${nextWidth}px`;
     aside.style.maxWidth = `${nextWidth}px`;
     aside.style.setProperty('--oc-ipad-sidebar-width', `${nextWidth}px`);
-  }, []);
+    if (side === 'left') {
+      onLiveWidthRef.current?.(nextWidth);
+    }
+  }, [side]);
 
   const handlePointerDown = React.useCallback((event: React.PointerEvent) => {
     try {
@@ -88,7 +94,7 @@ export function useIpadSidebarResize(
     onPointerCancel: handlePointerEnd,
   }), [handlePointerDown, handlePointerEnd, handlePointerMove]);
 
-  return { asideRef, width, isResizing, handleProps };
+  return { asideRef, width, isResizing, handleProps, liveWidthRef };
 }
 
 
