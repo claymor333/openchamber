@@ -123,6 +123,11 @@ export const WalkthroughView = ({ directory: rootDirectory, visible = true }: Wa
   const handleTocResizeStart = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       event.preventDefault();
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        void 0;
+      }
       const startX = event.clientX;
       const startWidth = tocWidth;
       const sign = isRightToLeft(event.currentTarget) ? -1 : 1;
@@ -661,8 +666,8 @@ export const WalkthroughView = ({ directory: rootDirectory, visible = true }: Wa
                   onPointerDown={handleTocResizeStart}
                   onKeyDown={handleTocResizeKey}
                   className={cn(
-                    'group relative w-1 shrink-0 cursor-col-resize',
-                    'before:absolute before:inset-y-0 before:-inset-s-1 before:-inset-e-1 before:content-[\'\']',
+                    'group relative w-1 shrink-0 cursor-col-resize touch-none',
+                    'before:absolute before:inset-y-0 before:-inset-s-3 before:-inset-e-3 before:content-[\'\']',
                     'hover:bg-interactive-selection focus-visible:bg-interactive-selection focus-visible:outline-none',
                     draggingToc && 'bg-interactive-selection'
                   )}
