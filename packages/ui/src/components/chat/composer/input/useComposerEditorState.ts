@@ -5,7 +5,16 @@ import { createComposerEditorViewStore } from '../../composer/editor/viewStore';
 
 
 export function useComposerEditorState() {
-    const composerRef = React.useRef<ComposerEditorHandle>(null);
+    const composerRef = React.useRef<ComposerEditorHandle | null>(null);
+    const composerFocusShieldRef = React.useRef(false);
+    const composerUserTapRef = React.useRef(false);
+    const shieldTimerRef = React.useRef<(() => void) | null>(null);
+    const setComposerRef = React.useCallback((instance: ComposerEditorHandle | null) => {
+        composerRef.current = instance;
+        if (instance && composerFocusShieldRef.current) {
+            instance.setFocusable(false);
+        }
+    }, []);
     const composerViewStore = React.useRef(createComposerEditorViewStore()).current;
 
     React.useEffect(() => () => {
@@ -18,6 +27,14 @@ export function useComposerEditorState() {
     const shellTriggerNormalizationRef = React.useRef(false);
 
     return {
-        composerRef, composerViewStore, composerFormRef, cursorPosRef, shellTriggerNormalizationRef,
+        composerRef,
+        setComposerRef,
+        composerFocusShieldRef,
+        composerUserTapRef,
+        shieldTimerRef,
+        composerViewStore,
+        composerFormRef,
+        cursorPosRef,
+        shellTriggerNormalizationRef,
     };
 }

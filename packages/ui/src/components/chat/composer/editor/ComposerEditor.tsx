@@ -44,6 +44,7 @@ export interface ComposerChange {
 export interface ComposerEditorHandle {
     focus(options?: { preventScroll?: boolean }): void;
     blur(): void;
+    setFocusable(focusable: boolean): void;
     isFocused(): boolean;
     getValue(): string;
     getSelection(): ComposerSelection;
@@ -434,6 +435,11 @@ export const ComposerEditor = React.memo(React.forwardRef<ComposerEditorHandle, 
             },
             blur() {
                 viewRef.current?.contentDOM.blur();
+            },
+            setFocusable(focusable) {
+                const view = viewRef.current;
+                if (!view) return;
+                view.contentDOM.tabIndex = focusable ? 0 : -1;
             },
             isFocused() {
                 return viewRef.current?.hasFocus ?? false;
