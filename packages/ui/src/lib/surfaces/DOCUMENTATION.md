@@ -345,8 +345,11 @@ chat/palette go through the `openContext*` actions in `useUIStore`.
 - Escape never closes a zone. It belongs to what has focus inside (a menu, a
   field, the editor, the terminal), and a stray press while dismissing one of
   those used to take the whole panel with it.
-- Runtime scope: desktop/web `MainLayout` only. VS Code and the dedicated
-  mobile shell have their own layouts and do not consume this registry.
+- Runtime scope: web/Electron `MainLayout` and the dedicated mobile shell's
+  hybrid tablet layout, when `hybridTabletUIEnabled` is on and the tablet has
+  room for side panels. That layout mounts the right context rail and the
+  keep-alive surface panes; phones and non-hybrid tablet layouts keep
+  `MobileWorkspaceDrawer`. VS Code remains separate.
   Trackers have no rail surface: their items list on the issues and PRs board
   (`components/sourceBoard`). A Linear tab persisted by an older version is
   dropped on load, like any unknown mode.
