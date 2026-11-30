@@ -10,6 +10,7 @@ import { useSourceControlDescriptorOf, type SourceControlDescriptorOf } from '@/
 import { cn } from '@/lib/utils';
 import { getMessagePreview } from '../lib/messagePreview';
 import { useChatColumnActions } from '../chatColumnSession';
+import { useOutsidePointerTap } from '@/hooks/useOutsidePointerTap';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 
 type PromptEntry = {
@@ -27,6 +28,7 @@ type PromptNavigatorRailProps = {
     canLoadEarlier: boolean;
     isLoadingOlder: boolean;
     onLoadEarlier: () => void;
+    isHybridTablet?: boolean;
 };
 
 const PREVIEW_MAX_CHARS = 160;
@@ -68,12 +70,14 @@ export function PromptNavigatorRail({
     canLoadEarlier,
     isLoadingOlder,
     onLoadEarlier,
+    isHybridTablet = false,
 }: PromptNavigatorRailProps) {
     const { t } = useI18n();
     const descriptorOf = useSourceControlDescriptorOf();
     const { pinned } = useChatColumnActions();
     const isKeyboardNavOpen = useUIStore((state) => (pinned ? false : state.isPromptNavigatorPanelOpen));
     const setPromptNavigatorPanelOpen = useUIStore((state) => state.setPromptNavigatorPanelOpen);
+    const navRef = React.useRef<HTMLElement | null>(null);
     const listRef = React.useRef<HTMLDivElement | null>(null);
     const [isHoverOpen, setIsHoverOpen] = React.useState(false);
     const [highlightedIndex, setHighlightedIndex] = React.useState<number | null>(null);
@@ -269,6 +273,8 @@ export function PromptNavigatorRail({
         }
     }, [close, isKeyboardNavOpen]);
 
+    useOutsidePointerTap(isHybridTablet && isOpen, navRef, close);
+
     if (prompts.length === 0) {
         return null;
     }
@@ -279,6 +285,7 @@ export function PromptNavigatorRail({
 
     return (
         <nav
+            ref={navRef}
             aria-label={t('chat.promptNavigator.aria')}
             className="oc-prompt-navigator pointer-events-none absolute inset-y-3 inset-s-3 z-20 flex flex-col items-end"
             onMouseEnter={handleNavEnter}
@@ -297,6 +304,7 @@ export function PromptNavigatorRail({
                             tabIndex={-1}
                             className={cn(
                                 'mx-1 mt-1 flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-start',
+                                isHybridTablet && 'min-h-11',
                                 'typography-meta text-muted-foreground transition-colors hover:text-foreground',
                                 isLoadingOlder && 'cursor-wait',
                             )}
@@ -343,6 +351,7 @@ export function PromptNavigatorRail({
                                     title={isActive ? `${currentPromptLabel}: ${text}` : text}
                                     className={cn(
                                         'cursor-pointer truncate rounded-lg px-2 py-1.5 typography-meta',
+                                        isHybridTablet && 'flex min-h-11 items-center',
                                         isActive
                                             ? 'bg-interactive-selection text-interactive-selection-foreground'
                                             : isHighlighted
@@ -370,9 +379,14 @@ export function PromptNavigatorRail({
                     aria-label={t('chat.promptNavigator.aria')}
                     aria-haspopup="listbox"
                     aria-expanded={false}
-                    className="pointer-events-auto flex flex-col items-end gap-[3px] rounded-md bg-background/85 p-1"
+                    className={cn(
+                        'pointer-events-auto flex flex-col items-end gap-[3px] rounded-md bg-background/85 p-1',
+                        isHybridTablet && 'min-h-11 min-w-11 items-center justify-center p-2.5',
+                    )}
+                    style={isHybridTablet ? { touchAction: 'manipulation' } : undefined}
                     onMouseEnter={handleIndicatorEnter}
                     onClick={() => {
+                        suppressHoverRef.current = false;
                         clearTimers();
                         setIsHoverOpen(true);
                     }}

@@ -66,6 +66,7 @@ type ChatViewportProps = {
     activeTurnId: string | null;
     onSelectTurn: (turnId: string) => void;
     showPromptNavigator: boolean;
+    isHybridTablet?: boolean;
     canLoadEarlierPrompts: boolean;
     isLoadingOlderPrompts: boolean;
     onLoadEarlierPrompts: () => void;
@@ -108,6 +109,7 @@ export const ChatViewport = React.memo(({
     activeTurnId,
     onSelectTurn,
     showPromptNavigator,
+    isHybridTablet = false,
     canLoadEarlierPrompts,
     isLoadingOlderPrompts,
     onLoadEarlierPrompts,
@@ -273,6 +275,7 @@ export const ChatViewport = React.memo(({
                             canLoadEarlier={canLoadEarlierPrompts}
                             isLoadingOlder={isLoadingOlderPrompts}
                             onLoadEarlier={onLoadEarlierPrompts}
+                            isHybridTablet={isHybridTablet}
                         />
                     ) : null}
                 </div>
@@ -310,6 +313,7 @@ export const ChatViewport = React.memo(({
         && prev.activeTurnId === next.activeTurnId
         && prev.onSelectTurn === next.onSelectTurn
         && prev.showPromptNavigator === next.showPromptNavigator
+        && prev.isHybridTablet === next.isHybridTablet
         && prev.canLoadEarlierPrompts === next.canLoadEarlierPrompts
         && prev.isLoadingOlderPrompts === next.isLoadingOlderPrompts
         && prev.onLoadEarlierPrompts === next.onLoadEarlierPrompts;
