@@ -17,8 +17,8 @@ import { installDownloadedDesktopUpdate } from './update-install.mjs';
 import { z } from 'zod';
 import { ElectronSshManager } from './ssh-manager.mjs';
 import { collectLocalFileDiagnostics, collectSshBufferDiagnostics } from '@openchamber/web/server/lib/diagnostics/local-files.js';
-import { readJsonObjectForUpdate, writeJsonFile } from './windows-file-replace.mjs';
-import { persistMainWindowState } from './window-state.mjs';
+import { mutateDesktopSettings } from './settings-writer.mjs';
+import { captureQuakeRestoreState, persistMainWindowState } from './window-state.mjs';
 import { createContextWindowController } from './context-window-controller.mjs';
 import { createWindowGeometryState } from './window-geometry-state.mjs';
 import { attachWindowEvents, isNativeWindowVisible } from './window-events.mjs';
@@ -82,9 +82,10 @@ import {
 } from './desktop-hosts-storage.mjs';
 import { createBrowserPanelAgentActions } from './browser-panel-agent-actions.mjs';
 import { createBrowserPanelWindowOpen } from './browser-panel-window-open.mjs';
+import { createBrowserPanelChallenges } from './browser-panel-challenges.mjs';
 import { COMMANDS_SAFE_FOR_REMOTE, isSplashColor, parseTrayLocale, redactHostsConfigForRemote } from './remote-page-policy.mjs';
 import { connectDefaultSshInstanceAtStartup, resolveDefaultSshInstanceId } from './startup-ssh.mjs';
-import { findReusableHostWindowIndex, normalizeNotificationInput, readTrimmedString, resolveHostEntryForRuntimeKey, resolveWindowHostId, runtimeKeyForDeepLinkHost, stampForwardedNotification, windowRouteEvent, withWindowRoute } from './notification-host-routing.mjs';
+import { findReusableHostWindowIndex, normalizeNotificationInput, notificationOpenSessionPayload, readTrimmedString, trackerItemClickArguments, resolveHostEntryForRuntimeKey, resolveWindowHostId, runtimeKeyForDeepLinkHost, stampForwardedNotification, windowRouteEvent, withWindowRoute } from './notification-host-routing.mjs';
 import { createTrackerItemClicks } from './notification-tracker-item.mjs';
 import { isPackagedUiRuntimeRequest } from './packaged-ui-routing.mjs';
 import { openWindowProjectInSshEditor } from './ssh-editor-url.mjs';
@@ -145,7 +146,6 @@ import { keepSessionCookies } from './browser-panel-cookies.mjs';
 import {
   applyBrowserPanelUserAgent,
   browserPanelPermissionAuditDetails,
-  shouldAllowBrowserPanelCertificateError,
   shouldAllowBrowserPanelPermission,
 } from './browser-panel-security.mjs';
 import { browserPanelKeyAction, browserPanelMouseAction, runBrowserPanelAction } from './browser-panel-navigation.mjs';
@@ -154,7 +154,7 @@ import { attachWindowNavigationGuards } from './window-navigation-guards.mjs';
 import { createRelayDevTunnelBridge } from './relay-dev-tunnel.mjs';
 import { parsePairingDeepLink } from './pairing-deep-link.mjs';
 import { attachRendererRecovery, takeSafeStart } from './renderer-recovery.mjs';
-import { createLoadFailureWarningFilter } from './load-failure-warnings.mjs';
+import { initializeMainProcessLog } from './main-process-log.mjs';
 import { mintOutsideFileGrant } from '@openchamber/web/server/lib/fs/routes.js';
 import { openWindowsFolder } from '@openchamber/web/server/lib/fs/windows-shell-open.js';
 import { fetchUpdateNotes } from '@openchamber/web/server/lib/changelog/update-notes.js';
@@ -163,7 +163,7 @@ import { applyConnectAttemptTimeout } from '@openchamber/web/server/lib/network-
 import { isNetworkAccessBlocked } from '@openchamber/web/server/lib/enterprise-mode.js';
 import { assignInjectedEnv } from '@openchamber/web/server/lib/injected-env.js';
 import { issueDesktopLocalClientToken } from '@openchamber/web/server/lib/client-auth/desktop-local-token.js';
-import { createLocalRuntimePreflight } from './local-runtime-preflight.mjs';
+import { createLocalRuntimePreflight, desktopManagedProcessRegistryId } from './local-runtime-preflight.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -177,22 +177,7 @@ try {
 } catch {
 }
 
-log.initialize();
-log.transports.file.maxSize = 5 * 1024 * 1024;
-log.transports.file.level = 'info';
-log.transports.console.level = isDev ? 'debug' : 'warn';
-
-Object.assign(console, log.functions);
-
-const printProcessWarning = process.listeners('warning').find((listener) => listener.name === 'onWarning');
-if (printProcessWarning) {
-  const shouldReportWarning = createLoadFailureWarningFilter();
-  process.off('warning', printProcessWarning);
-  process.on('warning', (warning) => {
-    if (shouldReportWarning(warning)) printProcessWarning(warning);
-    else log.debug(`electron: ${warning.message}`);
-  });
-}
+initializeMainProcessLog({ app, log, isDev });
 
 const STARTUP_PERF_ENABLED_VALUES = new Set(['1', 'true']);
 const ELECTRON_STARTUP_PERF_PHASES = new Set([
@@ -510,7 +495,7 @@ const prepareForQuit = () => {
 
   setDesktopKeepAwakeActive(false);
 
-  return Promise.all([flushRendererStorage(), shutdownBackgroundServices()]);
+  return Promise.all([flushRendererStorage(), shutdownBackgroundServices(), windowGeometryState.settled()]);
 };
 
 const isLinuxPackageInstall = () => process.platform === 'linux'
@@ -533,6 +518,7 @@ const performConfirmedQuit = async ({ relaunch = false, installOnQuit = true } =
   }
   if (state.quitInProgress) return;
   state.quitInProgress = true;
+  log.info('[electron] quit started', { pid: process.pid, relaunch, installOnQuit });
 
   try {
     await prepareForQuit();
@@ -551,6 +537,7 @@ const performConfirmedQuit = async ({ relaunch = false, installOnQuit = true } =
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
+    log.info('[electron] quit signal received', { pid: process.pid, signal });
     void performConfirmedQuit({ installOnQuit: false });
   });
 }
@@ -657,17 +644,10 @@ const sshManager = new ElectronSshManager({
 
 let settingsMutationChain = Promise.resolve();
 const mutateSettingsRoot = (mutator) => {
-  const next = settingsMutationChain.then(async () => {
-    const current = await readJsonObjectForUpdate(settingsFilePath());
-    const result = await mutator(current);
-    const nextRoot = result ?? current;
-    await writeJsonFile(settingsFilePath(), nextRoot);
-  });
+  const next = settingsMutationChain.then(() => mutateDesktopSettings(settingsFilePath(), mutator));
   settingsMutationChain = next.catch(() => {});
   return next;
 };
-
-const writeSettingsRoot = async (root) => writeJsonFile(settingsFilePath(), root);
 
 const desktopDeviceMetadata = () => {
   const platformMap = { darwin: 'macos', win32: 'windows', linux: 'linux' };
@@ -1027,6 +1007,7 @@ const stageBrowserUpload = async (files) => {
 
 const panelSessions = new Set();
 const isPanelSession = (candidate) => panelSessions.has(candidate);
+const browserPanelChallenges = createBrowserPanelChallenges({ app, isPanelSession, canAnswer: (host) => isLocalSender(host) });
 
 const hardenPanelSession = (panelSession) => {
   if (panelSessions.has(panelSession)) return;
@@ -1067,15 +1048,6 @@ const hardenBrowserPanelSession = () => {
     hardenPanelSession(panelSession);
     panelSession.registerPreloadScript({ type: 'frame', filePath: resolveBrowserPanelPreloadPath() });
   }
-
-  app.on('certificate-error', (event, contents, url, error, _certificate, callback) => {
-    if (isPanelSession(contents.session) && shouldAllowBrowserPanelCertificateError({ url, error })) {
-      event.preventDefault();
-      callback(true);
-      return;
-    }
-    callback(false);
-  });
 };
 
 const spacePreviews = new Map();
@@ -1300,9 +1272,6 @@ const maybeShowNativeNotification = (rawInput) => {
   const sessionId = typeof payload.sessionId === 'string' && payload.sessionId.trim()
     ? payload.sessionId.trim()
     : null;
-  const directory = typeof payload.directory === 'string' && payload.directory.trim()
-    ? payload.directory.trim()
-    : null;
   const runtimeKey = readTrimmedString(payload.runtimeKey) || null;
 
   const notificationId = globalThis.crypto.randomUUID();
@@ -1323,18 +1292,15 @@ const maybeShowNativeNotification = (rawInput) => {
   const release = () => { activeNotifications.delete(notification); };
 
   notification.on('click', () => {
-    if (!sessionId && trackerItemClicks.openFromNotification({ itemUrl: payload.itemUrl, directory, runtimeKey }, release)) return;
+    if (!sessionId && trackerItemClicks.openFromNotification(trackerItemClickArguments(payload, runtimeKey), release)) return;
     const receivingKey = readTrimmedString(primaryEventWindow()?.__ocRuntimeKey);
     if (!runtimeKey || !receivingKey || runtimeKey === receivingKey) {
       focusForegroundWindow();
     } else if (process.platform === 'darwin') {
       app.focus({ steal: true });
     }
-    if (sessionId) {
-      const openSessionPayload = { sessionId, directory };
-      if (runtimeKey) openSessionPayload.runtimeKey = runtimeKey;
-      emitToPrimaryWindow('openchamber:open-session', openSessionPayload);
-    }
+    const sessionTarget = notificationOpenSessionPayload(payload);
+    if (sessionTarget) emitToPrimaryWindow('openchamber:open-session', sessionTarget);
     release();
   });
   notification.on('close', release);
@@ -1416,6 +1382,7 @@ const spawnLocalServer = async () => {
       : lanAccessBlockedByMissingPassword ? 'missing-password' : undefined,
     OPENCHAMBER_DIST_DIR: resolveWebDistDir(),
     OPENCHAMBER_RUNTIME: 'desktop',
+    OPENCHAMBER_DESKTOP_REGISTRY_ID: desktopManagedProcessRegistryId(app),
     OPENCHAMBER_OPENCODE_CWD: resolveManagedOpenCodeCwd({
       env: process.env,
       homedir: () => os.homedir(),
@@ -2199,18 +2166,13 @@ const shouldHideMainWindowToQuake = (browserWindow) => {
 const showQuakeWindow = (browserWindow, heightFraction) => {
   if (!browserWindow || browserWindow.isDestroyed()) return false;
   if (!state.quakeActive) {
-    try {
-      state.quakeNormalBounds = browserWindow.getBounds();
-    } catch {
-      state.quakeNormalBounds = null;
+    const restoreState = captureQuakeRestoreState(browserWindow);
+    if (!restoreState) {
+      log.warn('[electron] quake mode: could not read the windowed bounds; leaving the window as it is');
+      return false;
     }
-    state.quakeNormalMaximized = (() => {
-      try {
-        return browserWindow.isMaximized();
-      } catch {
-        return false;
-      }
-    })();
+    state.quakeNormalBounds = restoreState.bounds;
+    state.quakeNormalMaximized = restoreState.maximized;
   }
   try {
     if (process.platform === 'darwin') app.focus({ steal: true });
@@ -2899,7 +2861,7 @@ const createMiniChatWindow = async ({ mode, sessionId = '', directory = '', proj
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
-      sandbox: false,
+      sandbox: true,
     },
   });
   browserWindow.__ocLabel = nextWindowLabel();
@@ -3646,6 +3608,7 @@ const contextWindows = createContextWindowController({ BrowserWindow, createBrow
 
 const handleInvoke = async (browserWindow, command, args = {}) => {
   if (contextWindows.handles(command)) return contextWindows.invoke(browserWindow, command, args);
+  if (browserPanelChallenges.handles(command)) return browserPanelChallenges.invoke(browserWindow, command, args);
   switch (command) {
     case 'desktop_collect_local_diagnostics':
       {
@@ -4896,7 +4859,7 @@ const buildMacMenu = (locale = 'en') => {
       ],
     },
     {
-      label: t('window'),
+      ...roleItem('windowMenu', 'window'),
       submenu: [
         roleItem('minimize', 'minimize'),
         roleItem('zoom', 'zoom'),
@@ -5424,6 +5387,7 @@ app.on('before-quit', (event) => {
 });
 
 const handleSecondInstance = (argv) => {
+  log.info('[electron] second instance requested activation', { pid: process.pid });
   if (process.platform === 'win32' && Array.isArray(argv) && argv.includes('--mark-all-read')) {
     pendingMarkAllRead = true;
     if (mainWindowTrayActionsReady) {
@@ -5495,6 +5459,7 @@ app.whenReady().then(async () => {
   const isBackgroundStart = shouldStartInBackground(loginItemSettings);
   const mainWindowShown = isBackgroundStart ? null : showMainWindowWithSplash();
   log.info('[electron] app starting', {
+    pid: process.pid,
     version: APP_VERSION,
     packaged: app.isPackaged,
     platform: process.platform,

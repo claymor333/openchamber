@@ -39,6 +39,9 @@ Group a heap snapshot by constructor together with its property names, and strin
 - **Two copies of one package.** A CommonJS dependency that `require`s a package the server `import`s loads that package's CommonJS build next to its ES module build (luxon through cron-parser, 0.7 MB), and a package bundled into `main.mjs` that the server also imports is held twice (zod). Check the loaded script URLs (`Debugger.scriptParsed` on the main process) for the same package under two paths.
 - **Worker isolates.** Each `worker_threads` worker is a separate V8 heap in the same process that `process.memoryUsage().heapUsed` does not count: read it with `v8.getHeapStatistics()` inside the worker through the inspector's `NodeWorker` domain. The message search worker holds about 4 MB of heap plus 3.5 MB external and its SQLite cache; with search off the main process read about 10 MB less. Every import there is loaded a second time (zod alone was 3 MB).
 - **Source maps.** `setSourceMapsSupport` makes Node keep an entry with every line's length for each module loaded afterwards (about 2 MB for the server's 836), and a module's map, once a stack trace passes through it, is parsed and kept at about 11 times the map file's size (10 MB for the maps of `git/service`, `runtime` and `proxy`). Inside the packaged app's asar Node finds no map at all, so the server leaves support off there.
+- **The window's session list.** With 5,652 sessions the window's V8 heap read 87 MB at idle against 69 MB with the newest 500 of the same list, about 3.5 KB a session for about 0.9 KB of JSON. Each record is held about 1.5 times (8,719 session objects for 5,652 sessions: the global list plus the directory stores' own parse of the same pages), and dozens of session-keyed `Map`s and derived lists point at them; strings (250,000 for the extra 5,152 sessions) and Map tables are the largest parts. No single index is worth more than 2 to 4 MB. The assist recap and suggestion text is not one of them: a heap snapshot after records were shared counted 1,508 such strings at 0.38 MB, and serving the list with only a has-recap marker and reading the text when shown left the window's heap where it was (75.0 to 75.9 MB before, 75.9 to 76.3 MB after, four alternating pairs), so it was not shipped.
+- **Workers and hidden DOM in the window.** The file-type icon sprite, mounted whole, held about 14 MB of Oilpan (5,800 SVG elements and the shadow trees of its internal `<use>` elements); only the symbols a page asks for are mounted now (`assets/icons/file-types/README.md`). The three diff workers warmed at startup idle held about 20 MB; the pools now start with the first diff or file view (`contexts/DOCUMENTATION.md`).
+- **Garbage the tray made.** The desktop tray's snapshot, rebuilt every 500 ms while a turn streams, accounted for about 310 of the 722 MB a fixture agent turn allocated (410 MB after its fix) by resolving every session's project against every worktree with a new string per comparison. A heap sampling profile over the turn (`HeapProfiler.startSampling` with both `includeObjectsCollectedBy*GC` flags) finds such a loop; the live heap after a forced GC does not, because nothing of it is retained.
 - **Compiled code.** About a third of the window's heap. Sparkplug's baseline code was 14 of its 18 MB of machine code (*V8 flags*).
 - **Unused code is cheap.** Of 12.9 MB of script text the window loads at startup, 7.3 MB is in functions that ran (precise coverage over a reload). Functions that never ran are not compiled, so splitting the startup chunks further could return at most the 5.6 MB of text and its copy in Blink's resource cache.
 
@@ -52,6 +55,8 @@ Outside the JS heaps, the main process holds about 43 MB of `malloc` objects and
 `packages/electron/entry.mjs` appends `js-flags` for renderers; a `--js-flags` on the command line replaces it, which is how other values are measured on the installed app.
 
 - `--max-semi-space-size=4` is set. The default young generation grows to 64 MB under churn. With the cap the window read about 300 MB after an agent turn against about 370 MB, its peak 80 MB lower, and streaming main-thread time and session-switch time were unchanged on the stand.
+- `--heap-growing-percent=50` is set. V8 lets the old generation grow to a multiple of what survived the last full GC before it marks again, and on the desktop that multiple came out near 2.3: with about 95 MB live, a fixture agent turn on a 5,652-session stand took the window's heap to 225 to 240 MB, nearly all of it garbage waiting for the next full GC. Fixed at 1.5 the turn peaked at 138 to 142 MB and the window read about 251 MB two minutes after the turn against about 269. The turn ran 4 full GCs instead of 2, which added about 7 ms of finalization and 29 ms of incremental marking on the main thread over a 30 s turn, and renderer CPU per turn did not move. Oilpan follows the same GCs, so `blink_gc` after the turn fell from about 42 to 30 MB as well. 25 lowered the peak to about 120 MB for about 17% more renderer CPU per turn; 100 left it at about 175 MB.
+- `--memory-saver-mode` held the turn's peak at about 108 MB and roughly doubled renderer CPU (idle and during the turn), so it is not set.
 - `--no-sparkplug` is not set for the window. It took the window's machine code from 18 MB to 4 MB and its footprint down by about 29 MB, for about 2% more main-thread time while streaming and 4 ms on a session switch.
 - `--optimize-for-size` lowers the peaks further and costs about 38% more renderer CPU.
 - The main process takes V8 flags only from its real command line. `v8.setFlagsFromString` after startup does not change the young generation's limit, and packaged Electron ignores `NODE_OPTIONS` for it.
@@ -81,6 +86,7 @@ List layers with `LayerTree.enable` and `LayerTree.compositingReasons`; the laye
 - A scale stand for the main process: seed a home with `scripts/perf/seed-session-list.mjs`, launch the packaged build on it once for a few minutes so message search finishes its first index, and copy that home as the seed for every launch. Without the index each launch backfills every session, which is a first-launch cost, not the daily one. Keep the Electron user data directory between launches of one build, or every launch runs without its compile cache.
 - A workload of real clicks on sidebar rows (`Input.dispatchMouseEvent`) exercises session switching. For an agent turn, create a session on a cheap model with the `plan` agent through the managed OpenCode (`POST /api/session`, then `/api/session/:id/prompt`), open it in the window, and wait for the `idle` message.
 - When matching processes with `ps`, anchor on the executable path at the start of the command: a shell whose command line quotes the app's path matches a loose pattern and reads as a 2 MB process.
+- In a Node server-only comparison, set skip-start with an explicit loopback fixture `OPENCODE_PORT`. Run every launch in its own process group, track detached children by a unique run marker, and verify the process table is clean before the next launch. A stray OpenCode process can change memory pressure and invalidate the series.
 - Startup allocations of the main process: launch with `--inspect-brk=127.0.0.1:9229`, start `HeapProfiler.startSampling` with both `includeObjectsCollectedBy*GC` flags, then `Runtime.runIfWaitingForDebugger`.
 
 ## Reference figures
@@ -109,6 +115,9 @@ What each change returned:
 |---|---|---|
 | zod 4.3.6 to 4.6.7 (methods on the prototype) | window and main | 141 MB at startup |
 | `--max-semi-space-size=4` | window | about 70 MB after an agent turn (370 to 300) |
+| `--heap-growing-percent=50` | window | turn peak of the JS heap 230 to 140 MB; about 18 MB after an agent turn (269 to 251) |
+| File-type icon sprite mounted per symbol | window | about 15 MB of Oilpan; 20 MB at idle |
+| Diff worker pools started on first use | window | about 9 MB of worker heaps; 10 to 15 MB |
 | Retired `knowledge_context_delivered` key dropped from the session list | window | 7.5 MB of live heap |
 | No `translateZ(0)` layer per message | GPU | about 10 MB |
 | Scroll fades as bands in the sidebar, Git panel and docked work status panel | GPU | about 15 MB |
@@ -133,3 +142,31 @@ The main process alone, measured later in November 2026 on packaged builds in an
 | Message search worker without zod | 3.2 MB of worker heap |
 | No source map support inside the asar | about 1 MB of heap and 1 MB of `malloc` |
 
+### Desktop server bundling, second round
+
+Six interleaved launches of the packaged ARM64 app on an M5 Mac, two per
+variant, with 5,652 synthetic sessions and a warm search index. Each launch
+settled for 60 seconds, ran the same 20-tool fixture turn, then settled for
+120 seconds. The table contains main-process medians.
+
+| Metric | Original | Compaction only | Split bundles and compaction |
+|---|---:|---:|---:|
+| Peak startup footprint (MiB) | 290.4 | 275.4 | 250.5 |
+| Footprint at 60 seconds (MiB) | 136.2 | 141.1 | 128.6 |
+| Footprint after the turn, 120 seconds and GC (MiB) | 133.3 | 131.7 | 124.2 |
+| RSS after the turn, 120 seconds and GC (MiB) | 345.1 | 343.0 | 331.5 |
+| Startup CPU to OpenCode readiness (ms) | 1,361 | 1,446 | 1,376 |
+
+Both split launches had a lower startup peak than either original launch
+(247.7 to 253.2 vs. 287.2 to 293.7 MiB). The startup CPU gain seen in Node
+did not carry over to the packaged app. In the Node heap snapshots, split
+bundles and compaction cut the total loaded script count from 1,528 to 802
+and the server's own count from 815 to 124.
+
+One large bundle lost on process memory in the clean Linux Node runs: median
+peak RSS rose from 220.0 to 237.4 MiB despite a smaller JS heap. The ASCII-only
+monolith brought the peak back to 228.7 MiB, still above baseline. For split
+bundles, a separate printer-only experiment left 68 non-ASCII characters in
+the main chunk, mostly in regex literals, so it remained wide. The shipped
+build keeps modules with observable non-ASCII regex or tagged-template text
+out of the large chunks and uses the ASCII printer on the rest.
