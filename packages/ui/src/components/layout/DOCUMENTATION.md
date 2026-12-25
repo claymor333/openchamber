@@ -83,8 +83,12 @@ the panel; in the panel window the rail's control sends it back.
 ## Header session tabs
 
 `SessionTabsStrip.tsx` is the header's horizontal working set of sessions, in
-the web and desktop header while `sessionTabsEnabled` is on. VS Code and the
-setting turned off keep the plain session title (`Header.tsx`). The VS Code
+the web and desktop header while `sessionTabsEnabled` is on, and in the header
+of the hybrid tablet layout (*Session tabs on the hybrid tablet* below).
+`useSessionTabsShown` answers whether tabs are on screen, for the tablet
+header, the tab shortcuts and the menus' New tab item. VS Code, phones, the
+drawer layouts and the setting turned off keep the plain session title
+(`Header.tsx`, `MobileHeader.tsx`). The VS Code
 chat header (`VSCodeHeader` in `VSCodeLayout.tsx`) keeps the title as the
 session switcher and puts a "⋯" menu beside it with Rename only; the other
 session actions stay in the session list. The `rename_current_session`
@@ -143,6 +147,34 @@ new-session draft decline it.
   neighbour, and with nothing to close it closes the window. Web keeps the
   configurable `close_session_tab` shortcut (Alt+W by default), since the
   browser owns Cmd/Ctrl+W.
+
+### Session tabs on the hybrid tablet
+
+The tablet header renders the same strip with its `touch` property
+(`MobileHeaderSessionTabs` in `apps/`). `useHeaderSessionActions` gives both
+headers one session menu, rename field and set of confirmations. The property
+changes only what a finger needs; without it the strip is the desktop's:
+
+- Tabs and the "+" are 40 px high, and every tab shows its close button at its
+  end. The project icon keeps its place at the start.
+- The active tab opens the session switcher, as the title does, and has the
+  title's arrow. The switcher's rows show the branch, which the strip does not.
+- One hold of 300 ms (`TOUCH_TAB_HOLD`) starts both the menu and the reorder.
+  A finger that then moves more than 8 px reorders; one that lifts in place
+  opens the menu (`sessionTabTouch.ts`). The menu's own long press is off for
+  touch, because it would open under a finger that is about to drag. A mouse
+  keeps right-click and drag.
+- A swipe scrolls the tabs while some are out of view
+  (`touch-action: pan-x`). A strip that fits takes the swipe itself
+  (`touch-action: none`), or Chromium turns it into a history Back.
+- The strip brings the active tab into view when its own width changes, when
+  the rename field opens, and when the open session has no stored tab. A side
+  list, a panel or a rotation can narrow the strip while the session stays the
+  same. The desktop strip does so only when the session changes.
+- The rename field widens its tab to 288 px, or to what the strip has, so the
+  text and both buttons fit.
+- Menu rows are 40 px high (`touchContextSessionMenuSlots`) and leave out the
+  Alt+click hint.
 
 ## SidebarFilesTree modules
 
