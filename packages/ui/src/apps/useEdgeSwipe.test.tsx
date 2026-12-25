@@ -19,6 +19,7 @@ describe('edge swipe selection isolation', () => {
       window: dom,
       document: dom.document,
       Event: dom.Event,
+      DOMRect: dom.DOMRect,
       IS_REACT_ACT_ENVIRONMENT: true,
     };
     const descriptors = Object.getOwnPropertyDescriptors(globalThis);
@@ -107,6 +108,21 @@ describe('edge swipe selection isolation', () => {
     touch('touchstart', 20);
     touch('touchend', 140);
     expect(opened).toEqual(['left']);
+  });
+
+  test('measures the edges from the chat, not from the window, beside an open sidebar', () => {
+    const main = text.closest('main');
+    if (!main) throw new Error('Missing chat harness');
+    main.getBoundingClientRect = () => new DOMRect(320, 0, 390, 800);
+    touch('touchstart', 500);
+    touch('touchend', 380);
+    expect(opened).toEqual([]);
+    touch('touchstart', 700);
+    touch('touchend', 580);
+    expect(opened).toEqual(['right']);
+    touch('touchstart', 330);
+    touch('touchend', 450);
+    expect(opened).toEqual(['right', 'left']);
   });
 
   for (const side of ['left', 'right']) {

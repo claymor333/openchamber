@@ -95,7 +95,7 @@ describe('MobileHeader session swipe', () => {
     globals = new Map();
     for (const [name, value] of Object.entries({
       window: dom, document: dom.document, HTMLElement: dom.HTMLElement, Element: dom.Element, Node: dom.Node,
-      Event: dom.Event, CustomEvent: dom.CustomEvent, PointerEvent: dom.PointerEvent, MouseEvent: dom.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true,
+      Event: dom.Event, CustomEvent: dom.CustomEvent, PointerEvent: dom.PointerEvent, DOMRect: dom.DOMRect, MouseEvent: dom.MouseEvent, IS_REACT_ACT_ENVIRONMENT: true,
     })) {
       globals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
       Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
@@ -226,6 +226,21 @@ describe('MobileHeader session swipe', () => {
     await swipe(200, 100);
     await point('pointerup', 100);
     expect(opened).toEqual([]);
+  });
+
+  test('reacts across the whole header beside an open sidebar', async () => {
+    await render();
+    const header = document.querySelector('header');
+    if (!header) throw new Error('Missing header');
+    header.getBoundingClientRect = () => new DOMRect(320, 0, WIDTH, 56);
+    await swipe(600, 500);
+    await point('pointerup', 500);
+    expect(opened).toEqual([['old', DIR]]);
+    await swipe(330, 500);
+    await point('pointerup', 500);
+    await swipe(700, 500);
+    await point('pointerup', 500);
+    expect(opened).toEqual([['old', DIR]]);
   });
 
   test('leaves a sideways drag in the open usage card alone', async () => {

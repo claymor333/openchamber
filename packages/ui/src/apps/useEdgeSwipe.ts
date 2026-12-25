@@ -39,9 +39,11 @@ const edgeZoneWidth = (): number => {
   return platform === 'android' ? ANDROID_EDGE_ZONE : EDGE_ZONE;
 };
 
-export const startsAtSwipeEdge = (clientX: number, width: number): boolean => {
+export const swipeEdgeAt = (element: HTMLElement, clientX: number): 'left' | 'right' | null => {
   const edgeZone = edgeZoneWidth();
-  return clientX <= edgeZone || clientX >= width - edgeZone;
+  const offset = clientX - element.getBoundingClientRect().left;
+  if (offset <= edgeZone) return 'left';
+  return offset >= element.clientWidth - edgeZone ? 'right' : null;
 };
 
 export const useEdgeSwipe = (
@@ -57,7 +59,6 @@ export const useEdgeSwipe = (
     if (!enabled) return;
     const element = ref.current;
     if (!element) return;
-    const edgeZone = edgeZoneWidth();
     const ownerDocument = element.ownerDocument;
 
     let tracking = false;
@@ -80,12 +81,10 @@ export const useEdgeSwipe = (
         return;
       }
       const touch = event.touches[0];
-      const width = element.clientWidth;
-      const nearLeft = touch.clientX <= edgeZone;
-      const nearRight = touch.clientX >= width - edgeZone;
-      fromLeftEdge = nearLeft;
-      owner = (nearLeft || nearRight) ? resolveGestureOwner(event.target, element, fromLeftEdge) : 'drawer';
-      tracking = (nearLeft || nearRight) && owner !== 'content';
+      const edge = swipeEdgeAt(element, touch.clientX);
+      fromLeftEdge = edge === 'left';
+      owner = edge ? resolveGestureOwner(event.target, element, fromLeftEdge) : 'drawer';
+      tracking = edge !== null && owner !== 'content';
       startX = touch.clientX;
       startY = touch.clientY;
     };

@@ -6,7 +6,7 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { swipeDirectionOf, type SessionSwipeDirection } from '@/apps/headerSessionSwipe';
 import { readSwipeTargets, swipeTargetPlace, type SwipeTargets } from '@/apps/headerSessionSwipeTargets';
 import { notifySessionSwipeReady } from '@/apps/mobileHaptics';
-import { startsAtSwipeEdge } from '@/apps/useEdgeSwipe';
+import { swipeEdgeAt } from '@/apps/useEdgeSwipe';
 
 const SLOP_PX = 8;
 const COMMIT_PX = 72;
@@ -26,7 +26,7 @@ const isSwipeSurface = (event: React.PointerEvent<HTMLElement>): boolean => (
   event.isPrimary
   && event.button === 0
   && !(event.target instanceof Element && event.target.closest('[role="dialog"]'))
-  && !startsAtSwipeEdge(event.clientX, event.currentTarget.clientWidth)
+  && !swipeEdgeAt(event.currentTarget, event.clientX)
   && document.getSelection()?.isCollapsed !== false
 );
 
