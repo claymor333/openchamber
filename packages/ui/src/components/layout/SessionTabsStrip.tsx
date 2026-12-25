@@ -51,6 +51,7 @@ import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
 import { getLeadAvatar } from '@/lib/sessionLead';
 import { LeadAvatarIcon } from '@/components/session/LeadAvatarIcon';
+import { useActiveTabInView } from '@/hooks/useActiveTabInView';
 import { useIsSessionAiRenamePending } from '@/sync/use-session-ai-rename';
 import { useMultiRunMemberIds } from '@/lib/multirun/useMultiRuns';
 import { SessionProjectIcon } from './SessionProjectIcon';
@@ -458,25 +459,13 @@ export const SessionTabsStrip: React.FC<{
     node.scrollLeft += delta;
     updateEdges();
   }, [updateEdges]);
-  React.useEffect(revealActiveTab, [currentSessionId, revealActiveTab]);
-
-  const revealsOnResize = touch !== undefined;
-  const renamesOnTouch = revealsOnResize && suppressActiveTabControls;
-  React.useEffect(() => {
-    if (renamesOnTouch) revealActiveTab();
-  }, [renamesOnTouch, revealActiveTab]);
-  React.useEffect(() => {
-    const node = scrollRef.current;
-    if (!revealsOnResize || !node || !globalThis.ResizeObserver) return;
-    let width = node.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (node.clientWidth === width) return;
-      width = node.clientWidth;
-      revealActiveTab();
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [revealActiveTab, revealsOnResize]);
+  useActiveTabInView({
+    scrollerRef: scrollRef,
+    reveal: revealActiveTab,
+    activeId: currentSessionId,
+    followWidth: touch !== undefined,
+    isEditing: suppressActiveTabControls,
+  });
 
   const maskImage = edges.left && edges.right
     ? `linear-gradient(to right, transparent, black ${SESSION_TAB_EDGE_FADE_PX}px, black calc(100% - ${SESSION_TAB_EDGE_FADE_PX}px), transparent)`
