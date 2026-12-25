@@ -195,6 +195,21 @@ describe('MobileHeader session title', () => {
     expect(document.querySelector('[role="dialog"]')?.parentElement?.className).toContain('bottom-full');
   });
 
+  test('below the composer a pressed bar button keeps its own focus', async () => {
+    useGlobalSessionsStore.getState().upsertSession(session('Title'));
+    await act(async () => root.render(
+      <I18nProvider><SyncRuntimeContext.Provider value={runtime}>
+        <MobileHeader placement="bottom" onOpenSessions={() => {}} onOpenWorkspace={() => {}} />
+      </SyncRuntimeContext.Provider></I18nProvider>,
+    ));
+    for (const selector of ['button[aria-label="Open sessions and projects"]', 'button[aria-haspopup="dialog"]']) {
+      const button = document.querySelector<HTMLButtonElement>(`header ${selector}`);
+      button?.focus();
+      await act(async () => button?.click());
+      expect(document.activeElement === button).toBe(true);
+    }
+  });
+
   test('leaves the existing title fallback alone when an open run is unavailable', async () => {
     useGlobalSessionsStore.getState().upsertSession(session('Global title'));
     await render();
