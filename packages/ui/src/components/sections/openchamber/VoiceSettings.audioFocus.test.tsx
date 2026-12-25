@@ -74,7 +74,7 @@ mock.module('@capacitor/core', () => ({
         },
     }),
 }));
-mock.module('@/lib/platform', () => ({ getClientPlatform: () => 'android', isCapacitorApp: () => true }));
+mock.module('@/lib/platform', () => ({ getClientPlatform: () => 'android', isCapacitorApp: () => true, isAndroidApp: () => true }));
 
 const deferred = <T,>() => {
     let resolve!: (value: T) => void;
