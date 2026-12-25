@@ -158,7 +158,7 @@ export const MobileHeader: React.FC<{
             />
           )}
 
-          {isHybridTablet ? (
+          {isHybridTablet && !runOverviewKey ? (
             <button
               type="button"
               data-work-status-toggle="true"

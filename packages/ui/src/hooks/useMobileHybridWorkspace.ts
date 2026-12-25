@@ -156,6 +156,7 @@ export function useMobileHybridWorkspace({
   const openContextSurface = useUIStore((state) => state.openContextSurface);
   const closeContextZone = useUIStore((state) => state.closeContextZone);
 
+  const dockIsCovered = railDock === 'bottom' && chatCovered;
   const dockedPanelIsOpen = railDock === 'bottom' ? bottomPanelIsOpen : panelIsOpen;
   const dockedMode = contextPanelState
     ? resolveZoneActiveTab(contextPanelState, contextSurfaceZones, railDock)?.mode
@@ -172,9 +173,15 @@ export function useMobileHybridWorkspace({
   }, [directoryKey, dockedMode, dockedPanelIsOpen, isHybridTablet, openContextSurface, openDrawer]);
 
   const toggleWorkspace = React.useCallback(() => {
-    if (!isHybridTablet) openDrawer();
-    else if (directoryKey) useUIStore.getState().toggleContextPanel(directoryKey);
-  }, [directoryKey, isHybridTablet, openDrawer]);
+    if (!isHybridTablet) {
+      openDrawer();
+      return;
+    }
+    if (!directoryKey) return;
+    const state = useUIStore.getState();
+    if (dockIsCovered) state.setRunOverviewKey(null);
+    if (!dockIsCovered || !dockedPanelIsOpen) state.toggleContextPanel(directoryKey);
+  }, [directoryKey, dockIsCovered, dockedPanelIsOpen, isHybridTablet, openDrawer]);
 
   const openFilesSurface = React.useCallback(() => {
     if (isHybridTablet) {
@@ -253,7 +260,7 @@ export function useMobileHybridWorkspace({
     workspacePanelWidth,
     chatAreaRef,
     expandedWidthBesideSidebar,
-    dockedPanelIsOpen,
+    dockedPanelIsOpen: dockedPanelIsOpen && !dockIsCovered,
     openWorkspace,
     toggleWorkspace,
     openFilesSurface,

@@ -65,13 +65,14 @@ const Callers: React.FC = () => {
 };
 
 const Shell: React.FC<{ direction: 'ltr' | 'rtl' }> = ({ direction }) => {
+  const runOverviewOpen = useUIStore((state) => state.runOverviewKey !== null);
   const limitRef = React.useRef(Number.POSITIVE_INFINITY);
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState<MobileWorkspaceTab>('status');
   const [changes, setChanges] = React.useState<ChangesRequest>(null);
   drawer = { changes, tab, open };
   const { openChangesSurface, workspacePanelWidth, chatAreaRef, dockedPanelIsOpen, openWorkspace, toggleWorkspace } = useMobileHybridWorkspace({
-    direction, sidebarWidth: 300, resize: { width: 400, limitRef }, legacyWorkspacePanelWidth: 380, runOverviewOpen: false,
+    direction, sidebarWidth: 300, resize: { width: 400, limitRef }, legacyWorkspacePanelWidth: 380, runOverviewOpen,
     openDrawer: () => setOpen(true), closeGuestPage: ignore, closeSurface: ignore,
     setWorkspaceOpen: setOpen, setWorkspaceTab: setTab, setChangesRequest: setChanges,
   });
@@ -145,6 +146,25 @@ test('the workspace button closes the docked sidebar and brings back the same ta
     }
   }
   useUIStore.setState({ expandedContextZone: null });
+});
+
+test('with a run overview over the chat the workspace button returns to the chat to show a bottom panel', async () => {
+  await mount(true);
+  useUIStore.setState({ contextSurfaceZones: withRailDock({}, 'bottom') });
+  const covered = () => useUIStore.getState().runOverviewKey !== null;
+  await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
+  await act(async () => workspace.toggle());
+  expect([covered(), workspace.isOpen]).toEqual([false, true]);
+  await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
+  expect(workspace.isOpen).toBe(false);
+  await act(async () => workspace.toggle());
+  expect([covered(), workspace.isOpen]).toEqual([false, true]);
+
+  useUIStore.setState({ contextSurfaceZones: {}, contextPanelByDirectory: {} });
+  await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
+  await act(async () => workspace.toggle());
+  expect([covered(), workspace.isOpen]).toEqual([true, true]);
+  await act(async () => useUIStore.setState({ runOverviewKey: null }));
 });
 
 test('a swipe that opens the workspace never closes it, and phones keep the drawer', async () => {

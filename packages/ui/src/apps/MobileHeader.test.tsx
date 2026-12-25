@@ -143,6 +143,13 @@ describe('MobileHeader session title', () => {
       expect(statusButton()?.getAttribute('aria-pressed')).toBe('false');
     });
 
+    test('Work Status leaves the header while a run overview covers the chat it reports on', async () => {
+      await render();
+      expect(Boolean(statusButton())).toBe(true);
+      await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
+      expect(Boolean(statusButton())).toBe(false);
+    });
+
     test('the workspace button names what the tap does', async () => {
       const label = () => dom.document.querySelector('.oc-header-row')?.lastElementChild?.getAttribute('aria-label');
       await render({ workspaceIsOpen: false });
