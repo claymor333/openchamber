@@ -3,6 +3,7 @@ import { WORK_STATUS_COLUMN_WIDTH } from '@/components/chat/work-status/useWorkS
 import { setChatCovered, useRightSlotStore } from '@/components/layout/rightSlot';
 import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigation';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
+import { useGuestTabsInScope } from '@/hooks/useGuestSurfaces';
 import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useOpenUntilSettled } from '@/hooks/useOpenUntilSettled';
 import { usePanelLimitBesideWorkStatus } from '@/hooks/usePanelLimitBesideWorkStatus';
@@ -103,7 +104,7 @@ export function useMobileHybridWorkspace({
 
   const effectiveDirectory = useEffectiveDirectory();
   const directoryKey = effectiveDirectory ? normalizeContextPanelDirectoryKey(effectiveDirectory) : '';
-  const contextPanelState = useUIStore((state) => (directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined));
+  const contextPanelState = useGuestTabsInScope(useUIStore((state) => (directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined)));
   const contextSurfaceZones = useUIStore((state) => state.contextSurfaceZones);
   const rightZoneExpands = useUIStore((state) => state.expandedContextZone === 'right' && canZoneExpand(contextPanelState, state, 'right'));
   const workStatusReserved = useRightSlotStore((state) => state.workStatusReserved);
@@ -163,9 +164,9 @@ export function useMobileHybridWorkspace({
 
   const dockIsCovered = railDock === 'bottom' && chatCovered;
   const dockedPanelIsOpen = railDock === 'bottom' ? bottomPanelIsOpen : panelIsOpen;
-  const dockedMode = contextPanelState
-    ? resolveZoneActiveTab(contextPanelState, contextSurfaceZones, railDock)?.mode
-    : undefined;
+  const dockedTab = contextPanelState ? resolveZoneActiveTab(contextPanelState, contextSurfaceZones, railDock) : null;
+  const dockedMode = dockedTab?.mode;
+  const dockedTabId = dockedTab?.id;
   const openWorkspace = React.useCallback(() => {
     if (isHybridTablet && dockIsCovered) useUIStore.getState().setRunOverviewKey(null);
     const intent = resolveWorkspaceOpenIntent({
@@ -186,8 +187,11 @@ export function useMobileHybridWorkspace({
     if (!directoryKey) return;
     const state = useUIStore.getState();
     if (dockIsCovered) state.setRunOverviewKey(null);
-    if (!dockIsCovered || !dockedPanelIsOpen) state.toggleContextPanel(directoryKey);
-  }, [directoryKey, dockIsCovered, dockedPanelIsOpen, isHybridTablet, openDrawer]);
+    if (!dockedPanelIsOpen) {
+      if (dockedTabId) state.setActiveContextPanelTab(directoryKey, dockedTabId);
+      else state.openContextSurface(directoryKey, 'git');
+    } else if (!dockIsCovered) state.closeContextZone(directoryKey, railDock);
+  }, [directoryKey, dockIsCovered, dockedPanelIsOpen, dockedTabId, isHybridTablet, openDrawer, railDock]);
 
   const openFilesSurface = React.useCallback(() => {
     if (isHybridTablet) {

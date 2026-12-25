@@ -43,6 +43,9 @@ const { useUIStore } = await import('@/stores/useUIStore');
 const { useSessionUIStore } = await import('@/sync/session-ui-store');
 const { SyncProvider } = await import('@/sync/sync-context');
 const { I18nProvider } = await import('@/lib/i18n');
+const { useGuestsStore } = await import('@/lib/guests/store');
+const { useGuestScopeStore } = await import('@/lib/guests/folders');
+const { pluginModeFromId } = await import('@/lib/surfaces/modes');
 const { setWorkStatusColumn } = await import('@/components/layout/rightSlot');
 const { useMobileHybridWorkspace } = await import('./useMobileHybridWorkspace');
 const { useMobileWorkspaceBack } = await import('@/apps/useMobileWorkspaceBack');
@@ -224,6 +227,31 @@ test('Back closes the Work Status card over the chat before the panel under it',
   await back();
   expect(workspaceIsOpen).toBe(false);
   await act(async () => useUIStore.setState({ runOverviewKey: null, workStatusOverlayOpen: false }));
+});
+
+test('an extension tab this project does not show leaves no empty column, and the workspace button skips it', async () => {
+  const guests = useGuestsStore.getState();
+  const inFolder = (folder: string) => ({
+    id: 'tracker', name: 'Tracker', icon: 'apps' as const, capabilities: { requested: [], granted: [] }, folders: [folder],
+  });
+  const mode = pluginModeFromId('tracker');
+  try {
+    useGuestScopeStore.setState({ paths: [DIRECTORY] });
+    useGuestsStore.setState({ status: 'ready', guests: [inFolder(DIRECTORY)] });
+    await mount(true);
+    await act(async () => useUIStore.getState().openContextSurface(DIRECTORY, mode));
+    expect([workspaceIsOpen, panelWidth]).toEqual([true, 400]);
+    await act(async () => useGuestsStore.setState({ guests: [inFolder('/elsewhere')] }));
+    expect([workspaceIsOpen, panelWidth]).toEqual([false, 0]);
+    await act(async () => tapWorkspaceButton());
+    expect(workspaceIsOpen).toBe(true);
+    expect(shownTab()?.mode).toBe('git');
+    await act(async () => tapWorkspaceButton());
+    expect(workspaceIsOpen).toBe(false);
+  } finally {
+    useGuestsStore.setState(guests, true);
+    useGuestScopeStore.setState({ paths: [] });
+  }
 });
 
 test('Work Status beside the open panel narrows the panel for as long as it shows', async () => {
