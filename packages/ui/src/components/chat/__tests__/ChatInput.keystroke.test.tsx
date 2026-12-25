@@ -1018,7 +1018,6 @@ test('a /btw question and a pinned comment recognize the snippets of the directo
 });
 
 const ENTER_SENDS = 'Enter sends';
-const MODIFIER_SENDS = 'Ctrl/Cmd+Enter sends';
 
 type EnterToggleRun = {
   composer: MountedComposer;
@@ -1044,7 +1043,7 @@ const withEnterToggle = async (
   useConfigStore.setState({ currentProviderId: 'provider', currentModelId: 'model' });
   useUIStore.setState({ isMobile, isExpandedInput: expanded, enterToSend: false, enterToSendConfigured: false, mobileReturnKeySends: false });
   const composer = await mountComposer('');
-  const toggle = () => composer.container.querySelector<HTMLButtonElement>(`button[aria-label="${ENTER_SENDS}"], button[aria-label="${MODIFIER_SENDS}"]`);
+  const toggle = () => composer.container.querySelector<HTMLButtonElement>(`button[aria-label="${ENTER_SENDS}"]`);
   try {
     await run({
       composer,
@@ -1080,7 +1079,7 @@ const click = (button: HTMLButtonElement | null) => act(async () => { button?.cl
 
 test('the phone composer toggle turns the return key into Send and back', () => withEnterToggle({ isMobile: true }, async (ui) => {
   await ui.write('one');
-  expect(ui.state()).toEqual({ label: MODIFIER_SENDS, pressed: 'false', hint: null, draft: 'one' });
+  expect(ui.state()).toEqual({ label: ENTER_SENDS, pressed: 'false', hint: null, draft: 'one' });
   await ui.press();
   expect(ui.sent).toEqual([]);
   await ui.write('one');
@@ -1095,7 +1094,7 @@ test('the phone composer toggle turns the return key into Send and back', () => 
 
   await click(ui.toggle());
   await ui.write('two');
-  expect(ui.state()).toEqual({ label: MODIFIER_SENDS, pressed: 'false', hint: null, draft: 'two' });
+  expect(ui.state()).toEqual({ label: ENTER_SENDS, pressed: 'false', hint: null, draft: 'two' });
   await ui.press();
   expect(ui.sent).toEqual(['one']);
   await ui.write('two');
@@ -1111,7 +1110,7 @@ test('the desktop composer toggle switches between Enter and Ctrl/Cmd+Enter', ()
 
   await click(ui.toggle());
   await ui.write('two');
-  expect(ui.state()).toEqual({ label: MODIFIER_SENDS, pressed: 'false', hint: null, draft: 'two' });
+  expect(ui.state()).toEqual({ label: ENTER_SENDS, pressed: 'false', hint: null, draft: 'two' });
   expect(useUIStore.getState()).toMatchObject({ enterToSend: false, enterToSendConfigured: true, mobileReturnKeySends: false });
   await ui.press();
   await ui.press({ shiftKey: true });
