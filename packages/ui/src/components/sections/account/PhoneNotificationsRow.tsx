@@ -9,6 +9,9 @@ export const PhoneNotificationsRow: React.FC = () => {
   const { state, turnOn } = usePhoneNotifications(true);
   const [busy, setBusy] = React.useState(false);
   if (state === null || state === 'on') return null;
+  if (state === 'unavailable') {
+    return <p className="typography-meta text-muted-foreground">{t('settings.notifications.page.toast.pushUnsupported')}</p>;
+  }
   const press = async () => {
     setBusy(true);
     await turnOn();

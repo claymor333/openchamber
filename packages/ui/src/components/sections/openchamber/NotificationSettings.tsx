@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { isAndroidApp, getClientPlatform } from '@/lib/platform';
-import { openNativeNotificationSettings } from '@/lib/nativeNotificationSettings';
+import { openNativeNotificationSettings, useNativePushUnavailable } from '@/lib/nativeNotificationSettings';
 import { useI18n } from '@/lib/i18n';
 import { JevAccessNote } from '@/components/sections/classification/JevAccessNote';
 import { useJevBlockedByEnterprise } from '@/stores/useEnterprisePolicyStore';
@@ -176,8 +176,9 @@ export const NotificationSettings: React.FC = () => {
   };
 
   const pushLocalOnly = usePushDeliveryLocalOnly(isNativeApp);
-  const localOnlyDevice = pushLocalOnly === 'device';
-  const pushLocalOnlyHintKey = pushDeliveryLocalOnlyHintKey(pushLocalOnly);
+  const pushUnavailable = useNativePushUnavailable();
+  const noDelivery = pushUnavailable || pushLocalOnly === 'device';
+  const noDeliveryHintKey = pushUnavailable ? 'settings.notifications.page.toast.pushUnsupported' : pushDeliveryLocalOnlyHintKey(pushLocalOnly);
 
   const handleOpenAndroidSettings = async () => {
     try {
@@ -188,7 +189,7 @@ export const NotificationSettings: React.FC = () => {
     }
   };
 
-  const canShowNotifications = isDesktop || isVSCode || (isNativeApp && !localOnlyDevice) || (isBrowser && typeof Notification !== 'undefined' && Notification.permission === 'granted');
+  const canShowNotifications = isDesktop || isVSCode || (isNativeApp && !noDelivery) || (isBrowser && typeof Notification !== 'undefined' && Notification.permission === 'granted');
   const popupsOn = nativeNotificationsEnabled && canShowNotifications;
 
   const updateTemplate = (
@@ -509,8 +510,8 @@ export const NotificationSettings: React.FC = () => {
                 void handleToggleChange(checked);
               }}
               label={t('settings.notifications.page.delivery.enableLabel')}
-              disabled={localOnlyDevice}
-              description={pushLocalOnlyHintKey ? t(pushLocalOnlyHintKey) : undefined}
+              disabled={noDelivery}
+              description={noDeliveryHintKey ? t(noDeliveryHintKey) : undefined}
               info={
                 isBrowser
                   ? t('settings.notifications.page.delivery.browserPermissionHint')
@@ -519,7 +520,7 @@ export const NotificationSettings: React.FC = () => {
                     : undefined
               }
               ariaLabel={t('settings.notifications.page.delivery.enableAria')}
-              labelAccessory={(nativeNotificationsEnabled && canShowNotifications) || localOnlyDevice ? undefined : (
+              labelAccessory={(nativeNotificationsEnabled && canShowNotifications) || noDelivery ? undefined : (
                 <SettingsNewBadge items={isVSCode ? ['notifications.events', 'notifications.subagentErrors'] : ['notifications.pullRequests', 'notifications.workDone', 'notifications.waitingOnYou']} />
               )}
             />

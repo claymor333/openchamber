@@ -22,7 +22,7 @@ export const MobileNotificationsAsk: React.FC = () => {
     setBusy(true);
     const state = await turnOnPhoneNotifications();
     setBusy(false);
-    if (state === 'on' || state === 'error') {
+    if (state === 'on' || state === 'unavailable' || state === 'error') {
       setAsk(null);
       return;
     }

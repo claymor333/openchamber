@@ -2,19 +2,21 @@ import React from 'react';
 
 import { create } from 'zustand';
 
+import { isNativePushAvailable } from '@/lib/nativeNotificationSettings';
 import { isCapacitorApp } from '@/lib/platform';
 import { useOpenChamberAccountStore } from '@/stores/useOpenChamberAccountStore';
 import { useUIStore } from '@/stores/useUIStore';
 
 const DECLINED_KEY = 'openchamber.phoneNotificationsAsk.declined';
 
-type PhoneNotificationsState = 'on' | 'off' | 'blocked' | 'error';
+type PhoneNotificationsState = 'on' | 'off' | 'blocked' | 'unavailable' | 'error';
 
-type Permission = 'granted' | 'denied' | 'prompt' | 'unknown';
+type Permission = 'granted' | 'denied' | 'prompt' | 'unavailable' | 'unknown';
 
 const pushPlugin = () => import('@capacitor/push-notifications').then((module) => ({ plugin: module.PushNotifications }));
 
 const readPermission = async (): Promise<Permission> => {
+  if (!(await isNativePushAvailable())) return 'unavailable';
   const plugin = (await pushPlugin().catch(() => null))?.plugin;
   const answer = plugin ? await plugin.checkPermissions().catch(() => null) : null;
   if (!answer) return 'unknown';
@@ -23,6 +25,7 @@ const readPermission = async (): Promise<Permission> => {
 };
 
 const stateOf = (enabled: boolean, permission: Permission): PhoneNotificationsState => {
+  if (permission === 'unavailable') return 'unavailable';
   if (permission === 'denied') return 'blocked';
   return enabled && permission === 'granted' ? 'on' : 'off';
 };
@@ -31,6 +34,7 @@ const readPhoneNotifications = async (): Promise<PhoneNotificationsState> =>
   stateOf(useUIStore.getState().nativeNotificationsEnabled, await readPermission());
 
 export const turnOnPhoneNotifications = async (): Promise<PhoneNotificationsState> => {
+  if (!(await isNativePushAvailable())) return 'unavailable';
   const plugin = (await pushPlugin().catch(() => null))?.plugin;
   if (!plugin) return 'error';
   let answer = await plugin.checkPermissions().catch(() => null);
@@ -99,7 +103,7 @@ useOpenChamberAccountStore.subscribe((state, previous) => {
   const after = signedInCount(state.status);
   if (!isCapacitorApp() || before !== 0 || after === null || after === 0 || phoneNotificationsAskDeclined()) return;
   void readPhoneNotifications().then((next) => {
-    if (next !== 'on') setNotificationsAsk({ blocked: next === 'blocked' });
+    if (next !== 'on' && next !== 'unavailable') setNotificationsAsk({ blocked: next === 'blocked' });
   });
 });
 

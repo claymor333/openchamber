@@ -7,13 +7,15 @@ import type { SettingsSearchAvailabilityContext } from '@/lib/settings/search';
 
 const nativeCalls: string[] = [];
 let failOpen = false;
+let pushConfigured = true;
 const originalCapacitor = Object.getOwnPropertyDescriptor(globalThis, 'Capacitor');
 Object.defineProperty(globalThis, 'Capacitor', {
   configurable: true,
   writable: true,
   value: {
-    PluginHeaders: [{ name: 'PushSettings', methods: [{ name: 'open', rtype: 'promise' }] }],
+    PluginHeaders: [{ name: 'PushSettings', methods: [{ name: 'open', rtype: 'promise' }, { name: 'available', rtype: 'promise' }] }],
     nativePromise: async (plugin: string, method: string) => {
+      if (method === 'available') return { available: pushConfigured };
       nativeCalls.push(`${plugin}.${method}`);
       if (failOpen) throw new Error('No activity found');
     },
@@ -29,6 +31,7 @@ const { SETTINGS_ANCHOR_PAGES } = await import('@/lib/settings/search');
 const { resetNewSettingsBadgeCacheForTests } = await import('@/lib/settings/newSettings');
 const { SettingsAvailabilityProvider } = await import('@/components/sections/shared/SettingsSection');
 const { NotificationSettings } = await import('./NotificationSettings');
+const { useUIStore } = await import('@/stores/useUIStore');
 
 const ANDROID: SettingsSearchAvailabilityContext = {
   isVSCode: false,
@@ -70,6 +73,7 @@ describe('Android notification settings button', () => {
   beforeEach(() => {
     nativeCalls.length = 0;
     failOpen = false;
+    pushConfigured = true;
     dom = new Window({ url: 'http://localhost/' });
     globals = new Map();
     for (const [name, value] of Object.entries({
@@ -109,6 +113,25 @@ describe('Android notification settings button', () => {
     expect(searchable()).toBe(true);
     await act(async () => button()?.click());
     expect(nativeCalls).toEqual(['PushSettings.open']);
+  });
+
+  test('turns the switch off and says why in a build that cannot receive push', async () => {
+    const delivery = () => document.querySelector('[data-settings-item="notifications.delivery"]');
+    const toggle = () => delivery()?.querySelector('[role="checkbox"]');
+    const enabledBefore = useUIStore.getState().nativeNotificationsEnabled;
+    useUIStore.setState({ nativeNotificationsEnabled: true });
+    try {
+      await render('android');
+      expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+      expect(delivery()?.textContent).not.toContain('Push notifications not supported');
+      await act(async () => root.render(null));
+      pushConfigured = false;
+      await render('android');
+      expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+      expect(delivery()?.textContent).toContain('Push notifications not supported');
+    } finally {
+      useUIStore.setState({ nativeNotificationsEnabled: enabledBefore });
+    }
   });
 
   test('carries the new badge after an update', async () => {

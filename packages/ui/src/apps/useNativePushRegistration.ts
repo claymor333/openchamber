@@ -3,6 +3,7 @@ import { registerPlugin } from '@capacitor/core';
 
 import { getRegisteredRuntimeAPIs } from '@/contexts/runtimeAPIRegistry';
 import { phoneAccountApiUrl } from '@/lib/account/phoneAccountSwitch';
+import { isNativePushAvailable } from '@/lib/nativeNotificationSettings';
 import { getClientPlatform } from '@/lib/platform';
 import type { ApnsTokenPayload } from '@/lib/api/push';
 import { useUIStore } from '@/stores/useUIStore';
@@ -87,7 +88,7 @@ export const useNativePushRegistration = (options: { enabled: boolean }): void =
 
     void import('@capacitor/push-notifications')
       .then(async ({ PushNotifications }) => {
-        if (disposed) return;
+        if (disposed || !(await isNativePushAvailable()) || disposed) return;
 
         const delivery = await Promise.resolve(getRegisteredRuntimeAPIs()?.push?.getDeliveryStatus?.()).catch(() => null);
         if (disposed) return;

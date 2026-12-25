@@ -187,9 +187,13 @@ When another device asks to join the account, the account backend itself sends a
 
 It has the same protection as the v1 key next to it. On iOS the notification service extension runs in its own process and reads the App Group, as it already does for v1. On Android, ECDH with a Keystore key needs API 31 and the app's minimum is 24, so the key stays in app-private preferences like v1's. The device-id list is not secret; it sits beside the key so the extension and the messaging service can read it without the app running.
 
+# Android builds without Firebase
+
+`google-services.json` has clients for some packages only, and `build.gradle` applies the Google Services plugin only when the build's applicationId is one of them. Other builds have no `FirebaseApp`, and `PushNotifications.register()` throws there on Capacitor's plugin thread, which ends the app. `PushSettingsPlugin.available` reports whether a `FirebaseApp` exists. The web layer asks it (`isNativePushAvailable`) before it asks for the permission or registers, also when the notifications setting arrives switched on from another device, and Settings shows notifications as unsupported.
+
 # Android notification settings
 
-`SealedPushMessagingService` creates one channel, `openchamber_sealed_push`, on the first push it shows. Vibration, sound, importance and blocking then belong to the user in Android settings. `PushSettingsPlugin` only opens that page from Settings → Notifications; it never creates or changes a channel. Before the first push the channel does not exist and Android closes its page at once, so the app's notification page opens instead; Android 7 has no channels and gets the app details page.
+`SealedPushMessagingService` creates one channel, `openchamber_sealed_push`, on the first push it shows. Vibration, sound, importance and blocking then belong to the user in Android settings. `PushSettingsPlugin.open` only opens that page from Settings → Notifications; it never creates or changes a channel. Before the first push the channel does not exist and Android closes its page at once, so the app's notification page opens instead; Android 7 has no channels and gets the app details page.
 
 An in-app vibration switch was rejected: an app cannot change a channel's vibration after creating it, so a switch needs replacement channels, which lose the user's block, sound and importance.
 

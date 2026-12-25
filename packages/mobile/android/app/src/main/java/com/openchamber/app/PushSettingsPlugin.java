@@ -7,12 +7,14 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.firebase.FirebaseApp;
 
-/** Opens the Android settings where the user controls how sealed pushes alert. */
+/** Says whether this build can receive pushes, and opens the Android settings where the user controls how they alert. */
 @CapacitorPlugin(name = "PushSettings")
 public class PushSettingsPlugin extends Plugin {
 
@@ -24,6 +26,17 @@ public class PushSettingsPlugin extends Plugin {
         } catch (ActivityNotFoundException | SecurityException error) {
             call.reject(error.getMessage());
         }
+    }
+
+    /**
+     * A build without a Firebase client for its package has no FirebaseApp, and
+     * PushNotifications.register() ends the app there, so the web layer asks first.
+     */
+    @PluginMethod
+    public void available(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("available", !FirebaseApp.getApps(getContext()).isEmpty());
+        call.resolve(result);
     }
 
     /**
