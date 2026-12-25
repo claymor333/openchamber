@@ -119,6 +119,8 @@ describe('subagents rail visibility', () => {
         currentPhase: null,
         phases: [],
         agents: [{ key: 'a1', label: 'a1', phase: null, state: 'running', sessionId: workflowChild.id, startedAt: 1 }],
+        steps: [],
+        questions: [],
         logs: [],
         createdAt: 1,
       });
@@ -136,5 +138,19 @@ describe('subagents rail visibility', () => {
     });
     expect(readShown()).toBe(true);
     expect(isSubagentsSurfaceShown(childStores)).toBe(true);
+  });
+
+  test('shows an archived child only while its parent is archived too', async () => {
+    await renderProbe();
+    await act(async () => useSessionUIStore.setState({ currentSessionId: parent.id, currentSessionDirectory: directory }));
+    await act(async () => getSyncChildStores().getChild(directory)?.setState({ session: [] }));
+    const archivedParent = { ...parent, time: { ...parent.time, archived: 20 } };
+    const archivedChild = { ...child, id: 'archived-child', time: { ...child.time, archived: 21 } };
+    await act(async () => useGlobalSessionsStore.getState().applySnapshot([parent], [archivedChild]));
+    expect(readShown()).toBe(false);
+    expect(isSubagentsSurfaceShown(getSyncChildStores())).toBe(false);
+    await act(async () => useGlobalSessionsStore.getState().applySnapshot([], [archivedParent, archivedChild]));
+    expect(readShown()).toBe(true);
+    expect(isSubagentsSurfaceShown(getSyncChildStores())).toBe(true);
   });
 });

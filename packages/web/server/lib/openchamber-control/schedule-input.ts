@@ -1,9 +1,11 @@
-import { asNonEmptyString, isBoolean } from '../shared/guards.js';
+import { asNonEmptyString, isBoolean, isString } from '../shared/guards.js';
 import { OpenChamberControlError } from './error.js';
 import type { ControlInput } from './contracts.js';
 
 interface TaskExecution {
   prompt: string;
+  check?: string;
+  checkOnChange?: boolean;
   providerID?: string;
   modelID?: string;
   agent?: string;
@@ -91,6 +93,12 @@ const buildSchedule = (input: ControlInput): TaskSchedule => {
 };
 
 const assertPermissionAutoAccept = (input: ControlInput, targetSessionId: ControlInput['targetSessionId']) => {
+  if (input.check !== undefined && input.check !== null && !isString(input.check)) {
+    throw new OpenChamberControlError('check must be a string', 400);
+  }
+  if (input.checkOnChange !== undefined && !isBoolean(input.checkOnChange)) {
+    throw new OpenChamberControlError('checkOnChange must be a boolean', 400);
+  }
   if (input.permissionAutoAccept !== undefined && !isBoolean(input.permissionAutoAccept)) {
     throw new OpenChamberControlError('permissionAutoAccept must be a boolean', 400);
   }
@@ -141,6 +149,11 @@ export const buildScheduledTask = (input: ControlInput) => {
     },
   };
   if (hasText(input.agent)) task.execution.agent = input.agent.trim();
+  if (hasText(input.check)) task.execution.check = input.check.trim();
+  if (input.checkOnChange === true) {
+    if (!task.execution.check) throw new OpenChamberControlError('checkOnChange requires check', 400);
+    task.execution.checkOnChange = true;
+  }
   if (hasText(input.variant)) task.execution.variant = input.variant.trim();
   if (input.goal === true) task.execution.goalEnabled = true;
   if (goalTokenBudget !== undefined) task.execution.goalTokenBudget = goalTokenBudget;
@@ -168,7 +181,7 @@ export const patchScheduledTask = (existing: ControlTask & { id: string }, input
     delete execution.variant;
     delete execution.useDefaults;
   }
-  for (const field of ['variant', 'agent'] as const) {
+  for (const field of ['variant', 'agent', 'check'] as const) {
     if (input[field] === undefined) continue;
     const value = asNonEmptyString(input[field]);
     if (value) execution[field] = value;
@@ -183,6 +196,9 @@ export const patchScheduledTask = (existing: ControlTask & { id: string }, input
     }
   }
   assertPermissionAutoAccept(input, input.targetSessionId === undefined ? existing.targetSessionId : input.targetSessionId);
+  if (input.checkOnChange === true && !execution.check) throw new OpenChamberControlError('checkOnChange requires check', 400);
+  if (input.checkOnChange === true) execution.checkOnChange = true;
+  else if (input.checkOnChange === false || !execution.check) delete execution.checkOnChange;
   if (isBoolean(input.permissionAutoAccept)) {
     if (input.permissionAutoAccept) execution.permissionAutoAccept = true;
     else delete execution.permissionAutoAccept;

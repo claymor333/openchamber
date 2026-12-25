@@ -1,6 +1,9 @@
 import React from 'react';
+import { useStore } from 'zustand';
 import { toast } from '@/components/ui';
 import {
+  diffDraftFileKey,
+  isUnresolvedDiffDraft,
   EMPTY_INLINE_COMMENT_DRAFTS,
   getInlineCommentDraftKey,
   useInlineCommentDraftStore,
@@ -11,10 +14,22 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useI18n } from '@/lib/i18n';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useComposerDraftTarget } from '@/hooks/useComposerAddress';
+import { useLatestRef } from '@/hooks/useLatestRef';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import { focusChatInput } from '@/components/chat/composer/editor/dom';
 import { diffCommentOriginKey, type DiffCommentOrigin } from '@/lib/diffCommentOrigin';
-import { anchorComment, commentContext, type CommentAnchorInput, type CommentLineSource } from '@/lib/commentAnchor';
+import { anchorComment, commentContext, type CommentLineSource } from '@/lib/commentAnchor';
+import {
+  changeCommentFields,
+  createUnfinishedCommentStore,
+  fileCommentKey,
+  trackUnfinishedComments,
+  type CommentFields,
+  type CommentImages,
+  type FileCommentPlace,
+  type UnfinishedComment,
+  type UnfinishedCommentStore,
+} from '@/lib/unfinishedComments';
 
 type LineRangeBase = {
   start: number;
@@ -27,18 +42,29 @@ type StoreRange = {
   side?: 'original' | 'modified';
 };
 
+export const WalkthroughCommentFileContext = React.createContext<string | null | undefined>(undefined);
+
 interface UseInlineCommentControllerOptions<TRange extends LineRangeBase> {
   source: InlineCommentSource;
   fileLabel: string | null;
   language: string;
+  kept?: { store: UnfinishedCommentStore<TRange>; place: FileCommentPlace };
   getCodeForRange: (range: TRange) => string;
   toStoreRange: (range: TRange) => StoreRange;
   fromDraftRange: (draft: InlineCommentDraft) => TRange;
   origin?: DiffCommentOrigin;
   lineSource?: (range: TRange) => CommentLineSource | null;
   contentVersion?: unknown;
-  onSelectionMoved?: (range: TRange) => void;
 }
+
+const findShownEdit = <TRange extends LineRangeBase>(
+  fields: CommentFields<TRange> | undefined,
+  targetKey: string | null,
+  drafts: InlineCommentDraft[],
+): UnfinishedComment<TRange> | undefined => {
+  const edit = targetKey ? fields?.edits[targetKey] : undefined;
+  return edit && drafts.some((draft) => draft.id === edit.editing?.draftId) ? edit : undefined;
+};
 
 const normalizeStoreRange = (range: StoreRange): StoreRange => {
   const startLine = Math.min(range.startLine, range.endLine);
@@ -64,11 +90,7 @@ export function useInlineCommentController<TRange extends LineRangeBase>(
   options: UseInlineCommentControllerOptions<TRange>
 ) {
   const { t } = useI18n();
-  const { source, fileLabel, language, getCodeForRange, toStoreRange, fromDraftRange, origin, contentVersion } = options;
-  const optionsRef = React.useRef(options);
-  React.useEffect(() => {
-    optionsRef.current = options;
-  });
+  const { source, fileLabel, language, kept, getCodeForRange, toStoreRange, fromDraftRange, origin, contentVersion } = options;
   const originKey = diffCommentOriginKey(origin);
 
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
@@ -84,11 +106,14 @@ export function useInlineCommentController<TRange extends LineRangeBase>(
   const updateDraft = useInlineCommentDraftStore((state) => state.updateDraft);
   const removeDraft = useInlineCommentDraftStore((state) => state.removeDraft);
 
-  const [selection, setSelection] = React.useState<TRange | null>(null);
-  const [commentText, setCommentText] = React.useState('');
-  const [editingDraftId, setEditingDraftId] = React.useState<string | null>(null);
-
   const target = useComposerDraftTarget(sessionDirectory ?? effectiveDirectory);
+  const walkthroughFileKey = React.useContext(WalkthroughCommentFileContext);
+  const diffDirectory = origin && 'directory' in origin ? origin.directory ?? target?.directory : target?.directory;
+  const diffFileKey = source === 'diff'
+    ? walkthroughFileKey === undefined && fileLabel && diffDirectory
+      ? diffDraftFileKey(diffDirectory, fileLabel)
+      : walkthroughFileKey ?? undefined
+    : undefined;
   const targetKey = target
     ? getInlineCommentDraftKey(getRuntimeKey(), target.directory, target.sessionKey)
     : null;
@@ -102,16 +127,87 @@ export function useInlineCommentController<TRange extends LineRangeBase>(
   const drafts = React.useMemo(() => {
     if (!target || !fileLabel) return [];
     return sessionDrafts.filter((draft) => (
-      draft.source === source && draft.fileLabel === fileLabel && (
+      draft.source === source && (
+        draft.diffFileKey !== undefined
+          ? draft.diffFileKey === diffFileKey
+          : draft.fileLabel === fileLabel && !isUnresolvedDiffDraft(draft)
+      ) && (
         diffCommentOriginKey(draft.origin) === originKey
         || (draft.origin === undefined && (origin?.kind === 'working-tree' || origin?.kind === 'turn'))
       )
     ));
-  }, [fileLabel, origin?.kind, originKey, sessionDrafts, source, target]);
+  }, [diffFileKey, fileLabel, origin?.kind, originKey, sessionDrafts, source, target]);
+
+  const [ownStore] = React.useState(() => createUnfinishedCommentStore<TRange>());
+  React.useEffect(() => trackUnfinishedComments(ownStore), [ownStore]);
+  const store = kept?.store ?? ownStore;
+  const place = kept?.place;
+  const fieldsKey = place ? fileCommentKey(place) : '';
+  const fields = useStore(store, (state) => state.fields[fieldsKey]);
+  const shownEdit = findShownEdit(fields, targetKey, drafts);
+  const shown = shownEdit ?? fields?.fresh;
+  const selection = shown?.selection ?? null;
+  const commentText = shown?.text ?? '';
+  const editingDraftId = shownEdit?.editing?.draftId ?? null;
+  const selectionAnchor = shown?.anchor;
+  const hasUnfinished = Boolean(fields && (fields.fresh?.text || Object.keys(fields.edits).length > 0));
+
+  const latestRef = useLatestRef({ options, store, place, fieldsKey, target, targetKey, drafts });
+
+  React.useEffect(() => {
+    if (!fieldsKey) return undefined;
+    return () => changeCommentFields(store, fieldsKey, (current) => (
+      current.fresh && !current.fresh.text.trim() ? { ...current, fresh: undefined } : current
+    ));
+  }, [fieldsKey, store]);
+
+  const updateShown = React.useCallback((update: (comment: UnfinishedComment<TRange>) => UnfinishedComment<TRange> | undefined) => {
+    const { store, place, fieldsKey, targetKey, drafts } = latestRef.current;
+    changeCommentFields(store, fieldsKey, (current) => {
+      const edit = findShownEdit(current, targetKey, drafts);
+      if (edit && targetKey) {
+        const edits = { ...current.edits };
+        const next = update(edit);
+        if (next) edits[targetKey] = next;
+        else delete edits[targetKey];
+        return { ...current, place, edits };
+      }
+      const fresh = update(current.fresh ?? { selection: null, text: '' });
+      return { ...current, place, fresh: fresh && (fresh.selection || fresh.text) ? fresh : undefined };
+    });
+  }, [latestRef]);
+
+  const anchorAt = React.useCallback((value: TRange | null): UnfinishedComment['anchor'] => {
+    const { lineSource, getCodeForRange: codeOf, toStoreRange: storeRangeOf } = latestRef.current.options;
+    const lines = value && lineSource?.(value);
+    if (!value || !lines) return undefined;
+    const range = normalizeLineRange(value);
+    const stored = normalizeStoreRange(storeRangeOf(range));
+    return { code: codeOf(range), ...commentContext(lines, stored.startLine, stored.endLine) };
+  }, [latestRef]);
+
+  const followingCodeRef = React.useRef(false);
+  const setSelection = React.useCallback((value: TRange | null) => {
+    const followsCode = followingCodeRef.current;
+    updateShown((comment) => ({ ...comment, selection: value, anchor: followsCode ? comment.anchor : anchorAt(value) }));
+  }, [anchorAt, updateShown]);
+
+  const setCommentText = React.useCallback((text: string, images?: CommentImages) => {
+    updateShown((comment) => ({ ...comment, text, images }));
+  }, [updateShown]);
+
+  const cancel = React.useCallback(() => {
+    updateShown(() => undefined);
+  }, [updateShown]);
+
+  const reset = React.useCallback(() => {
+    const { store, fieldsKey } = latestRef.current;
+    changeCommentFields(store, fieldsKey, () => ({ edits: {} }));
+  }, [latestRef]);
 
   React.useEffect(() => {
     if (!target) return;
-    const { lineSource, fromDraftRange: rangeOf } = optionsRef.current;
+    const { lineSource, fromDraftRange: rangeOf } = latestRef.current.options;
     if (!lineSource) return;
     for (const draft of drafts) {
       const lines = lineSource(rangeOf(draft));
@@ -120,61 +216,44 @@ export function useInlineCommentController<TRange extends LineRangeBase>(
       if (anchored.startLine === draft.startLine && anchored.endLine === draft.endLine && anchored.changedCode === draft.changedCode) continue;
       updateDraft(target, draft.id, { startLine: anchored.startLine, endLine: anchored.endLine, changedCode: anchored.changedCode });
     }
-  }, [contentVersion, drafts, target, updateDraft]);
+  }, [contentVersion, drafts, latestRef, target, updateDraft]);
 
-  const selectionAnchorRef = React.useRef<Omit<CommentAnchorInput, 'startLine' | 'endLine'> | null>(null);
-  const movedSelectionRef = React.useRef<{ start: number; end: number } | null>(null);
   React.useEffect(() => {
-    const { lineSource, getCodeForRange: codeOf, toStoreRange: storeRangeOf } = optionsRef.current;
+    const { lineSource, toStoreRange: storeRangeOf } = latestRef.current.options;
     const lines = selection ? lineSource?.(selection) : null;
-    const moved = movedSelectionRef.current;
-    movedSelectionRef.current = null;
-    if (!selection || !lines) {
-      selectionAnchorRef.current = null;
+    if (!selection || !lines) return;
+    if (!selectionAnchor) {
+      const anchor = anchorAt(selection);
+      updateShown((comment) => ({ ...comment, anchor }));
       return;
     }
     const range = normalizeLineRange(selection);
-    if (moved && moved.start === range.start && moved.end === range.end && selectionAnchorRef.current) return;
     const stored = normalizeStoreRange(storeRangeOf(range));
-    selectionAnchorRef.current = { code: codeOf(range), ...commentContext(lines, stored.startLine, stored.endLine) };
-  }, [selection]);
-  React.useEffect(() => {
-    const anchor = selectionAnchorRef.current;
-    const { lineSource, toStoreRange: storeRangeOf, onSelectionMoved } = optionsRef.current;
-    const lines = selection ? lineSource?.(selection) : null;
-    if (!selection || !anchor || !lines) return;
-    const range = normalizeLineRange(selection);
-    const stored = normalizeStoreRange(storeRangeOf(range));
-    const anchored = anchorComment(lines, { ...anchor, startLine: stored.startLine, endLine: stored.endLine });
+    const anchored = anchorComment(lines, { ...selectionAnchor, startLine: stored.startLine, endLine: stored.endLine });
     if (anchored.startLine === stored.startLine && anchored.endLine === stored.endLine) return;
-    movedSelectionRef.current = { start: anchored.startLine, end: anchored.endLine };
-    (onSelectionMoved ?? setSelection)({ ...range, start: anchored.startLine, end: anchored.endLine });
-  }, [contentVersion, selection]);
-
-  const reset = React.useCallback(() => {
-    setSelection(null);
-    setCommentText('');
-    setEditingDraftId(null);
-  }, []);
-
-  const cancel = React.useCallback(() => {
-    reset();
-  }, [reset]);
+    followingCodeRef.current = true;
+    try {
+      setSelection({ ...range, start: anchored.startLine, end: anchored.endLine });
+    } finally {
+      followingCodeRef.current = false;
+    }
+  }, [anchorAt, contentVersion, latestRef, selection, selectionAnchor, setSelection, updateShown]);
 
   const startEdit = React.useCallback((draft: InlineCommentDraft) => {
-    const draftRange = normalizeLineRange(fromDraftRange(draft));
-    setSelection(draftRange);
-    setCommentText(draft.text);
-    setEditingDraftId(draft.id);
-  }, [fromDraftRange]);
+    const { options: { fromDraftRange: rangeOf }, store, place, fieldsKey, target, targetKey } = latestRef.current;
+    if (!target || !targetKey) return;
+    const range = normalizeLineRange(rangeOf(draft));
+    const edit = { selection: range, text: draft.text, anchor: anchorAt(range), editing: { draftId: draft.id, target } };
+    changeCommentFields(store, fieldsKey, (current) => ({
+      place,
+      fresh: current.fresh?.text.trim() ? current.fresh : undefined,
+      edits: { ...current.edits, [targetKey]: edit },
+    }));
+  }, [anchorAt, latestRef]);
 
   const deleteDraft = React.useCallback((draft: InlineCommentDraft) => {
-    if (!target) return;
-    removeDraft(target, draft.id);
-    if (editingDraftId === draft.id) {
-      reset();
-    }
-  }, [editingDraftId, removeDraft, reset, target]);
+    if (target) removeDraft(target, draft.id);
+  }, [removeDraft, target]);
 
   const saveComment = React.useCallback((textToSave: string, rangeOverride?: TRange): boolean => {
     const targetRange = rangeOverride ?? selection;
@@ -186,15 +265,13 @@ export function useInlineCommentController<TRange extends LineRangeBase>(
       return false;
     }
 
-    if (editingDraftId && !useInlineCommentDraftStore.getState().getDrafts(target).some((draft) => draft.id === editingDraftId)) {
-      reset();
-      return true;
-    }
+    const openEdit = findShownEdit(store.getState().fields[fieldsKey], targetKey, drafts)?.editing?.draftId;
+    if (editingDraftId && openEdit !== editingDraftId) return true;
 
     const normalizedRange = normalizeLineRange(targetRange);
     const normalizedStoreRange = normalizeStoreRange(toStoreRange(normalizedRange));
     const code = getCodeForRange(normalizedRange);
-    const lines = optionsRef.current.lineSource?.(normalizedRange);
+    const lines = latestRef.current.options.lineSource?.(normalizedRange);
     const context = lines ? commentContext(lines, normalizedStoreRange.startLine, normalizedStoreRange.endLine) : null;
     const anchor = {
       contextBefore: context?.contextBefore,
@@ -202,10 +279,11 @@ export function useInlineCommentController<TRange extends LineRangeBase>(
       changedCode: undefined,
     };
 
-    const isNewComment = !editingDraftId;
-    const saved = editingDraftId
-      ? updateDraft(target, editingDraftId, {
+    const isNewComment = !openEdit;
+    const saved = openEdit
+      ? updateDraft(target, openEdit, {
         fileLabel,
+        diffFileKey,
         startLine: normalizedStoreRange.startLine,
         endLine: normalizedStoreRange.endLine,
         side: normalizedStoreRange.side,
@@ -213,11 +291,12 @@ export function useInlineCommentController<TRange extends LineRangeBase>(
         ...anchor,
         language,
         text: trimmedText,
-        origin: drafts.find((draft) => draft.id === editingDraftId)?.origin ?? origin,
+        origin: drafts.find((draft) => draft.id === openEdit)?.origin ?? origin,
       })
       : addDraft(target, {
         source,
         fileLabel,
+        diffFileKey,
         startLine: normalizedStoreRange.startLine,
         endLine: normalizedStoreRange.endLine,
         side: normalizedStoreRange.side,
@@ -232,21 +311,22 @@ export function useInlineCommentController<TRange extends LineRangeBase>(
       return false;
     }
 
-    reset();
+    cancel();
     if (isNewComment) {
       requestAnimationFrame(focusChatInput);
     }
     return true;
-  }, [addDraft, drafts, editingDraftId, fileLabel, getCodeForRange, language, origin, reset, selection, source, t, target, toStoreRange, updateDraft]);
+  }, [addDraft, cancel, diffFileKey, drafts, editingDraftId, fieldsKey, fileLabel, getCodeForRange, language, latestRef, origin, selection, source, store, t, target, targetKey, toStoreRange, updateDraft]);
 
   return {
     drafts,
     selection,
     setSelection,
     commentText,
+    commentImages: shown?.images,
     setCommentText,
     editingDraftId,
-    setEditingDraftId,
+    hasUnfinished,
     reset,
     cancel,
     startEdit,

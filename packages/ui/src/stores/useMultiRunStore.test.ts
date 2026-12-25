@@ -33,6 +33,7 @@ const membershipDirectories: Array<string | null> = [];
 const worktreeCreates: Array<{ directory: string | null; body: Metadata }> = [];
 const operationOrder: string[] = [];
 const dispatchedSessionIds: string[] = [];
+const dispatchedFiles = new Map<string, string[]>();
 const deletedSessionIds: string[] = [];
 const dispatchedParts = new Map<string, Array<{ text: string; synthetic: boolean }>>();
 const goalWrites: Array<{ sessionId: string; directory: string; objective: string; tokenBudget: number | null }> = [];
@@ -43,6 +44,7 @@ let createdCount = 0;
 let rejectNextMembership = false;
 let onCreate = () => {};
 let isGitRepository = false;
+let localBranches = ['main'];
 let waitForWorktreeSetup = false;
 let bootstrapReady = false;
 let releaseBootstrap = () => {};
@@ -107,6 +109,7 @@ environment.respond(async (url, init) => {
       if (rejectPromptFor === sessionId) return Response.json({ _tag: 'InvalidRequestError', message: 'prompt rejected' }, { status: 400 });
       operationOrder.push(`prompt:${sessionId}`);
       dispatchedSessionIds.push(sessionId);
+      dispatchedFiles.set(sessionId, z.array(z.object({ uri: z.string() })).parse(body.files ?? []).map(({ uri }) => uri));
       return Response.json({ data: {} });
     }
     if (action === 'synthetic') {
@@ -123,7 +126,7 @@ environment.respond(async (url, init) => {
     return Response.json({ projects: directories.map((path) => ({ directory: path, isGitRepository, root: '/repo', worktrees: [] })) });
   }
   if (url.pathname === '/api/git/status') return Response.json({ isClean: true, current: 'main', tracking: null, ahead: 0, behind: 0, files: [] });
-  if (url.pathname === '/api/git/branches') return Response.json({ current: 'main', all: ['main'], branches: { main: { name: 'main', current: true } } });
+  if (url.pathname === '/api/git/branches') return Response.json({ current: 'main', all: localBranches, branches: { main: { name: 'main', current: true } } });
   if (url.pathname === '/api/git/toplevel') return Response.json({ root: '/repo', prefix: '' });
   if (url.pathname === '/api/git/worktrees' && init?.method === 'POST') {
     worktreeCreates.push({ directory: url.searchParams.get('directory'), body });
@@ -196,10 +199,12 @@ beforeEach(async () => {
   );
   membershipDirectories.length = registeredDirectories.length = worktreeCreates.length = operationOrder.length = dispatchedSessionIds.length = deletedSessionIds.length = goalWrites.length = clearedGoals.length = 0;
   dispatchedParts.clear();
+  dispatchedFiles.clear();
   sessions.clear();
   objectiveFiles.clear();
   rejectGoalFor = rejectPromptFor = null;
   createdCount = 0;
+  localBranches = ['main'];
   rejectNextMembership = isGitRepository = waitForWorktreeSetup = bootstrapReady = false;
   onCreate = () => {};
   bootstrapGate = new Promise<void>((resolve) => { releaseBootstrap = resolve; });
@@ -213,6 +218,27 @@ afterEach(async () => {
 environment.cleanup(() => { loader.dispose(); childStores.disposeAll(); });
 
 describe('useMultiRunStore', () => {
+  test('parallel dispatch preserves disk video sizes for shared and per-group attachments', async () => {
+    const previous = useConfigStore.getState().getModelMetadata;
+    useConfigStore.setState({ getModelMetadata: (providerId, id) => ({ providerId, id, modalities: { input: ['text', 'video'] } }) });
+    const clip = (filename: string) => ({ filename, mime: 'text/plain', url: `file:///repo/${filename}`, size: 1024 });
+    try {
+      await useMultiRunStore.getState().createMultiRun({
+        name: 'Watch clips', isolateRuns: false, files: [clip('shared.mp4')],
+        groups: [{ prompt: 'Watch clips', files: [clip('group.mp4')], models: [
+          { providerID: 'google', modelID: 'gemini' }, { providerID: 'openrouter', modelID: 'gemini' },
+        ] }],
+      });
+      await settleDispatch();
+      const direct = dispatchedFiles.get('ses_multirun') ?? [];
+      expect(direct.filter((url) => url.startsWith('file:'))).toEqual(['file:///repo/shared.mp4', 'file:///repo/group.mp4']);
+      const fallback = dispatchedFiles.get('ses_multirun_2') ?? [];
+      expect(fallback).toHaveLength(2);
+      for (const url of fallback) expect(atob(url.split(',')[1])).toContain('1024 bytes');
+    } finally {
+      useConfigStore.setState({ getModelMetadata: previous });
+    }
+  });
   test('registers created sessions without waiting for a sidebar refresh', async () => {
     expect((await run())?.sessionIds).toEqual(['ses_multirun']);
     expect(upsertedSessions().map((session) => session.id)).toEqual(['ses_multirun']);
@@ -268,6 +294,12 @@ describe('useMultiRunStore', () => {
     expect(upsertedSessions()[0]?.directory).toBe('/repo-worktrees/fix-thing');
     expect(registeredDirectories).toEqual([{ sessionID: 'ses_multirun', directory: '/repo-worktrees/fix-thing' }]);
     expect(useSessionUIStore.getState().worktreeMetadata.get('ses_multirun')?.path).toBe('/repo-worktrees/fix-thing');
+  });
+  test('a run again under the same title gets branches of its own', async () => {
+    isGitRepository = true;
+    localBranches = ['main', 'fix-thing/p-model-0', 'fix-thing-2/p-model-0'];
+    expect((await run(true))?.failedCount).toBe(0);
+    expect(worktreeCreates.map((entry) => entry.body.branchName)).toEqual(['fix-thing-3/p-model-0']);
   });
   test('waits for isolated worktree bootstrap when setup wait is enabled', async () => {
     isGitRepository = waitForWorktreeSetup = true;

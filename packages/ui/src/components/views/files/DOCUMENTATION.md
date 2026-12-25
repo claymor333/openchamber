@@ -55,7 +55,14 @@ as a preview, a double-click as a pinned tab (`openContextFileAtLine` with
 `preview`), and a card drags into the chat like a name result. The hook
 (`useFileContentSearch`) sends the debounced query with the tree's hidden and
 gitignored settings, aborts the request a new query replaces so the server ends
-its ripgrep process, and never lets a late answer land. "Showing the first N
+its ripgrep process, and never lets a late answer land. An answer belongs to
+the directory it was asked in: the render that changes the directory already
+returns no hits from the old one. The standalone
+find-in-files palette (`FileContentSearchPalette`, `mod+k f`) uses the same
+hook with its own scope toggles. It starts with `.gitignore` respected and hidden
+entries skipped, and the user can include either per search, so a search from
+the main window never scans build output or dependency trees by default.
+"Showing the first N
 matches" follows the list when the server's limit was hit, and the row says so
 when the server stopped at its deadline, when the regular expression is invalid
 (with ripgrep's reason), when the server has no ripgrep, or when the search
@@ -77,8 +84,9 @@ search results of another folder or query, a failed search, and a cleared
 search's rows still on screen are not the list. The context panel passes actual
 visibility, including the panel's open state, its active tab, and the editor
 toggle, to each file surface.
-Hidden surfaces retain drafts, loaded content and scroll state. They stop
-directory and file metadata polling; reopening checks freshness once before
+Hidden surfaces retain drafts, loaded content and scroll state. Unfinished
+comments outlive the surface itself (`lib/unfinishedComments.ts`). Hidden
+surfaces stop directory and file metadata polling; reopening checks freshness once before
 normal polling resumes. The visible open file is watched by OpenCode
 (`lib/watchedFiles.ts`, OpenCode 2.2): its `filesystem.changed` event starts
 the same freshness check at once, and the check otherwise runs every 30
@@ -109,6 +117,15 @@ file opened through a symlinked folder or as a symlink itself would otherwise
 look like a new file on every poll and never reload after an external write
 (`fileStatSnapshotForRequestedPath`). Pruning stale open paths
 (`removeUnselectedOpenPath`) never removes the path on screen.
+
+Saving the open file from the text editor never reloads it. The watch reports the save's own
+write, and the check it starts skips a file with unsaved changes, so the save
+records the written file's size and time before it marks the file saved; a
+check that answers after that sees no change. Recording them afterwards in the
+background saves one round trip but leaves a gap where a check compares the new
+file with the old stat: above 200 KB the check compares only size and time, so
+the file was read again and the editor remounted, lost focus and dropped the
+keys typed meanwhile, on every autosave where the watch answered first.
 
 A pending line jump (`pendingFileNavigationStep`) selects its file only until
 that file has been on screen. If the user then switches tabs while it loads,
@@ -172,6 +189,21 @@ so a tooltip per button would keep a root per file. `DelegatedTooltip`
 carrying `data-row-tooltip`. The sidebar tree keeps a tooltip per row because it
 mounts only the rows in view.
 
+### Why both file trees build their row menu from one component
+
+The tree in the Files tab (`layout/sidebarFilesTree`) and the tree on mobile
+(`view/FileRow.tsx`) mount rows differently, but a row's menu is the same list
+of actions in the same order. Each tree used to build its own list, and they
+drifted: mobile listed Copy relative path and the Files tab did not. Both now
+render `FileTreeRowMenuItems`, which takes the item, separator and submenu
+elements of the menu library the tree opened (a dropdown for the row's button,
+a context menu for right-click), and the tree's own callbacks for rename,
+delete and upload. The actions that need a desktop app decide inside it.
+
+Each tree calls `useInitializeOpenInApps` when it mounts. It can be the only
+thing in its window that lists installed apps, and a scan started by opening
+the submenu would add items under the pointer.
+
 ### Why the end lane paints the row's colour under a mask
 
 The fade has to cover the name with exactly the colour of the row behind it,
@@ -179,6 +211,17 @@ which is a translucent hover or selection fill over the pane. Fading the
 fill and the pane colour as separate gradients darkened the middle of the
 fade on a selected row. The lane paints the composed colour solid and a mask
 fades it in as a whole.
+
+### Why Reveal in Finder asks the server and not the app's own computer
+
+Revealing opens the file manager on the machine that runs the server, so
+`hooks/useFileReveal.ts` offers it only when that is also the computer the app
+runs on: not a browser client, not a `/nodes/…` or `/spaces/…` location, and in
+the desktop app neither an SSH-forwarded runtime nor a connection to another
+machine. The server also reports whether it has a file manager
+(`GET /api/fs/reveal`), as the project list already asks it: a server without one
+would answer with an error, so the item stays hidden and its label names the
+manager the server reports rather than the one the app's own system would use.
 
 ## Opening and closing a folder
 
@@ -214,7 +257,8 @@ The sidebar tree and the phone browser re-list folders when the agent changed
 them, with no watcher and no timer: an idle client sends nothing. OpenCode 2.x
 has no file events (`filesystem.changed` covers the repository HEAD only), so
 `lib/fileTreeChanges.ts` derives changes from what the event stream already
-carries, fed from `sync-context` and the revert actions:
+carries, fed from `sync-context` and the revert actions, and takes the app's own
+changes from the open file's menu:
 
 - a finished `write` or `patch` names its files, so only their parent folders
   change (`toolListingChanges` in `lib/opencode/tools.ts`; `edit` never
@@ -225,15 +269,20 @@ carries, fed from `sync-context` and the revert actions:
   list (snapshots off, not a Git repository, a failed step) is an unknown
   change. The snapshot skips Git-ignored files and untracked files over 2 MB;
 - a finished user shell command, staging a revert and clearing one are
-  unknown changes.
+  unknown changes;
+- a rename or delete confirmed from the open file's menu names its paths (old
+  and new for a rename). The desktop `FilesView` has no tree of its own to
+  refresh, so `useFileOperations` reports the change here and the sidebar tree
+  re-lists the parent folder.
 
 `useFileTreeChanges` collects changes for two seconds after the first one and
 delivers them as one batch, so a surface re-lists at most once per two seconds
 however fast the agent works; it holds the batch while the window is hidden.
 A folder whose last listing had more than 1000 entries
-(`AUTO_RELIST_MAX_ENTRIES`) is never re-listed on its own, because each
-re-list resends the whole listing; the refresh button and expanding it still
-read it. While a tree is hidden (a closed panel or tab, the phone drawer) it
+(`AUTO_RELIST_MAX_ENTRIES`) is never re-listed for the agent's changes, because
+each re-list resends the whole listing; the refresh button and expanding it still
+read it, and so does the user's own rename or delete (`byUser`), which happens
+once and must show. While a tree is hidden (a closed panel or tab, the phone drawer) it
 holds the changes and delivers them when it shows again; the phone browser
 keeps the listing if that reload fails. Reopening the sidebar tree re-lists
 nothing else unless it stayed hidden for 30 seconds or more
@@ -290,7 +339,8 @@ the pointer; a zoomed image larger than the viewer pans by mouse drag;
 edges, and the arrow keys while the image is at fit, show the previous and
 next image of the same folder, see below),
 `PdfArtifact` (a frame where the runtime has a PDF viewer; elsewhere pages
-drawn by pdf.js, see below), `MediaArtifact` (native audio/video
+drawn by pdf.js at fit width, zoomed by −, percentage, + and Fit controls,
+Ctrl/⌘ + wheel or a two-finger pinch, see below), `MediaArtifact` (native audio/video
 element, duration and dimensions once metadata loads, a stated failure when
 the runtime cannot decode the codec), `FontArtifact` (a specimen under a
 throwaway `FontFace` family removed when the tab closes), `TableArtifact`
@@ -432,16 +482,19 @@ PDF, audio, video and fonts through `runtimeFetch` into an object URL: the
 browser cannot attach those headers to a URL it loads, the Android WebView
 blocks an `http:` media address from its `https://localhost` page as mixed
 content, and such a URL never enters the relay tunnel. The same test
-(`runtimeAssetsNeedFetch`) sends chat images through `runtimeFetch`. Reads retain at
-most the existing 10 MiB file-open limit and have a 30-second deadline. A
+(`runtimeAssetsNeedFetch`) sends chat images and videos through `runtimeFetch`. Reads retain at
+most the existing 10 MiB file-open limit and have a 30-second deadline. The
+chat video player passes a larger `maxBytes`, and the deadline grows with it. A
 file, revision or runtime change aborts the old read and revokes its URL;
-unmount does the same. Failed reads show the existing error without falling
+unmount does the same. An oversized audio or video file shows the limit
+and a Download action. `tooLarge` belongs to the current request and clears
+on a new selection. Other failures show the existing error without falling
 back to an unauthenticated browser URL. Playback seeks within the downloaded
 file and needs no URL-token renewal. Other runtimes keep streamed byte ranges.
 
 `useRawAssetUrl` makes that URL once per file, revision and runtime and holds
-it, so the shared token rotating never touches an open preview: a PDF stays
-on its page, a player keeps playing, a font stays registered. The server
+it across token rotations and language changes: a PDF stays on its page,
+a player keeps playing, a font stays registered. The server
 checks the token when a request starts, so a held URL keeps working for the
 document it already loads. A player asks for more ranges later, and one asked
 for after the token expired gets a 401; `MediaArtifact` then asks `renew` for
@@ -449,7 +502,9 @@ a URL with a fresh token and resumes at the same position, speed and play
 state. One
 renewal per ten seconds; a renewal that returns the same URL, or fails, shows
 "cannot be played". A file changed on disk bumps the revision, which gives the
-preview a new URL and loads the new bytes.
+preview a new URL and loads the new bytes. Changing the file path or media
+source resets the player, including failures and pending retries. Rotating
+only the URL token keeps the same player so it can resume.
 
 ### Why proxy-protected mobile previews buffer the file
 
@@ -494,9 +549,76 @@ polyfills that WebViews a few versions behind need, and the module and its
 worker are bundled assets imported on first use, never fetched from a CDN, so
 offline use and the VS Code CSP hold and nothing loads until a PDF opens there.
 It reads the file in one GET, because a Range request needs a CORS header the
-server does not allow to the Android app. There is no pinch zoom, and PDFs that
-need pdf.js's CMap, standard font or wasm data (CJK text without embedded
-fonts, JPEG 2000 images) may lose that text or image.
+server does not allow to the Android app. Pages zoom through the −,
+percentage, + and Fit controls, Ctrl/⌘ + wheel and a two-finger pinch. Fit is
+the floor and the steps run to six times fit, raised to the page's actual width
+when that is further, so the percentage chip can always reach it; when the pane
+widens enough that the ceiling drops below the current zoom, the shown zoom is
+clamped to it so + cannot shrink the page. Zoom updates the page box before the
+next wheel or pinch event measures the width, and the point under the pointer
+or fingers stays put: the page under it is found from the rounded page heights
+the stack lays out, and the scroller moves by screen-space deltas. The page
+keeps its last bitmap stretched over the new box until the render for the
+settled width lands, so a gesture never blanks it. A button step or a wheel
+notch is settled at once and repaints at the new width. A pinch is settled when
+the fingers lift: while two fingers are down the pages keep the bitmap drawn at
+the width the pinch started from, and each near page redraws once at the width
+the pinch ends on. The canvas is capped at eight million device pixels or 8192
+pixels on the long side, so a deep zoom, or fit on a wide high-density pane,
+stretches a smaller bitmap instead of allocating one the WebView refuses. The
+percentage and actual size use 96 CSS pixels per inch, the unit a PDF viewer's
+100% uses; because every page is drawn at one width the percentage follows the
+first page. `hooks/usePdfZoom.ts` holds the zoom state and the wheel and touch
+gestures.
+PDFs that need pdf.js's CMap,
+standard font or wasm data (CJK text without embedded fonts, JPEG 2000 images)
+may lose that text or image.
+
+### Why a pinch draws the pages once, when the fingers lift
+
+Every move of a pinch that changes the distance between the fingers changes the
+page width. Drawing each near page at every width restarted its pdf.js render
+on every move, and all but the last of those draws served a width the next move
+replaced. On the Android 17 emulator, with WebView 145, an 8-page PDF and a
+20-move pinch at about 7 moves per second, that was 40 to 45 render starts and
+185 to 244 million canvas pixels, with the canvas size written 290 to 322
+times. Those pinches had 6 to 16 long tasks and 7 to 17 frames over 50 ms.
+
+`usePdfZoom` publishes `rasterWidth` next to `pageWidth`. While two fingers are
+down it holds the width the pinch started from, `PdfPageCanvas` draws at it, and
+the box follows the fingers. The hold ends when a finger lifts, a third finger
+lands, the touch is cancelled or the view unmounts, and each near page then
+draws once at the width the pinch ended on. A page that comes near during the
+pinch draws once at the held width, so it is not left blank. A button step and a
+wheel notch hold nothing and still repaint per step. A timer that waits for the
+fingers to pause would draw in every pause and hold the sharp page back after
+the lift, so the hold ends on the touch events. A finger that started outside
+the page list, on the toolbar, can lift without the list hearing of it, so a
+move that shows any other number of fingers than two ends the hold as well.
+
+With the hold, the same pinches started 0 or 1 renders and wrote the canvas
+size 16 to 18 times. A pinch-out had at most one long task, 60 ms, and no pinch
+had more than 3 frames over 50 ms. After the lift, 2 or 3 draws totalling 4 to
+16 million pixels made the text sharp within 131 ms; six of twelve pinch-outs
+had one long task of 52 to 70 ms in that time.
+
+### Why a changed PDF keeps its place
+
+A built-in PDF frame keeps its page inside its own document and the page
+around it can neither read nor set that state; loading a new address resets the
+frame to page 1. When the PDF on disk changes, `useFileAssets` holds the
+requested revision at the loaded one. The reload notice sits outside the
+frame so its search and print controls stay reachable. Reload and reopening
+both request the latest revision and start at page 1. If a previously seen
+file disappears while it is being replaced, the frame stays mounted and its
+return counts as a change even when the metadata matches. A failed asset
+request releases the hold so Retry requests the latest revision.
+
+The pdf.js preview refreshes automatically and restores scroll after the new
+page sizes and fit width are known. The browser clamps the restored offset to
+the new bounds once so later zoom and resize can move it normally. Scroll and
+zoom survive a close and reopen in memory only when the runtime, project root
+and file path identify the same file.
 
 ### Why table, data and office previews load on first use
 
@@ -509,8 +631,8 @@ the whole `FilesView` import and the app-wide boundary replaced the window
 with "Something went wrong". Now such a failure shows "Preview unavailable" in
 that file's pane, and the tree, the text editor and other previews keep
 working. The artifacts use plain `React.lazy` here, not `lazyWithChunkRecovery`:
-that helper reloads the window, which drops the user's place and cannot bring
-back a quarantined file. `React.lazy` keeps a failed import, so these previews
+that helper renders a missing view as nothing, and this pane has its own
+"Preview unavailable" message for it. `React.lazy` keeps a failed import, so these previews
 stay unavailable until the window reloads; on the web that includes a tab left
 open across a server update, which needs the reload anyway. Swapping in a
 fresh `React.lazy` when the import fails made React retry at once and spin in
@@ -559,9 +681,36 @@ An empty last column takes what is left of a wide pane. Without it the browser
 stretches every column past its width, and a drag starts from a width the column
 does not hold, so its edge jumps away from the pointer.
 
-A CSV edit replaces one field in the text (`setDelimitedField`, with the same
+A CSV edit replaces its fields in the text (`setDelimitedFields`, with the same
 separator `resolveDelimiter` gave the table) and goes through
-the editor's draft, so it saves and guards like typing. A workbook edit goes
+the editor's draft, so it saves and guards like typing. CSV undo and redo
+(`tableHistory.ts`) take back only the user's own edits, and these must stay
+true:
+
+- A change on disk reaches the open table as new text with the history kept.
+  The next undo leaves that change in place: while the text is still what the
+  step left, the step's saved text comes back as is, and otherwise the step is
+  made again on the newer text, cell by cell or row by row.
+- A cell that someone else changed since the step keeps their value, and so
+  does every cell of a row whose other cells changed: rows have no identity of
+  their own, so a row that moved on disk would otherwise take another row's
+  value. A row or column that no longer matches what the step removed or added
+  stays. A deleted column comes back only while nothing changed since, because
+  its values could land on rows that moved. A deleted row comes back at its old
+  index, which adds data and never overwrites it. A step with nothing left to
+  undo is dropped and the next one runs.
+- Many cells of one edit are one step, written in one pass over the text
+  (`setDelimitedFields`), so a large paste or clear, and its undo after a change
+  on disk, costs about one read of the file. When the new rows come after the
+  file's own rows and in row order, and the file does not end inside an open
+  quote, the text comes out as if the cells were written one at a time: a field
+  past a row's end gets the separators before it, a row skipped past the file's
+  end is a line of one separator, and an empty first field of a new row is a
+  blank line, which is no record. The cells of a row come in column order. Rows
+  past the end are written in row order, because an undo after a change on disk
+  can list them in the order of a sorted view.
+
+A workbook edit goes
 through `workbook/WorkbookSession`, and these must stay true:
 
 - A write changes only the cells it names. The archive keeps every other entry;
@@ -624,6 +773,17 @@ A `.csv` file is not always comma-separated. Spreadsheets in locales that use a 
 
 A `.tsv` path stays a hard hint for the tab and is not sniffed, because that extension names the separator itself. The separator belongs to the loaded file, not to the draft: `view/useTableDelimiter` reads it once per loaded source (the file revision, plus whether the path is `.tsv`) and hands the same value to the preview, the cell and row edits, and the XLSX export. An edit can write a field that reads differently under another separator (a semicolon file accepts an unquoted comma), so sniffing the draft would move the column boundaries mid-edit; a save and a rename or move of the open file keep the separator, a reload or another file reads it again. The sniffer lives apart from `delimitedText.ts` so the view hooks can hold it without importing the lazily loaded parser.
 
+### Why CSV undo keeps changes and not just snapshots of the text
+
+The table stays mounted when the file changes on disk, so the agent's edits
+arrive in the middle of the user's history. An undo stack of whole-file texts put
+back a copy from before the agent wrote, and autosave then wrote that over the
+agent's change. Clearing the history on a change from disk would be safe but
+would leave the user with no undo while an agent works on the file. So each step
+keeps what it changed (cells with their old and new values, a row's text, a
+column's fields) next to the texts before and after it. The saved text is still
+used when nothing changed since, which keeps plain undo exact to the byte.
+
 ### Large tables
 
 `documentHost.ts` holds everything that parses a table or workbook, behind one
@@ -634,9 +794,11 @@ write, so the app never does that itself: it holds the sheet's text for the grid
 and small notes about its cells. These must stay true:
 
 - Rows cross in chunks (`CHUNK_ROWS`), so receiving them never blocks a frame.
-- An edit answers with the cells it changed (`CellPatch`), and a sheet is laid
-  out again only when one falls outside the grid or on its spare edge. What was
-  typed shows at once; the answer or a new layout replaces it.
+- An edit answers with the cells it changed (`CellPatch`) and, for every sheet,
+  its row count and the last row with data its grid shows (`SheetRows`). A
+  sheet is laid out again only when a changed cell falls outside the grid or on
+  its spare edge. What was typed shows at once; the answer or a new layout
+  replaces it.
 - One worker lives for the app, because `cellTraces` does: unseen marks outlast a
   preview. A book past `MAX_TRACED_CELLS` keeps no marks, since they copy every cell.
 - The grid draws only the columns near the view from `COLUMN_WINDOW_MIN` columns
@@ -683,6 +845,20 @@ every column can exceed CSS limits and collapse the table to its drawn cells.
 - A capped CSV has no spare editable row because that row would overwrite a
   record omitted from the preview. An empty loading draft does not replace the
   change-trace baseline.
+- A paste writes past the grid's last row only when the file has no row after
+  it. In a capped CSV, or a sheet whose last shown row comes before its last row
+  with data, the lines past the grid are dropped, since they would land on rows
+  the grid omits. A workbook paste decides this only when its turn in the queue
+  comes, against the `SheetRows` of the last change, because an edit queued
+  before it can add rows after the grid it was aimed at or, as an undo, free
+  them. A row past the grid takes a pasted line only when it lies past the
+  sheet's data or a paste in the same view added it after the grid was laid
+  out, and only while the updated grid shows it or no data follows. Undo takes
+  a paste's added rows back out of that set and Redo puts them back. So a row
+  that held data, hidden from the grid or brought back by an Undo, is never
+  overwritten, a second paste under a small sheet lands whole, and rows the cap
+  leaves out are dropped.
+- That check covers rows past the grid only. The copies an ODS repeat holds past the 1,000 it expands never enter the grid, and an edit drops the cells that land on them (*Workbook round-trip invariants*).
 
 ### Why workbook operations share a queue and not independent promises
 
@@ -697,6 +873,7 @@ authoritative sheet because the optimistic typed values are already visible.
   Readers keep these counts independently of capped ODS repeat expansion and grid
   rows. Empty ODS padding does not extend them, and successful edits adopt the
   counts from the read-back document.
+- An ODS repeat expands into at most 1,000 copies. The copies after those (`unreadRows`, listed in row order) stay out of the grid, its spare row included, and an edit drops the cells that land on them, because the view never read what they hold.
 - Undo restores stored cell values directly. Re-parsing their display text
   could turn a text value such as `00123` into a number.
 - SpreadsheetML parts normalize namespace prefixes on open, so reading and
@@ -1108,7 +1285,9 @@ otherwise, in the line endings the file was loaded with. It takes one snapshot
 and marks its version saved after the write; `markSaved` clears the dirty flag
 at once and the frame's answer to `file-saved` sets it again when edits landed
 during the write. A canvas that went away with its extension clears the flag
-instead of keeping autosave writing. The frame's `edited` notices hold
+instead of keeping autosave writing, and so does one whose editor unmounts:
+its edits are gone with the frame, and a flag left behind would mark the next
+file unsaved and write it back. The frame's `edited` notices hold
 autosave's timer back until the canvas has been quiet for the full delay.
 
 A canvas never mounts over a draft it cannot take (`shouldShowFileCanvas`): a

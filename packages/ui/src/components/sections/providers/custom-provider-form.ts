@@ -1,31 +1,28 @@
 import { z } from 'zod';
+import type { I18nKey, I18nParams } from '@/lib/i18n';
 import { editableCapabilities, resolveDiscoveredCapabilities } from './model-capabilities';
 import type { Model } from '@/lib/opencode/model';
 import type { CustomProviderIcon } from '@/lib/customProviderIcons';
 import type { DiscoveredModel } from './discovered-model';
 import { storedCapabilitiesSchema, storedCostSchema, storedLimitSchema, storedVariantsSchema, type InheritedCanonical, type StoredCost, type StoredProviderSource } from './stored-provider-entry';
+import {
+  CUSTOM_PROVIDER_PROTOCOLS, NATIVE_CUSTOM_PROVIDER_PACKAGES, keptLivePackage, keptStoredPackage, knownProtocolOf,
+  packageForSave, protocolFromPackage, type CustomProviderProtocol,
+} from './custom-provider-package';
 import { modelNumberConfig, modelNumberErrors, declaredPriceFields, NO_PRICES, readStoredPrices, type ModelNumberErrors, type ModelPrice, type ModelPrices } from './model-numbers';
 
 export { storedProviderEntrySchema, type StoredProviderSource } from './stored-provider-entry';
 export { modelDiscoveryErrorSchema, modelDiscoveryResponseSchema, type DiscoveredModel } from './discovered-model';
+export { CUSTOM_PROVIDER_PROTOCOLS } from './custom-provider-package';
 
-
-export const CUSTOM_PROVIDER_PROTOCOLS = {
-  'openai-chat': 'aisdk:@ai-sdk/openai-compatible',
-  'openai-responses': 'aisdk:@ai-sdk/openai',
-  'anthropic-messages': 'aisdk:@ai-sdk/anthropic',
-} as const;
-export type CustomProviderProtocol = keyof typeof CUSTOM_PROVIDER_PROTOCOLS;
-export type CustomProviderPackage = (typeof CUSTOM_PROVIDER_PROTOCOLS)[CustomProviderProtocol]
-  | keyof typeof NATIVE_CUSTOM_PROVIDER_PACKAGES;
 export const CUSTOM_PROVIDER_ID = '__custom_provider__';
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9-_]*$/;
 const BASE_URL_PATTERN = /^https?:\/\//;
 const ENV_KEY_PATTERN = /^\{env:([^}]+)\}$/;
 
-export type CustomProviderTranslator = (
-  key: string,
-  vars?: Record<string, string | number | boolean>,
+type CustomProviderTranslator = (
+  key: I18nKey,
+  vars?: I18nParams,
 ) => string;
 
 type ModelVariantConfig = Model['variants'][number];
@@ -34,6 +31,9 @@ export type ModelVariantOverlay = Omit<ModelVariantConfig, 'id'>;
 export type ModelRow = {
   row: string;
   id: string;
+  savedID?: string;
+  providerModelID?: string;
+  savedLimit?: { context?: number; output?: number };
   name: string;
   contextWindow: string;
   maxOutputTokens: string;
@@ -74,12 +74,13 @@ export type ClientCertificateFields = {
 };
 
 export type CustomProviderFormState = {
+  discovery?: StoredProviderSource['discovery'] | null;
   providerID: string;
   name: string;
   icon: CustomProviderIcon | null;
   logo: File | 'removed' | null;
   protocol: CustomProviderProtocol;
-  package?: CustomProviderPackage;
+  package?: string;
   baseURL: string;
   apiKey: string;
   models: ModelRow[];
@@ -109,7 +110,8 @@ export type HeaderFieldErrors = {
 };
 
 export type CustomProviderConfig = {
-  package: CustomProviderPackage;
+  discovery?: StoredProviderSource['discovery'] | null;
+  package: string;
   name: string;
   canonical?: string | null;
   env?: string[];
@@ -125,10 +127,11 @@ export type StoredClientCertificate = { cert: string; key: string; passphrase?: 
 
 export type CustomProviderModelConfig = {
   modelID: string;
+  renamedFrom?: string;
   name: string;
   type?: string;
   variants?: ModelVariantConfig[];
-  limit?: { context?: number; output?: number };
+  limit?: { context?: number | null; output?: number | null };
   capabilities?: { tools?: boolean; input?: string[]; output?: string[] };
   cost?: ModelPrice | null;
 };
@@ -332,35 +335,6 @@ export const storedClientCertificateOf = (
   return stored;
 };
 
-const NATIVE_CUSTOM_PROVIDER_PACKAGES = {
-  '@opencode/ai/providers/openai-compatible': 'openai-chat',
-  '@opencode/ai/providers/openai-compatible/responses': 'openai-responses',
-  '@opencode/ai/providers/openai-compatible-responses': 'openai-responses',
-  '@opencode/ai/providers/openai': 'openai-responses',
-  '@opencode/ai/providers/openai/chat': 'openai-chat',
-  '@opencode/ai/providers/openai/responses': 'openai-responses',
-  '@opencode/ai/providers/anthropic': 'anthropic-messages',
-  '@opencode/ai/providers/anthropic-compatible': 'anthropic-messages',
-} as const;
-
-function isNativeCustomProviderPackage(pkg: string | undefined): pkg is keyof typeof NATIVE_CUSTOM_PROVIDER_PACKAGES {
-  return pkg !== undefined && Object.hasOwn(NATIVE_CUSTOM_PROVIDER_PACKAGES, pkg);
-}
-
-function protocolFromPackage(pkg: string | undefined): CustomProviderProtocol {
-  if (isNativeCustomProviderPackage(pkg)) return NATIVE_CUSTOM_PROVIDER_PACKAGES[pkg];
-  switch (pkg) {
-    case 'aisdk:@ai-sdk/openai':
-    case '@ai-sdk/openai':
-      return 'openai-responses';
-    case 'aisdk:@ai-sdk/anthropic':
-    case '@ai-sdk/anthropic':
-      return 'anthropic-messages';
-    default:
-      return 'openai-chat';
-  }
-}
-
 function parseEnvApiKey(apiKey: string): { env?: string; key?: string } {
   const trimmed = apiKey.trim();
   if (!trimmed) {
@@ -471,13 +445,14 @@ export function providerToCustomFormState(provider: ProviderLikeForCustomForm): 
 
   const models = modelEntries.length > 0
     ? modelEntries.map((model) => {
-        const id = typeof model?.modelID === 'string' && model.modelID
-          ? model.modelID
-          : (typeof model?.id === 'string' ? model.id : '');
+        const id = model.id ?? model.modelID ?? '';
         const savedVariants = readSavedVariants(model?.variants);
         return {
           row: nextRow(),
           id,
+          savedID: id || undefined,
+          providerModelID: model.modelID !== id ? model.modelID : undefined,
+          savedLimit: model.limit,
           name: typeof model?.name === 'string' ? model.name : id,
           contextWindow: model.limit?.context ? String(model.limit.context) : '',
           maxOutputTokens: model.limit?.output ? String(model.limit.output) : '',
@@ -545,6 +520,7 @@ export function providerToEditFormState(
     return {
       ...liveState,
       icon,
+      package: keptLivePackage(readPackage(live)),
       models: liveRows,
       tls: null,
       canonical: null,
@@ -558,12 +534,13 @@ export function providerToEditFormState(
     icon,
     logo: null,
     protocol: stored.package ? storedState.protocol : liveState.protocol,
-    package: isNativeCustomProviderPackage(stored.package) ? stored.package : undefined,
+    package: keptStoredPackage(stored.package),
     baseURL: storedState.baseURL || liveState.baseURL,
     apiKey: storedState.apiKey,
+    discovery: stored.discovery,
     models: stored.models && Object.keys(stored.models).length > 0
       ? storedState.models.map((model) => withInheritedCapabilities(model, liveRows.find((entry) => entry.id === model.id)))
-      : liveRows,
+      : stored.discovery ? [] : liveRows,
     headers: storedState.headers,
     tls: storedState.tls,
     canonical: storedState.canonical,
@@ -625,11 +602,17 @@ export function validateCustomProvider(input: ValidateCustomProviderInput): Vali
     return { id: modelIdError, name: modelNameError, ...modelNumberErrors(model, input.t) };
   });
 
-  const modelsValid = modelErrors.every((entry) => Object.values(entry).every((message) => !message));
+  const modelsValid = (Boolean(input.form.discovery) || modelErrors.length > 0)
+    && modelErrors.every((entry) => Object.values(entry).every((message) => !message));
+  const packageToSave = packageForSave(input.form.package, input.form.protocol);
+  const newVariantOverlay = (id: string): ModelVariantOverlay =>
+    knownProtocolOf(packageToSave) ? customVariantOverlay(input.form.protocol, id) : {};
   const modelConfig = Object.fromEntries(
     input.form.models.map((model) => {
-      const modelID = model.id.trim();
+      const key = model.id.trim();
+      const modelID = model.providerModelID || key;
       const entry: CustomProviderModelConfig = { modelID, name: model.name.trim() };
+      if (model.savedID && model.savedID !== key) entry.renamedFrom = model.savedID;
       if (model.type) entry.type = model.type;
       Object.assign(entry, modelNumberConfig(model));
       const capabilities: NonNullable<CustomProviderModelConfig['capabilities']> = {};
@@ -641,10 +624,10 @@ export function validateCustomProvider(input: ValidateCustomProviderInput): Vali
       if (variantIDs.length > 0 || model.savedVariants !== undefined) {
         entry.variants = variantIDs.map((id) => ({
           id,
-          ...(model.savedVariants?.[id] ?? customVariantOverlay(input.form.protocol, id)),
+          ...(model.savedVariants?.[id] ?? newVariantOverlay(id)),
         }));
       }
-      return [modelID, entry];
+      return [key, entry];
     }),
   );
 
@@ -713,8 +696,8 @@ export function validateCustomProvider(input: ValidateCustomProviderInput): Vali
       apiKey: key,
       ...(!env && !key ? { keepsStoredCredential: true } : {}),
       config: buildCustomProviderConfig({
-        protocol: input.form.protocol,
-        package: input.form.package,
+        discovery: input.form.discovery,
+        package: packageToSave,
         name,
         env,
         baseURL,
@@ -733,9 +716,18 @@ function logoPlanOf(logo: CustomProviderFormState['logo']): CustomProviderLogoPl
   return { kind: 'upload', file: logo };
 }
 
+export function withPickedProtocol(form: CustomProviderFormState, protocol: CustomProviderProtocol): CustomProviderFormState {
+  return {
+    ...form,
+    protocol,
+    package: knownProtocolOf(form.package) ? form.package : undefined,
+    models: form.models.map((row) => (row.savedVariants ? { ...row, savedVariants: {} } : row)),
+  };
+}
+
 function buildCustomProviderConfig(input: {
-  protocol: CustomProviderProtocol;
-  package?: CustomProviderPackage;
+  discovery?: CustomProviderConfig['discovery'];
+  package: string;
   name: string;
   env?: string;
   baseURL: string;
@@ -745,14 +737,13 @@ function buildCustomProviderConfig(input: {
   models: Record<string, CustomProviderModelConfig>;
 }): CustomProviderConfig {
   const config: CustomProviderConfig = {
-    package: input.package && protocolFromPackage(input.package) === input.protocol
-      ? input.package
-      : CUSTOM_PROVIDER_PROTOCOLS[input.protocol],
+    package: input.package,
     name: input.name,
     settings: { baseURL: input.baseURL },
     models: input.models,
   };
   if (input.tls !== undefined) config.settings.tls = input.tls;
+  if (input.discovery !== undefined) config.discovery = input.discovery;
   if (input.canonical !== undefined) config.canonical = input.canonical;
   if (input.env) config.env = [input.env];
   if (Object.keys(input.headers).length > 0) config.headers = input.headers;

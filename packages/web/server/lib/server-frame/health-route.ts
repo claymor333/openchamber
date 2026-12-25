@@ -7,7 +7,8 @@ export interface HealthRouteDependencies {
   resolveServerId: () => Promise<string | null>;
   openchamberVersion: string;
   runtimeName: string;
-  compatibility: object;
+  compatibility?: object;
+  getCompatibility?: () => object | Promise<object>;
   isLocalPeer: (req: Request) => boolean;
 }
 
@@ -48,6 +49,7 @@ const publicHealthSchema = z.object({
   openCodeSecureConnection: z.boolean().optional().catch(undefined),
   openCodeAuthSource: z.string().nullable().catch(null),
   opencodeBinarySource: z.literal('shared-service').optional().catch(undefined),
+  openCodeProxy: z.object({ state: z.string(), nodeVersion: z.string().nullable().optional() }).nullable().catch(null),
   lastOpenCodeError: z.string().nullable().catch(null).transform(summarizeStartError),
   lastOpenCodeHealthFailure: z.object({
     class: z.enum(['timeout', 'connection_refused', 'connection_reset', 'invalid_response', 'error']).catch('error'),
@@ -59,7 +61,7 @@ const publicHealthSchema = z.object({
   }).nullable().catch(null),
 });
 
-export const registerHealthRoute = ({ app, getHealthSnapshot, resolveServerId, openchamberVersion, runtimeName, compatibility, isLocalPeer }: HealthRouteDependencies) => {
+export const registerHealthRoute = ({ app, getHealthSnapshot, resolveServerId, openchamberVersion, runtimeName, compatibility = {}, getCompatibility = () => compatibility, isLocalPeer }: HealthRouteDependencies) => {
   app.get('/health', async (req, res) => {
     const serverId = await resolveServerId();
     const identity: Record<string, string> = {};
@@ -69,7 +71,7 @@ export const registerHealthRoute = ({ app, getHealthSnapshot, resolveServerId, o
       timestamp: new Date().toISOString(),
       openchamberVersion,
       runtime: runtimeName,
-      compatibility,
+      compatibility: await getCompatibility(),
       ...identity,
     };
     const snapshot = getHealthSnapshot();

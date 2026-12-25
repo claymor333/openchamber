@@ -170,12 +170,46 @@ test('a root repository offers its nested repositories and keeps its selection (
     expect(useGitStore.getState().nestedRepoSelection.has(root)).toBe(false);
     expect(useGitStore.getState().staleClearedSelections.get(root)?.has(app)).toBe(true);
     expect(current().unreadable).toBeNull();
+
+    // The rail reads every checkout together. A batch of failed probes must
+    // not cause a selection and a recovery render per checkout (#8674).
+    const failed = Array.from({ length: 64 }, (_, index) => `${root}/repo-${index}`);
+    await update(() => {
+      const directories = new Map(useGitStore.getState().directories);
+      const unreadable = directories.get(app);
+      const missing = directories.get(root);
+      if (!unreadable || !missing) throw new Error('Missing probe results');
+      failed.forEach((path, index) => directories.set(path, index % 2 ? unreadable : missing));
+      useGitStore.setState({ directories, nestedReposByRoot: new Map([[root, found(failed)]]) });
+    });
+    expect(current().gitDirectory).toBe(root);
+    expect(current().repositoryOptions).toEqual(failed);
+    await update(() => seedDirectory(failed[63], false));
+    expect(current().gitDirectory).toBe(failed[63]);
+
     await update(() => {
       const directories = new Map(useGitStore.getState().directories);
       const rootState = directories.get(root);
       if (rootState) directories.set(root, { ...rootState, isGitRepo: null, repoUnreadable: 'fatal: detected dubious ownership' });
       useGitStore.setState({ directories });
     });
+    expect(current().unreadable).toEqual({ directory: root, message: 'fatal: detected dubious ownership' });
+
+    // A repository the user picked under that root shows its own content once
+    // it reads as one; until then, and back at the root, the root's error stays.
+    await update(() => useGitStore.getState().selectNestedRepo(root, lib));
+    expect(current().gitDirectory).toBe(lib);
+    expect(current().unreadable).toEqual({ directory: root, message: 'fatal: detected dubious ownership' });
+    expect(current().repositoriesKnown).toBe(false);
+    await update(() => seedDirectory(lib, false));
+    expect(current().gitDirectory).toBe(lib);
+    expect(current().unreadable).toBeNull();
+    // Surfaces wait for this answer to open a file, and the root gives none.
+    expect(current().repositoriesKnown).toBe(true);
+    expect(current().repositoryOptions).not.toContain(root);
+    await update(() => useGitStore.getState().selectNestedRepo(root, root));
+    expect(current().repositoriesKnown).toBe(false);
+    expect(current().gitDirectory).toBe(root);
     expect(current().unreadable).toEqual({ directory: root, message: 'fatal: detected dubious ownership' });
   } finally {
     await act(async () => { reactRoot.unmount(); });

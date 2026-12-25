@@ -12,6 +12,7 @@ import { execGit } from './bridge-git-process-runtime';
 import { createMagicPromptService, repositoryOfGitResult, workspaceProjectsOf } from './magic-prompts';
 import { createWorktreeRegistry } from '../../web/server/lib/git/worktree-registry.js';
 import { withSettingsFileLock } from '../../web/server/lib/settings/settings-lock.js';
+import { resetUnmarkedChangesView } from '../../web/server/lib/settings/settings-changes-view.js';
 import { publishSettingsFile } from '../../web/server/lib/settings/settings-publication.js';
 import { resolveWorkspaceFolders } from './workspaceResolver';
 import { dropUnorderedSessionCostChanges } from './settings-session-cost';
@@ -30,6 +31,7 @@ import {
   type PreferenceFields,
   VSCODE_SETTINGS_SURFACE,
 } from './settings-files';
+import { parseJsonFileText } from '../../web/server/lib/shared/json-values.js';
 
 const SETTINGS_KEY = 'openchamber.settings';
 const OPENCHAMBER_SHARED_SETTINGS_PATH = path.join(os.homedir(), '.config', 'openchamber', 'settings.json');
@@ -144,7 +146,7 @@ export const loadSkillBody = async (
   if (skill.path !== BUILT_IN_SKILL_LOCATION || skill.content || !apiUrl) return skill;
   const route = `/api/experimental/skill/${encodeURIComponent(skill.id ?? skill.name)}/file/SKILL.md`;
   if (await checkOpenCodeDirectoryTrust(workingDirectory, { path: route, trust })) return skill;
-  const headers = new Headers(ctx?.manager?.getOpenCodeAuthHeaders());
+  const headers = new Headers(ctx?.manager?.getOpenCodeAuthHeaders(apiUrl));
   if (workingDirectory) headers.set('x-opencode-directory', encodeURIComponent(workingDirectory));
   try {
     const response = await fetch(new URL(route, apiUrl).toString(), { headers, signal: AbortSignal.timeout(8_000) });
@@ -241,8 +243,7 @@ type SettingsTextReader = (filePath: string) => string;
 const readSettingsJsonFromDisk = (readText: SettingsTextReader): Record<string, unknown> | null => {
   let parsed: unknown;
   try {
-    // SAFETY: JSON.parse returns untyped data; the check below keeps only a plain object.
-    parsed = JSON.parse(readText(OPENCHAMBER_SHARED_SETTINGS_PATH)) as unknown;
+    parsed = parseJsonFileText(readText(OPENCHAMBER_SHARED_SETTINGS_PATH));
   } catch (error) {
     // SAFETY: fs errors carry a `code` string; anything else is a read failure.
     if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return null;
@@ -310,9 +311,9 @@ const readSharedSettingsFromDisk = (ctx?: BridgeContext, recover = false) => {
   const settings = onDisk ?? (blankSettings ? instancePartOf(globalStateSettingsOf(ctx)) : {});
   const preferences = readPreferencesFromDisk(readText);
   const fields = preferences.status === 'ok' ? preferences.fields : seedPreferencesFrom(stripDerived(settings), Date.now());
-  const document = preferences.status === 'unreadable'
+  const { settings: document } = resetUnmarkedChangesView(preferences.status === 'unreadable'
     ? settings
-    : { ...instancePartOf(settings), ...flattenPreferences(fields, VSCODE_SETTINGS_SURFACE) };
+    : { ...instancePartOf(settings), ...flattenPreferences(fields, VSCODE_SETTINGS_SURFACE) });
   return { settings, preferences, fields, document, blankSettings, blankPreferences };
 };
 
@@ -352,9 +353,9 @@ const stripDerived = (source: Record<string, unknown>): Record<string, unknown> 
 let initializingSettings: Promise<void> | null = null;
 let pendingMigrationContext: BridgeContext | undefined;
 
-const globalStateSettingsOf = (ctx?: BridgeContext) => stripDerived(
+const globalStateSettingsOf = (ctx?: BridgeContext) => resetUnmarkedChangesView(stripDerived(
   ctx?.context?.globalState.get<Record<string, unknown>>(SETTINGS_KEY) || {},
-);
+)).settings;
 
 const missingGlobalStateSettings = (snapshot: ReturnType<typeof readSharedSettingsFromDisk>, ctx?: BridgeContext) =>
   migratedGlobalState || snapshot.blankSettings
@@ -482,7 +483,7 @@ export const persistSettings = async (changes: Record<string, unknown>, ctx?: Br
 
   if ('sessionGoalDefaultBudget' in restChanges) {
     const budget = restChanges.sessionGoalDefaultBudget;
-    if (typeof budget !== 'number' || !Number.isFinite(budget) || budget <= 0) {
+    if (typeof budget !== 'number' || !Number.isFinite(budget) || budget < 1) {
       delete restChanges.sessionGoalDefaultBudget;
     }
   }

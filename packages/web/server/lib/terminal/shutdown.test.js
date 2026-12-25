@@ -47,7 +47,7 @@ async function fixture(t, mode) {
   const source = script + (mode === 'parent' ? `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(script)}, file, 'worker'], { detached: true, stdio: 'ignore' }).unref();` : '');
   const child = spawn(process.execPath, ['-e', source, file, mode], { detached: true, stdio: 'ignore' });
   const exit = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
-  const events = async () => { try { return (await fs.readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line)); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
+  const events = async () => { try { return (await fs.readFile(file, 'utf8')).split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line)); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
   t.onTestFinished(async () => {
     for (const pid of new Set([child.pid, ...(await events()).map(event => event.pid)])) {
       try { process.kill(pid, 'SIGKILL'); } catch { /* already exited */ }
@@ -86,6 +86,16 @@ test('escalates a noncooperative workload only after the shared deadline', { ski
   await shutdownTerminalProcesses([run.terminal], { graceMs: 350 });
   assert.ok(Date.now() - start >= 350);
   assert.deepEqual((await run.events()).map(event => event.event), ['ready', 'SIGTERM']);
+  assert.deepEqual(await run.exit, { code: null, signal: 'SIGKILL' });
+});
+
+test('a noncooperative workload leaves time to stop the rest within the 10 seconds Docker allows', { skip: process.platform === 'win32', timeout: 15_000 }, async t => {
+  vi.stubEnv('OPENCHAMBER_DOCKER_HEALTH_TARGET', '/tmp/health-target');
+  t.onTestFinished(() => vi.unstubAllEnvs());
+  const run = await fixture(t, 'ignore');
+  const start = Date.now();
+  await shutdownTerminalProcesses([run.terminal]);
+  assert.ok(Date.now() - start < 5000);
   assert.deepEqual(await run.exit, { code: null, signal: 'SIGKILL' });
 });
 

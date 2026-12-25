@@ -6,10 +6,13 @@ import { Icon } from '@/components/icon/Icon';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useFittedCommentField } from '@/hooks/useFittedCommentField';
 import { useDeviceInfo } from '@/lib/device';
 import { useI18n } from '@/lib/i18n';
 import { isIMECompositionEvent } from '@/lib/ime';
 import { formatShortcutForDisplay } from '@/lib/shortcuts';
+import { FloatingCommentPill } from './FloatingCommentPill';
+import { COMMENT_FIELD_CLASS } from './commentFieldClass';
 import { useCommentImagePaste } from './useCommentImagePaste';
 import { useCommentFieldPicker } from './useCommentFieldPicker';
 import { useCommentEnterSubmit } from './useCommentEnterSubmit';
@@ -18,10 +21,13 @@ import { GuestIcon } from '@/components/layout/GuestRailIcon';
 import { useGuestActions } from '@/hooks/useGuestSurfaces';
 import { guestActionsWhere } from '@/lib/guests/actions';
 import { runGuestAction } from '@/lib/guests/run-action';
+import { useChatGuestScope } from '@/lib/guests/machine-scope-context';
+import type { CommentImages } from '@/lib/unfinishedComments';
 
 export interface InlineCommentInputProps {
   initialText?: string;
-  onTextChange?: (text: string) => void;
+  initialImages?: CommentImages;
+  onTextChange?: (text: string, images: CommentImages) => void;
   onSave: (text: string, range?: { start: number; end: number; side?: 'additions' | 'deletions' }) => boolean | void;
   onCancel: () => void;
   fileLabel?: string;
@@ -41,11 +47,11 @@ export interface InlineCommentInputProps {
   };
 }
 
-const MAX_FIELD_HEIGHT_PX = 120;
 const baseName = (path: string) => path.split('/').pop() || path;
 
 export function InlineCommentInput({
   initialText = '',
+  initialImages,
   onTextChange,
   onSave,
   onCancel,
@@ -64,26 +70,22 @@ export function InlineCommentInput({
 }: InlineCommentInputProps) {
   const { t } = useI18n();
   const { isMobile } = useDeviceInfo();
+  const chatScope = useChatGuestScope();
   const lineActions = guestActionsWhere(useGuestActions(), 'diff');
   const [text, setText] = React.useState(initialText);
+  const [closeTooltipOpen, setCloseTooltipOpen] = React.useState(false);
   const [addingToReview, setAddingToReview] = React.useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const saveShortcut = formatShortcutForDisplay('enter');
   void isEditing;
 
-  const resizeTextarea = () => {
-    const element = textareaRef.current;
-    if (!element) return;
-    element.style.height = 'auto';
-    element.style.height = `${Math.min(element.scrollHeight, MAX_FIELD_HEIGHT_PX)}px`;
-  };
-
   const handleTextChange = (value: string) => {
     setText(value);
-    onTextChange?.(value);
+    if (!value.trim()) setCloseTooltipOpen(false);
+    onTextChange?.(value, imagePaste.snapshotPastedImages());
   };
 
-  React.useLayoutEffect(resizeTextarea, [text]);
+  useFittedCommentField(textareaRef, text);
 
   const stableRangeRef = useRef(lineRange);
   useEffect(() => {
@@ -120,7 +122,7 @@ export function InlineCommentInput({
     if (isMobile) textarea.scrollIntoView({ behavior: 'auto', block: 'nearest' });
   }, [isMobile]);
 
-  const imagePaste = useCommentImagePaste();
+  const imagePaste = useCommentImagePaste(initialImages);
   const pendingCaretRef = useRef<number | null>(null);
   React.useLayoutEffect(() => {
     const caret = pendingCaretRef.current;
@@ -165,7 +167,12 @@ export function InlineCommentInput({
     if (event.key === 'Enter' && commentKeys.shouldSubmit(event)) {
       event.preventDefault();
       save();
-    } else if (event.key === 'Escape') {
+    }
+  };
+
+  const handleContainerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || isIMECompositionEvent(event)) return;
+    if (event.key === 'Escape') {
       event.preventDefault();
       onCancel();
     }
@@ -196,6 +203,12 @@ export function InlineCommentInput({
     save();
   };
 
+  const handleCancelClick = (e: React.MouseEvent | React.TouchEvent | React.PointerEvent) => {
+    e.stopPropagation();
+    onCancel();
+  };
+
+  const hasText = Boolean(text.trim());
   const compactAttach = isMobile && Boolean(suggestionCode) && !saveLabel;
 
   const commentContext = (
@@ -203,6 +216,33 @@ export function InlineCommentInput({
       {fileLabel ? <span className="min-w-0 truncate font-medium text-foreground" title={fileLabel}>{baseName(fileLabel)}</span> : null}
       {rangeLabel ? <span className="shrink-0 whitespace-nowrap">{rangeLabel}</span> : null}
     </span>
+  );
+
+  const field = (
+    <textarea
+      ref={textareaRef}
+      rows={floating ? 1 : 2}
+      value={text}
+      onChange={(event) => {
+        handleTextChange(event.target.value);
+        fieldPicker.sync(event.target.value, event.target.selectionStart, !isPastedInput(event.nativeEvent));
+      }}
+      onSelect={(event) => fieldPicker.sync(event.currentTarget.value, event.currentTarget.selectionStart, false)}
+      onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
+      enterKeyHint={commentKeys.returnKeySends ? 'send' : undefined}
+      placeholder={isMobile
+        ? t('inlineComment.input.placeholderShort')
+        : t('inlineComment.input.placeholder', { shortcut: saveShortcut })}
+      aria-label={ariaLabel}
+      spellCheck
+      className={cn(
+        COMMENT_FIELD_CLASS,
+        floating ? 'flex-1 py-1.5' : 'block w-full px-3 pb-1 pt-2',
+        isMobile && 'text-base leading-6'
+      )}
+      style={{ minHeight: 0 }}
+    />
   );
 
   return (
@@ -217,64 +257,20 @@ export function InlineCommentInput({
         backgroundColor: floating || !band ? undefined : bandColor,
       }}
       data-comment-input="true"
+      onKeyDown={handleContainerKeyDown}
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
     >
-      <div
-        className={cn(
-          'relative text-foreground',
-          floating
-            ? 'oc-glass-popover oc-glass-floating flex items-end gap-2 rounded-3xl py-1 pe-1 ps-4'
-            : 'oc-raised oc-field rounded-lg bg-[var(--surface-elevated)]',
-        )}
-      >
-        {fieldPicker.picker}
-        {isMobile && !floating ? <div className="px-3 pt-2">{commentContext}</div> : null}
-        <textarea
-          ref={textareaRef}
-          rows={floating ? 1 : 2}
-          value={text}
-          onChange={(event) => {
-            handleTextChange(event.target.value);
-            fieldPicker.sync(event.target.value, event.target.selectionStart, !isPastedInput(event.nativeEvent));
-          }}
-          onSelect={(event) => fieldPicker.sync(event.currentTarget.value, event.currentTarget.selectionStart, false)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          enterKeyHint={commentKeys.returnKeySends ? 'send' : undefined}
-          placeholder={isMobile
-            ? t('inlineComment.input.placeholderShort')
-            : t('inlineComment.input.placeholder', { shortcut: saveShortcut })}
-          aria-label={ariaLabel}
-          spellCheck
-          className={cn(
-            'min-w-0 resize-none bg-transparent text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground',
-            floating ? 'flex-1 py-1.5' : 'block w-full px-3 pb-1 pt-2',
-            isMobile && 'text-base leading-6'
-          )}
-          style={{ minHeight: 0 }}
-        />
-        {floating ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={handleSaveClick}
-                onPointerDown={(e) => e.stopPropagation()}
-                onTouchStart={(e) => e.stopPropagation()}
-                disabled={!text.trim()}
-                className={cn(
-                  'mb-0.5 flex shrink-0 items-center justify-center rounded-full bg-[var(--primary-base)] text-[var(--primary-foreground)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-40',
-                  isMobile ? 'h-9 w-9' : 'h-8 w-8'
-                )}
-                aria-label={t('inlineComment.actions.comment')}
-              >
-                <Icon name="attachment-2" className="h-4 w-4" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="top" sideOffset={6}>{t('inlineComment.actions.comment')}</TooltipContent>
-          </Tooltip>
-        ) : (
+      {floating ? (
+        <FloatingCommentPill hasText={hasText} onCancel={handleCancelClick} onSubmit={handleSaveClick} submitLabel={t('inlineComment.actions.comment')} submitIcon="attachment-2">
+          {fieldPicker.picker}
+          {field}
+        </FloatingCommentPill>
+      ) : (
+        <div className="oc-raised oc-field relative rounded-lg bg-[var(--surface-elevated)] text-foreground">
+          {fieldPicker.picker}
+          {isMobile ? <div className="px-3 pt-2">{commentContext}</div> : null}
+          {field}
           <div className="flex min-w-0 items-center gap-1.5 pb-1.5 pe-1.5 ps-3">
             {isMobile ? null : commentContext}
             <div className={isMobile ? 'flex flex-1 flex-wrap items-center justify-end gap-1.5' : 'contents'}>
@@ -287,7 +283,7 @@ export function InlineCommentInput({
                 startLine: lineRange.start,
                 endLine: lineRange.end,
                 ...(lineRange.side ? { side: lineRange.side } : {}),
-              }, t);
+              }, t, undefined, chatScope);
               return isMobile ? (
                 <Button key={`${entry.guest.id}:${entry.action.id}`} type="button" variant="ghost" size="sm" className="min-w-0 shrink gap-1.5 px-1.5 text-muted-foreground" onClick={runLineAction}>
                   <GuestIcon icon={entry.icon} iconSrc={entry.iconSrc} className="size-4 shrink-0" />
@@ -331,6 +327,30 @@ export function InlineCommentInput({
                 {t('review.action.addToReview')}
               </Button>
             ) : null}
+            <Tooltip open={hasText && closeTooltipOpen} onOpenChange={(next) => setCloseTooltipOpen(hasText && next)}>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={!hasText}
+                  tabIndex={hasText ? 0 : -1}
+                  aria-hidden={!hasText}
+                  className={cn(
+                    'shrink-0 text-muted-foreground transition-[opacity,transform,color,background-color] duration-150',
+                    hasText ? 'scale-100 opacity-100' : 'pointer-events-none scale-90 opacity-0',
+                    isMobile ? 'size-8' : 'size-7',
+                  )}
+                  aria-label={t('inlineComment.actions.cancel')}
+                  onClick={handleCancelClick}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
+                >
+                  <Icon name="close" className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6}>{t('inlineComment.actions.cancel')}</TooltipContent>
+            </Tooltip>
             <Button
               type="button"
               size={compactAttach ? 'icon' : isMobile ? 'sm' : 'xs'}
@@ -347,8 +367,8 @@ export function InlineCommentInput({
             </Button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

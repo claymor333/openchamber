@@ -5,6 +5,7 @@ import { scrollTabsWithWheel } from '@/components/ui/tab-strip-wheel';
 import { formatShortcutForDisplay, getEffectiveShortcutCombo, getEffectiveShortcutPrefix, UNASSIGNED_SHORTCUT } from '@/lib/shortcuts';
 import { collectSessionAndAncestorIds, useSessionTurnActivity } from '@/sync/global-session-status';
 import { useGlobalBlockingRequestsStore } from '@/sync/global-blocking-requests';
+import { PendingRequestIcon } from '@/components/session/PendingRequestIcon';
 import { SessionActivityIndicator } from '@/components/session/SessionActivityIndicator';
 import {
   DndContext,
@@ -43,10 +44,12 @@ import { toggleSessionRead } from '@/components/session/sessionReadActions';
 import { openSessionInSidePanel } from '@/components/session/sessionSidePanel';
 import { useGlobalSessionsStore, resolveGlobalSessionDirectory } from '@/stores/useGlobalSessionsStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
+import { useWithoutPendingRemovals } from '@/sync/session-optimistic-edits';
 import { useSessionDraftsStore } from '@/stores/useSessionDraftsStore';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
-import { isLeadSession } from '@/lib/sessionLead';
+import { getLeadAvatar } from '@/lib/sessionLead';
+import { LeadAvatarIcon } from '@/components/session/LeadAvatarIcon';
 import { useIsSessionAiRenamePending } from '@/sync/use-session-ai-rename';
 import { useMultiRunMemberIds } from '@/lib/multirun/useMultiRuns';
 import { SessionProjectIcon } from './SessionProjectIcon';
@@ -63,6 +66,20 @@ export type SessionTabMenuArgs = {
   select: () => void;
   closeOtherTabs: () => void;
   components: SessionMenuSlots;
+};
+
+const PendingRequestMark: React.FC<{ kind: 'permission' | 'form' }> = ({ kind }) => {
+  const { t } = useI18n();
+  return (
+    <span
+      className="ms-1.5 inline-flex shrink-0 items-center text-status-warning"
+      aria-label={t(kind === 'permission'
+        ? 'sessions.sidebar.session.status.permissionRequired'
+        : 'sessions.sidebar.session.status.questionPending')}
+    >
+      <PendingRequestIcon kind={kind} />
+    </span>
+  );
 };
 
 const SessionTabItem: React.FC<{
@@ -108,7 +125,7 @@ const SessionTabItem: React.FC<{
   const markedUnread = useSessionMarkedUnread(tab.id);
   const showUnread = isUnread && (!isActive || markedUnread) && !isStreaming;
   const showDot = isStreaming || isFailed || showUnread;
-  const isLead = isLeadSession(tab.session);
+  const leadAvatar = getLeadAvatar(tab.session);
 
   const menuArgs: SessionTabMenuArgs = {
     session: tab.session,
@@ -125,6 +142,7 @@ const SessionTabItem: React.FC<{
       style={{ transform: DndCSS.Translate.toString(transform), transition }}
       className={cn('app-region-no-drag session-tab-slot flex h-7 w-44 shrink-0 touch-none', isDragging && 'z-10 opacity-60')}
       data-active={isActive ? 'true' : 'false'}
+      data-session-tab={tab.id}
       {...(isActive ? { 'data-active-session-tab': true } : {})}
       {...attributes}
       {...listeners}
@@ -179,6 +197,7 @@ const SessionTabItem: React.FC<{
                     <span className="relative me-1.5 inline-flex size-3.5 shrink-0 items-center justify-center">
                       <SessionProjectIcon
                         directory={resolveGlobalSessionDirectory(tab.session)}
+                        projectID={tab.session.projectID || null}
                         className={cn(!suppressControls && 'group-hover/session-tab:opacity-0 group-has-[:focus-visible]/session-tab:opacity-0')}
                       />
                       {!suppressControls ? (
@@ -198,32 +217,26 @@ const SessionTabItem: React.FC<{
                         </Tooltip>
                       ) : null}
                     </span>
-                    {isLead ? (
-                      <Icon name="lead" className="me-1 size-3 shrink-0 text-muted-foreground" role="img" aria-hidden={false} aria-label={t('sessions.sidebar.session.leadMark')} />
+                    {leadAvatar ? (
+                      <LeadAvatarIcon sessionId={tab.id} avatar={leadAvatar} className="me-1 size-3 shrink-0" role="img" aria-hidden={false} aria-label={t('sessions.sidebar.session.leadMark')} />
                     ) : null}
-                    <div className={cn(
-                      'min-w-0 flex-1 overflow-hidden whitespace-nowrap',
-                      !suppressControls && 'session-tab-title',
-                      isPreview && !suppressControls && 'italic',
-                    )}
+                    <div
+                      className={cn(
+                        'min-w-0 flex-1 overflow-hidden whitespace-nowrap',
+                        !suppressControls && 'session-tab-title',
+                        isPreview && !suppressControls && 'italic',
+                      )}
                     >
                       {isActive ? children : (
                         <div className="flex min-w-0 flex-col justify-center">
-                          <span dir="auto" className="block max-w-full overflow-hidden whitespace-nowrap oc-ui-start-align text-[0.8125rem] font-medium leading-4">{title}</span>
+                          <span dir="auto" className="block max-w-full oc-ui-start-align text-[0.8125rem] font-medium leading-4">{title}</span>
                         </div>
                       )}
                     </div>
                     {isAiRenaming ? (
                       <Icon name="loader-4" className="ms-1.5 size-3 shrink-0 animate-spin text-primary" aria-label={t('sessions.aiRename.generating')} />
                     ) : pendingRequest ? (
-                      <span
-                        className="ms-1.5 inline-flex shrink-0 items-center text-status-warning"
-                        aria-label={t(pendingRequest === 'permission'
-                          ? 'sessions.sidebar.session.status.permissionRequired'
-                          : 'sessions.sidebar.session.status.questionPending')}
-                      >
-                        <Icon name={pendingRequest === 'permission' ? 'shield' : 'question'} className="size-3" />
-                      </span>
+                      <PendingRequestMark kind={pendingRequest} />
                     ) : showDot ? (
                       <SessionActivityIndicator state={turnActivity ?? (isFailed ? 'failed' : 'unread')} className="ms-1.5 shrink-0" />
                     ) : null}
@@ -261,7 +274,7 @@ export const SessionTabsStrip: React.FC<{
 
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
   const setCurrentSession = useSessionUIStore((state) => state.setCurrentSession);
-  const activeSessions = useGlobalSessionsStore((state) => state.activeSessions);
+  const activeSessions = useWithoutPendingRemovals(useGlobalSessionsStore((state) => state.activeSessions));
 
   const perWorkspace = useUIStore((state) => state.sessionTabsPerWorkspace);
   const enterScope = useSessionTabsStore((state) => state.enterScope);
@@ -376,7 +389,7 @@ export const SessionTabsStrip: React.FC<{
     setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
     const bounds = node.getBoundingClientRect();
     let prev: DOMRect | null = null;
-    for (const slot of node.querySelectorAll<HTMLElement>(':scope > .session-tab-slot')) {
+    for (const slot of node.querySelectorAll<HTMLElement>('.session-tab-slot')) {
       const rect = slot.getBoundingClientRect();
       const gapStart = prev ? Math.min(prev.right, rect.right) : 0;
       const gapEnd = prev ? Math.max(prev.left, rect.left) : 0;
@@ -425,60 +438,62 @@ export const SessionTabsStrip: React.FC<{
         style={maskImage ? { maskImage, WebkitMaskImage: maskImage } : undefined}
         data-tabs-overflow={edges.left || edges.right ? '' : undefined}
       >
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[restrictToXAxis]}
-          onDragEnd={handleDragEnd}
-        >
-          <SortableContext items={tabIdsInOrder} strategy={isRtl ? rectSortingStrategy : horizontalListSortingStrategy}>
-            {tabs.map((tab, index) => (
-              <SessionTabItem
-                tabNumber={index + 1}
-                key={tab.id}
-                tab={tab}
-                isActive={tab.id === currentSessionId}
-                isPreview={tab.id === previewTabId}
-                suppressControls={tab.id === currentSessionId && suppressActiveTabControls}
-                onSelect={handleSelect}
-                onPin={pinTab}
-                onClose={handleClose}
-                renderMenu={renderMenu}
-                closeOtherTabs={handleCloseOthers}
-                onMenuOpenChangeComplete={onMenuOpenChangeComplete}
-                menuReturnsFocus={menuReturnsFocus}
-              >
-                {tab.id === currentSessionId ? children : null}
-              </SessionTabItem>
-            ))}
-          </SortableContext>
-        </DndContext>
-        {showDraftTab ? (
-          <div
-            role="tab"
-            aria-selected
-            className="app-region-no-drag session-tab-slot flex h-7 w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2 text-interactive-selection-foreground"
-            data-active="true"
-            data-active-session-tab
+        <div role="presentation" className="flex h-full w-max flex-none items-center gap-1.5 overflow-clip">
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToXAxis]}
+            onDragEnd={handleDragEnd}
           >
-            <Icon name="edit" className="me-1.5 size-3.5 shrink-0" />
-            <div className="session-tab-title min-w-0 flex-1 overflow-hidden whitespace-nowrap italic">
-              <span dir="auto" className="block max-w-full overflow-hidden whitespace-nowrap oc-ui-start-align text-[0.8125rem] font-medium leading-4">
-                {draftFirstLine || t('sessions.switcher.draftTitle')}
-              </span>
+            <SortableContext items={tabIdsInOrder} strategy={isRtl ? rectSortingStrategy : horizontalListSortingStrategy}>
+              {tabs.map((tab, index) => (
+                <SessionTabItem
+                  tabNumber={index + 1}
+                  key={tab.id}
+                  tab={tab}
+                  isActive={tab.id === currentSessionId}
+                  isPreview={tab.id === previewTabId}
+                  suppressControls={tab.id === currentSessionId && suppressActiveTabControls}
+                  onSelect={handleSelect}
+                  onPin={pinTab}
+                  onClose={handleClose}
+                  renderMenu={renderMenu}
+                  closeOtherTabs={handleCloseOthers}
+                  onMenuOpenChangeComplete={onMenuOpenChangeComplete}
+                  menuReturnsFocus={menuReturnsFocus}
+                >
+                  {tab.id === currentSessionId ? children : null}
+                </SessionTabItem>
+              ))}
+            </SortableContext>
+          </DndContext>
+          {showDraftTab ? (
+            <div
+              role="tab"
+              aria-selected
+              className="app-region-no-drag session-tab-slot flex h-7 w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2 text-interactive-selection-foreground"
+              data-active="true"
+              data-active-session-tab
+            >
+              <Icon name="edit" className="me-1.5 size-3.5 shrink-0" />
+              <div className="session-tab-title min-w-0 flex-1 overflow-hidden whitespace-nowrap italic">
+                <span dir="auto" className="block max-w-full oc-ui-start-align text-[0.8125rem] font-medium leading-4">
+                  {draftFirstLine || t('sessions.switcher.draftTitle')}
+                </span>
+              </div>
             </div>
-          </div>
-        ) : null}
-        {showPendingTab ? (
-          <div
-            role="tab"
-            aria-selected
-            className="app-region-no-drag session-tab-slot flex h-7 w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2"
-            data-active="true"
-          >
-            <div className="min-w-0 flex-1">{children}</div>
-          </div>
-        ) : null}
+          ) : null}
+          {showPendingTab ? (
+            <div
+              role="tab"
+              aria-selected
+              className="app-region-no-drag session-tab-slot flex h-7 w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2"
+              data-active="true"
+            >
+              <div className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">{children}</div>
+            </div>
+          ) : null}
+        </div>
       </div>
       <Tooltip>
         <TooltipTrigger asChild>

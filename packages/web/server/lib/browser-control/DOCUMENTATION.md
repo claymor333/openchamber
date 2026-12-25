@@ -19,9 +19,14 @@ itself; it can only ask and wait.
   (`GET /api/browser-control/uploads/:token/:index`).
 - `client-events.js` supplies `emitRequest`, which writes the request to the
   OpenChamber SSE clients `../../runtime.js` hands it and returns how many were
-  reached. The event carries
+  reached. It exposes `connectedClientCount` so the broker can tell "no client
+  is connected at all" from "only clients that cannot drive a page are
+  connected". The event carries
   the same `context` (`directory`, `sessionId`, each `null` when unknown) the
-  extension provider receives, so the in-app browser knows which session asked.
+  extension provider receives, so the in-app browser knows which session asked,
+  and `timeoutMs`, how long the broker waits for the answer (bounded, 1 s to
+  120 s). It is the envelope's field, not `parameters.timeoutMs`, which is
+  `browser.wait`'s wait inside the page.
 - `provider.js` sits between the control service and the broker. It reads
   the `browserProvider` setting on every action: `builtin` goes to the broker;
   an extension id goes to that extension's service (`contributes.service.provides`
@@ -125,6 +130,9 @@ itself; it can only ask and wait.
   pane. `browser.capture` never opens the panel or switches its tab: a hidden
   pane is drawn at zero opacity inside the window for the screenshot, because
   Chromium composites a transparent webview but not a hidden or clipped one.
+  For the same reason a closed zone that holds a loaded page keeps rendering:
+  under `content-visibility: hidden` a capture never returns, and a tab created
+  there has no size either, so no text.
   A Wayland compositor sends no frame callbacks to a window it is not showing
   (minimized, on a hidden workspace or tab, the screen locked or off). Such a
   window has no frame to put the stage in and no surface to copy, so the
@@ -223,8 +231,9 @@ itself; it can only ask and wait.
   `BrowserPane`), and an action that gets no answer in 12 s fails. An element
   with something drawn over its centre is refused with what covers it, since a
   real click would land on the cover. `browser.type` selects the field's
-  content and inserts the text, so it replaces what was there, then reads the
-  value back. An HTML drag (the source or an ancestor `draggable`, as links and
+  content and replaces it, then reads the value back. The desktop driver sends
+  keyboard events for US printable characters; other text and input over 512
+  UTF-16 code units use direct insertion. An HTML drag (the source or an ancestor `draggable`, as links and
   images are by default) runs as the page's own drag events with one
   `DataTransfer`: a real one starts the system's drag session in the app's
   window, which Electron does not let a guest's debugger intercept, and the
@@ -376,12 +385,25 @@ who served it: the script's own data, or `drivable: false` from the web tab.
   by a timeout cannot be told apart from a page that hung.
 - A client that accepted a request and then disappeared still times out.
   Assuming success would report a page interaction that never happened.
+- An action the agent was told failed does not run afterwards. A timeout tells
+  the agent the page may be unchanged, and it will act on that; a click that
+  lands a minute later breaks that promise. The request carries the wait the
+  server grants (`timeoutMs`), and the window that claimed it refuses to start
+  the action, or to dispatch input after a long step, once that moment passed.
+  This covers the timeout. It does not cover an agent that aborted the call
+  (the broker answers 499 and the window is not told), nor input already
+  dispatched when the moment passes.
 - A result for an unknown request id is accepted with `matched: false`, not an
   error: a client answering after the timeout has behaved correctly.
 - The result route parses its own body. This server has no global body parser,
   and a missing one silently turns every answer into an agent-visible timeout.
 - Request payload limits are sized for a page snapshot (visible text plus every
-  interactive element), not for a control message.
+  interactive element). Screenshots use `/api/browser-control/capture-result`
+  with a 48 MiB JSON limit, below the machine dispatcher's 50 MiB limit, so a
+  full-resolution JPEG can travel without downscaling. If delivery is refused,
+  the renderer answers the same request with a small error over `/result`.
+  A paired machine accepts this fallback only as a failure without image data
+  for the matching browser session. Its remote-file policy still gates images.
 - The provider path never trusts the setting alone: the extension is
   re-checked against the catalog on every action, and the grant list handed to
   the service proxy is the catalog's effective list, so a version that widened
@@ -500,3 +522,18 @@ The preferred window may reach the server over a relay or a tunnel, so its
 claim can arrive well after a local window's. The wait costs time only when
 the preferred window does not claim: it lacks the tab, or it has gone away
 without its stream closing yet.
+
+### Why the request carries its wait and the window expires it, and not a cancel event
+
+The window runs one action at a time, and an action can wait behind a slow one
+or behind a page that is still loading. The server's timeout settled the
+request and told the agent, but nothing told the window, so the action ran when
+its turn came, after the agent had been told it failed. A cancel event would
+reach the window only while its stream is up, and the order of the cancel and
+the claim has to be settled on both sides; a deadline in the request needs
+neither, because the window holds everything it needs from the moment it
+claims. An older server sends no wait, and the window then runs the action with
+no deadline, as before. The request names a duration and not a clock time,
+because a window on another machine, behind a relay or a tunnel, does not share
+the server's clock. The window counts it from the moment the event arrives, so
+its deadline can trail the server's by the transport latency.

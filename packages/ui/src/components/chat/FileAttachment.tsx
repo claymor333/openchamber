@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { formatFileSize } from '@/lib/fileSize';
 import { trackerPresentation } from '@/lib/trackers/presentation';
 import { getIssueLinkKind, getRepositoryIssueLinkProvider, getTrackerItemLinkProvider, resolveAttachmentOpenTarget, type IssueLinkKind } from '@/lib/messages/attachmentPreview';
+import { useVideoPoster } from '@/hooks/useVideoPreview';
 import { ProviderIcon } from '@/components/sourceControl/ProviderIcon';
 import { useSourceControlProvider } from '@/lib/source-control/providers/registry';
 import { useOpenAttachment } from './message/useOpenAttachment';
@@ -18,7 +19,7 @@ import { Icon } from "@/components/icon/Icon";
 import { useI18n } from '@/lib/i18n';
 import { attachmentDiagramPath, attachmentTileName, attachmentTilePopup } from './messageAttachmentGrid';
 
-import type { ShowToolPopup } from './message/types';
+import type { PopupVideoSource, ShowToolPopup } from './message/types';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 
 
@@ -127,12 +128,40 @@ export const ActiveEditorFileSuggestion = memo(() => {
 ActiveEditorFileSuggestion.displayName = 'ActiveEditorFileSuggestion';
 
 interface FilePart {
+  id?: string;
+  inlineImage?: Blob;
   type: string;
   mime?: string;
   url?: string;
   filename?: string;
   size?: number;
   source?: object;
+}
+
+function VideoTile({ video, file, name, open, fallback }: {
+  video: PopupVideoSource;
+  file: FilePart;
+  name: string;
+  open?: React.MouseEventHandler<HTMLButtonElement>;
+  fallback: React.ReactNode;
+}) {
+  const { button, poster } = useVideoPoster(video, file);
+  if (poster === null) return fallback;
+  return (
+    <button type="button" ref={button} aria-label={name} title={name} data-attachment-tile-part={file.id}
+      className="oc-tile relative grid h-16 aspect-[16/10] flex-none snap-start place-items-center overflow-hidden rounded-lg enabled:cursor-pointer"
+      onClick={open} disabled={!open}>
+      {poster ? <>
+        <img src={poster.thumbnail} alt="" className="absolute inset-0 size-full object-cover" />
+        <span className="relative grid size-6 place-items-center rounded-full bg-foreground/80 text-background dark:bg-background/80 dark:text-foreground">
+          <Icon name="play" className="size-4" />
+        </span>
+        <span className="absolute bottom-1 inset-e-1 rounded bg-foreground/90 px-1 typography-micro tabular-nums text-background dark:bg-background/90 dark:text-foreground">
+          <bdi dir="ltr">{poster.duration}</bdi>
+        </span>
+      </> : <Icon name="file-video" className="size-5 text-muted-foreground" />}
+    </button>
+  );
 }
 
 const issueLinkIcon = (kind: Exclude<IssueLinkKind, 'repository-issue' | 'tracker-item'>): 'git-pull-request' | 'attachment-2' => (
@@ -186,11 +215,12 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
       const open = openTarget
         ? (event: React.MouseEvent<HTMLButtonElement>) => openAttachment(openTarget, issueLinkKind ? event : undefined, event.currentTarget)
         : undefined;
-      return (
-        <Tooltip key={`attachment-${file.url || file.filename || index}`}>
+      const fallback = (
+        <Tooltip key={file.id ? `file-part-${file.id}` : `attachment-${index}`}>
           <TooltipTrigger asChild>
             <button
               type="button"
+              data-attachment-tile-part={file.id}
               onClick={open}
               disabled={!open}
               aria-label={fileName}
@@ -201,6 +231,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
               {isImage && file.url ? (
                 <StatusImage
                   src={file.url}
+                  blob={file.inlineImage}
                   alt={fileName}
                   variant="thumbnail"
                   className="absolute inset-0 h-full w-full"
@@ -209,14 +240,14 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
                 />
               ) : (
                 <>
-                  <span dir="auto" className="line-clamp-2 [overflow-wrap:anywhere] typography-meta leading-tight text-foreground">{fileName}</span>
-                  <span className="flex min-w-0 items-center gap-1">
+                  <span dir="auto" className="oc-ui-start-align line-clamp-2 [overflow-wrap:anywhere] text-[length:var(--text-meta)] leading-tight text-foreground">{fileName}</span>
+                  <span className="flex min-w-0 shrink-0 items-center gap-1">
                     {issueLinkKind ? (
                       <IssueLinkIcon file={file} kind={issueLinkKind} className="h-3 w-3 shrink-0 text-muted-foreground" />
                     ) : (
                       <FileTypeIcon filePath={fileName} extension={ext} className="h-3 w-3 shrink-0" />
                     )}
-                    {kindText ? <span className="min-w-0 truncate typography-micro text-muted-foreground">{kindText}</span> : null}
+                    {kindText ? <span dir="auto" className="min-w-0 truncate text-[length:var(--text-micro)] leading-tight text-muted-foreground">{kindText}</span> : null}
                   </span>
                 </>
               )}
@@ -227,6 +258,10 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
           </TooltipContent>
         </Tooltip>
       );
+      const video = openTarget?.kind === 'popup' && openTarget.popup.video;
+      return video
+        ? <VideoTile key={file.id ?? index} file={file} video={video} name={fileName} open={open} fallback={fallback} />
+        : fallback;
     });
     if (compactTilesOnly) return <>{tiles}</>;
     return (
@@ -250,11 +285,12 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         if (isImage && file.url) {
           return (
             <div
-              key={file.url || `${fileName}-${index}`}
+              key={`attachment-${index}`}
               className="relative aspect-video rounded-lg border border-edge-muted bg-muted/10 overflow-hidden group"
             >
               <StatusImage
                 src={file.url}
+                blob={file.inlineImage}
                 alt={fileName}
                 variant="thumbnail"
                 className="h-full w-full"
@@ -273,7 +309,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         if (issueLinkKind && file.url) {
           const issueUrl = file.url;
           return (
-            <Tooltip key={file.url || `${fileName}-${index}`}>
+            <Tooltip key={`attachment-${index}`}>
               <TooltipTrigger asChild>
                 <button
                   type="button"
@@ -302,7 +338,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         const filePath = attachmentDiagramPath(file);
         if (filePath) {
           return (
-            <Tooltip key={file.url || `${fileName}-${index}`}>
+            <Tooltip key={`attachment-${index}`}>
               <TooltipTrigger asChild>
                 <button
                   type="button"
@@ -333,7 +369,7 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
         }
 
         return (
-          <Tooltip key={file.url || `${fileName}-${index}`}>
+          <Tooltip key={`attachment-${index}`}>
             <TooltipTrigger asChild>
               <button
                 type="button"
@@ -371,57 +407,3 @@ export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false, 
 });
 
 MessageFilesDisplay.displayName = 'MessageFilesDisplay';
-
-interface ImageGalleryProps {
-  urls: string[];
-  caption?: string;
-  onShowPopup?: ShowToolPopup;
-}
-
-const ImageGallery = memo(({ urls, caption, onShowPopup }: ImageGalleryProps) => {
-  if (urls.length === 0) return null;
-
-  const getGridCols = () => {
-    if (urls.length === 1) return 'grid-cols-1';
-    if (urls.length === 2) return 'grid-cols-2';
-    if (urls.length <= 4) return 'grid-cols-2';
-    return 'grid-cols-3';
-  };
-
-  return (
-    <div className="space-y-2">
-      <div className={cn("grid gap-2", getGridCols())}>
-        {urls.map((url, index) => (
-          <button
-            key={url}
-            type="button"
-            onClick={(event) => onShowPopup?.({
-              open: true,
-              title: caption || `Image ${index + 1} of ${urls.length}`,
-              content: '',
-              image: {
-                url,
-                gallery: urls.map(u => ({ url: u })),
-                index,
-              },
-            }, event.currentTarget)}
-            className="relative aspect-square rounded-lg border border-edge-muted bg-muted/10 overflow-hidden group"
-          >
-            <img
-              src={url}
-              alt={caption || `Image ${index + 1}`}
-              className="h-full w-full object-cover transition-transform group-hover:scale-105"
-              loading="lazy"
-            />
-            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
-          </button>
-        ))}
-      </div>
-      {caption && (
-        <p className="text-sm text-muted-foreground italic">{caption}</p>
-      )}
-    </div>
-  );
-});
-
-ImageGallery.displayName = 'ImageGallery';

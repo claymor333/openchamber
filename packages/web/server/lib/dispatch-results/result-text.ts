@@ -1,7 +1,9 @@
-import type { DispatchEntry, DispatchOutcome, FollowedTurn } from './runtime.js';
+import type { DispatchEntry, DispatchOutcome } from './runtime.js';
+import type { FollowedTurn } from './turns.js';
 
 const ANSWER_CHAR_LIMIT = 50_000;
 export const WAIT_LIMIT_MS = 30 * 60_000;
+export const UNENDED_WAIT_MS = 5 * 60_000;
 const SHOWN_WORK = 5;
 const CUT_NOTE_ROOM = 200;
 const MAX_CUT_BODIES = 50;
@@ -9,6 +11,7 @@ const MAX_CUT_BODIES = 50;
 const HELD_FOR = `Held for ${WAIT_LIMIT_MS / 60_000} minutes`;
 export const NOTHING_LEFT_NOTICE = 'Its background work ended without waking it, and nothing it runs is left to wake it.';
 export const NEXT_TURN_NOTICE = `${HELD_FOR}; it is working on its next turn.`;
+export const ARCHIVED_NOTICE = 'This session was archived and sends nothing more.';
 
 export const stillRunningNotice = (running: readonly string[]) => {
   const more = running.length > SHOWN_WORK ? [`- ${running.length - SHOWN_WORK} more`] : [];
@@ -25,10 +28,14 @@ export const joinBodies = (bodies: readonly string[], sessionId: string) => {
   return (omitted > 0 ? [`[${omitted} earlier answers are left out; read them with session.messages for ${sessionId}.]`, ...cut] : cut).join('\n\n');
 };
 
-export const outcomeBody = ({ state, text, errorMessage }: DispatchOutcome, sessionId: string) => {
-  const answer = text.length > ANSWER_CHAR_LIMIT
+export const capAnswerText = (text: string, sessionId: string) => (
+  text.length > ANSWER_CHAR_LIMIT
     ? `${text.slice(0, ANSWER_CHAR_LIMIT)}\n\n[Cut at ${ANSWER_CHAR_LIMIT} characters; read the rest with session.messages for ${sessionId}.]`
-    : text;
+    : text
+);
+
+export const outcomeBody = ({ state, text, errorMessage }: DispatchOutcome, sessionId: string) => {
+  const answer = capAnswerText(text, sessionId);
   if (state === 'completed') return answer || 'The session finished without a text reply.';
   if (state === 'error') {
     const failure = errorMessage ? `The session failed: ${errorMessage}` : 'The session failed.';

@@ -111,10 +111,15 @@ const fits = (row: HTMLElement): boolean => row.scrollWidth <= row.clientWidth +
 const fitRow = (row: HTMLElement): string[] => {
   const items = Array.from(row.querySelectorAll<HTMLElement>('[data-toolbar-fold]'));
   const more = row.querySelector<HTMLElement>('[data-toolbar-more]');
-  for (const item of items) item.removeAttribute(FOLD_ATTRIBUTE);
+  for (const item of items) {
+    if (item.hasAttribute(FOLD_ATTRIBUTE)) item.removeAttribute(FOLD_ATTRIBUTE);
+  }
   const moreAlways = more?.dataset.toolbarMore === 'always';
-  if (moreAlways) more?.removeAttribute(FOLD_ATTRIBUTE);
-  else more?.setAttribute(FOLD_ATTRIBUTE, '');
+  if (moreAlways) {
+    if (more?.hasAttribute(FOLD_ATTRIBUTE)) more.removeAttribute(FOLD_ATTRIBUTE);
+  } else if (more && !more.hasAttribute(FOLD_ATTRIBUTE)) {
+    more.setAttribute(FOLD_ATTRIBUTE, '');
+  }
   if (fits(row) || !more) return [];
   more.removeAttribute(FOLD_ATTRIBUTE);
   const folded: string[] = [];
@@ -136,12 +141,14 @@ export function ActionToolbar({
   inline,
   trailing,
   menuOnly,
+  menuGroups,
   fold = false,
   onMenuOpenChange,
   className,
 }: {
   groups: ReadonlyArray<ToolbarGroup>;
   menuOnly?: ToolbarGroup;
+  menuGroups?: ReadonlyArray<ToolbarGroup>;
   start?: React.ReactNode;
   status?: React.ReactNode;
   inline?: React.ReactNode;
@@ -156,7 +163,8 @@ export function ActionToolbar({
 
   const shownGroups = groups.map((group) => group.filter(isAction)).filter((group) => group.length > 0);
   const trailingActions = (trailing ?? []).filter(isAction);
-  const menuOnlyActions = (menuOnly ?? []).filter(isAction);
+  const menuParts = (menuGroups ?? [menuOnly ?? []]).map((group) => group.filter(isAction)).filter((group) => group.length > 0);
+  const menuOnlyActions = menuParts.flat();
   const signature = `${fold ? 1 : 0}\0${shownGroups.map((group) => group.map((action) => `${action.id}${action.pinned ? '!' : ''}`).join(',')).join('|')}\0${trailingActions.length}\0${menuOnlyActions.length}`;
 
   const refit = React.useCallback(() => {
@@ -171,7 +179,9 @@ export function ActionToolbar({
       setFolded((current) => (current.length === 0 ? current : []));
       return;
     }
-    refit();
+    if (!globalThis.ResizeObserver) {
+      refit();
+    }
   }, [fold, refit, signature]);
 
   React.useEffect(() => {
@@ -208,7 +218,7 @@ export function ActionToolbar({
             <ToolbarButton label={action.label} icon={action.icon} disabled={action.disabled} {...action.buttonAttributes} />
           </DropdownMenuTrigger>
         </ButtonTooltip>
-        <DropdownMenuContent align="end" className="w-56 max-h-[70vh] overflow-y-auto">
+        <DropdownMenuContent align="end" className="w-56 max-h-[min(70vh,var(--available-height))] overflow-y-auto">
           {action.menu}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -225,7 +235,7 @@ export function ActionToolbar({
         <Icon name={action.icon} className="size-4" />
         <span className="min-w-0 truncate typography-ui-label text-foreground">{action.label}</span>
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className="w-56 max-h-[70vh] overflow-y-auto">
+      <DropdownMenuSubContent className="w-56 max-h-[min(70vh,var(--available-height))] overflow-y-auto">
         {action.menu}
       </DropdownMenuSubContent>
     </DropdownMenuSub>
@@ -256,7 +266,12 @@ export function ActionToolbar({
         <DropdownMenuContent align="end" className="w-max min-w-56 max-w-80">
           {foldedActions.map(renderMenuItem)}
           {foldedActions.length > 0 && menuOnlyActions.length > 0 ? <DropdownMenuSeparator /> : null}
-          {menuOnlyActions.map(renderMenuItem)}
+          {menuParts.map((group, index) => (
+            <React.Fragment key={group.map((action) => action.id).join(',')}>
+              {index > 0 ? <DropdownMenuSeparator /> : null}
+              {group.map(renderMenuItem)}
+            </React.Fragment>
+          ))}
         </DropdownMenuContent>
       </DropdownMenu>
     </span>

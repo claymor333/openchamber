@@ -11,14 +11,18 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Icon } from '@/components/icon/Icon';
 import { SessionActivityIndicator } from '@/components/session/SessionActivityIndicator';
+import { SessionPendingMarks } from '@/components/session/SessionPendingMarks';
+import { listedChildren } from '@/components/session/sidebar/listedChildren';
 import { useWaitingBlink } from '@/hooks/useDurationTicker';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
+import { useSessionBlockingRequests } from '@/sync/sync-context';
 import {
   findSwitcherItemAncestorIds,
   useSwitcherItems,
   type SwitcherItem,
 } from '@/components/session/sidebar/shell/useSwitcherItems';
+import { selectBlockingBadgeSessionScopes } from '@/components/session/sidebar/sessions/sessionNodeItemUtils';
 import { useUIStore } from '@/stores/useUIStore';
 import { refreshGlobalSessions, refreshRecentGlobalSessions, resolveGlobalSessionDirectory } from '@/stores/useGlobalSessionsStore';
 import { formatSessionCompactDateLabel } from './sidebar/utils';
@@ -193,8 +197,14 @@ type SwitcherNodeProps = {
 function SwitcherNode({ item, depth, variant, expandedParents, toggleParent, closeDropdown }: SwitcherNodeProps): React.ReactElement {
   const { node, secondaryMeta } = item;
   const session = node.session;
-  const hasChildren = node.children.length > 0;
+  const childNodes = listedChildren(node);
+  const hasChildren = childNodes.length > 0;
   const isExpanded = expandedParents.has(session.id);
+  const blockingScopes = React.useMemo(
+    () => selectBlockingBadgeSessionScopes(node, isExpanded, resolveGlobalSessionDirectory(session)),
+    [isExpanded, node, session],
+  );
+  const pendingRequests = useSessionBlockingRequests(blockingScopes);
 
   return (
     <>
@@ -205,11 +215,12 @@ function SwitcherNode({ item, depth, variant, expandedParents, toggleParent, clo
         secondaryMeta={secondaryMeta}
         hasChildren={hasChildren}
         isExpanded={isExpanded}
+        pendingRequests={pendingRequests}
         onToggleExpand={hasChildren ? () => toggleParent(session.id) : undefined}
         closeDropdown={closeDropdown}
       />
       {hasChildren && isExpanded
-        ? node.children.map((childNode) => (
+        ? childNodes.map((childNode) => (
             <SwitcherNode
               key={childNode.session.id}
               item={{ node: childNode, projectId: item.projectId, groupDirectory: item.groupDirectory, secondaryMeta }}
@@ -232,11 +243,12 @@ type SwitcherRowProps = {
   secondaryMeta: SecondaryMeta;
   hasChildren: boolean;
   isExpanded: boolean;
+  pendingRequests: { hasPermission: boolean; hasForm: boolean };
   onToggleExpand?: () => void;
   closeDropdown: () => void;
 };
 
-function SwitcherRow({ session, depth, variant, secondaryMeta, hasChildren, isExpanded, onToggleExpand, closeDropdown }: SwitcherRowProps): React.ReactElement {
+function SwitcherRow({ session, depth, variant, secondaryMeta, hasChildren, isExpanded, pendingRequests, onToggleExpand, closeDropdown }: SwitcherRowProps): React.ReactElement {
   const { t } = useI18n();
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
   const setCurrentSession = useSessionUIStore((state) => state.setCurrentSession);
@@ -250,6 +262,8 @@ function SwitcherRow({ session, depth, variant, secondaryMeta, hasChildren, isEx
   const isStreaming = turnActivity !== null;
   const runningBlink = useWaitingBlink(isStreaming);
   const showUnreadDot = !isStreaming && isUnread && (!isActive || markedUnread);
+  const { hasPermission: hasPendingPermission, hasForm: hasPendingForm } = pendingRequests;
+  const waitingOnUser = hasPendingPermission || hasPendingForm;
 
   const timestamp = getSessionActivityTime(session) || Date.now();
   const timeLabel = formatSessionCompactDateLabel(timestamp);
@@ -310,7 +324,7 @@ function SwitcherRow({ session, depth, variant, secondaryMeta, hasChildren, isEx
         </div>
         {variant === 'default' ? (
           <div
-            className="flex min-w-0 items-center gap-1.5 truncate text-muted-foreground leading-tight"
+            className="flex min-w-0 items-center gap-1.5 oc-truncate text-muted-foreground leading-tight"
             style={{ fontSize: 'calc(var(--text-ui-label) * 0.85)' }}
           >
             {hasChildren ? (
@@ -330,18 +344,22 @@ function SwitcherRow({ session, depth, variant, secondaryMeta, hasChildren, isEx
               </span>
             ) : null}
             <span className="flex-shrink-0">{timeLabel}</span>
-            {projectLabel ? <span className="truncate">{projectLabel}</span> : null}
+            {projectLabel ? <span className="oc-truncate">{projectLabel}</span> : null}
             {branchLabel ? (
               <span className="inline-flex min-w-0 items-center gap-0.5">
                 <Icon name="git-branch" className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
-                <span className="truncate">{branchLabel}</span>
+                <span className="oc-truncate">{branchLabel}</span>
               </span>
             ) : null}
           </div>
         ) : null}
       </div>
 
-      {isStreaming || showUnreadDot ? (
+      {waitingOnUser ? (
+        <span className="flex flex-shrink-0 items-center gap-1 self-center">
+          <SessionPendingMarks hasPermission={hasPendingPermission} hasForm={hasPendingForm} />
+        </span>
+      ) : isStreaming || showUnreadDot ? (
         <span className="flex h-3 w-3 flex-shrink-0 items-center justify-center self-center">
           <SessionActivityIndicator
             state={turnActivity ?? 'unread'}

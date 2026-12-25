@@ -147,6 +147,57 @@ describe('web notifications API', () => {
     }
   });
 
+  it('opens the Workflows panel on a run without a session when its question notification is clicked', async () => {
+    installWindowMock({ search: '', focus: vi.fn(), assign: vi.fn() });
+    installFocusedDocument();
+    installEmptyNavigator();
+    const captured: CapturedNotification[] = [];
+    installNotificationMock(() => undefined, captured);
+    const { listenForNotificationNavigation } = await import('@openchamber/ui/lib/router/notificationNavigation');
+    const accept = vi.fn((_url: URL) => true);
+    const cleanup = listenForNotificationNavigation(accept);
+    try {
+      const { createWebNotificationsAPI } = await import('./notifications');
+      await createWebNotificationsAPI().notifyAgentCompletion({ title: 'Input needed', kind: 'question', workflowRunId: 'wf_run1', directory: '/work/app' });
+      const instance = captured[0].instance;
+      instance.onclick?.call(instance, new Event('click'));
+      const target = accept.mock.calls[0]?.[0];
+      if (!target) throw new Error('the click did not navigate');
+      expect(target.searchParams.get('workflowRun')).toBe('wf_run1');
+      expect(target.searchParams.get('workflowDir')).toBe('/work/app');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('opens the extension route when a valid extension notification is clicked and ignores invalid ids', async () => {
+    const assign = vi.fn();
+    installWindowMock({ search: '', focus: vi.fn(), assign });
+    installFocusedDocument();
+    installEmptyNavigator();
+    const captured: CapturedNotification[] = [];
+    installNotificationMock(() => undefined, captured);
+    const { listenForNotificationNavigation } = await import('@openchamber/ui/lib/router/notificationNavigation');
+    const accept = vi.fn((_url: URL) => true);
+    const cleanup = listenForNotificationNavigation(accept);
+    try {
+      const { createWebNotificationsAPI } = await import('./notifications');
+      const api = createWebNotificationsAPI();
+      await api.notifyAgentCompletion({ title: 'Codex Forecast: Reset soon', kind: 'plugin', guestId: 'codex-forecast' });
+      const valid = captured[0].instance;
+      valid.onclick?.call(valid, new Event('click'));
+      expect(assign).not.toHaveBeenCalled();
+      expect(accept).toHaveBeenCalledWith(new URL('https://app.example/?extension=codex-forecast'));
+
+      await api.notifyAgentCompletion({ title: 'Bad id', kind: 'plugin', guestId: 'NotKebab', tag: 'bad-id-tag' });
+      const invalid = captured[1].instance;
+      invalid.onclick?.call(invalid, new Event('click'));
+      expect(accept).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('deduplicates repeated foreground notifications by tag', async () => {
     installWindowMock();
     const created: Array<{ title: string; options?: NotificationOptions }> = [];

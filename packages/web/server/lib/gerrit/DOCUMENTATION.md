@@ -8,6 +8,8 @@ Target: Gerrit 3.8 or newer, verified against live 3.8.9 and 3.10.9 (see *Verifi
 
 ## Invariants
 
+- Change request context matches per-file patches by decoded Git path. A
+  patch without a readable path stays out of the per-file map.
 - An instance is a normalized origin: HTTPS, or HTTP on a loopback host (a local `--dev` site). Sub-path installs are refused, because REST paths are `<origin>/a/...` and projects `<origin>/<name>`. There is no default instance; every instance comes from an account in `section('gerrit')` of `source-control-auth.json`.
 - Sign-in is a Gerrit username plus an HTTP password (the descriptor's `username` and `http-password` settings fields). `/auth/token` verifies them with `GET /a/accounts/self` over HTTP Basic, refuses an account without a `username` (`400 GERRIT_ACCOUNT_WITHOUT_USERNAME`: it cannot use Git over HTTP), then reads `/config/server/version` anonymously, and with the credentials when anonymous reads are refused. A version older than 3.8 is `400 UNSUPPORTED_PROVIDER_VERSION` before anything is stored. Without credentials (the Settings capability probe) a refused version read leaves the instance unknown and lets it through. The username is stored as the account's `login`; re-verification, the REST client (`loginFor(session)`) and Git transport (`httpsUsername: { kind: 'login' }`) all use it.
 - Credentials go only to `<origin>/a/...`, as `Authorization: Basic`. An anonymous client never sends to `/a/`. Every URL is built from the origin and checked against it before it is sent; `redirect: 'manual'` and any 3xx is an error, so a redirect cannot carry the header elsewhere.
@@ -34,7 +36,7 @@ Target: Gerrit 3.8 or newer, verified against live 3.8.9 and 3.10.9 (see *Verifi
 - Tracking refs strip the full configured remote name. A remote name can contain slashes, so splitting the tracking ref on its first slash can select the wrong target branch.
 - Branch collections must be complete. Branch lists have no continuation marker, so a full page requires another read; reaching the collection bound fails the read because a capped list cannot claim completeness.
 - Live summaries omit changes that cannot be read, leaving their state unknown. A 401 fails the whole read so the account is reconciled.
-- A linked read may select a project outside the binding's primary project. Ordinary bound reads must reject that selector.
+- A linked read may select a project outside the binding's primary project, and needs no Git remote when it names one. Ordinary bound reads must reject that selector.
 - A change represents one commit, so its timeline always describes the current patchset, even when the diff shows an older revision.
 - Published messages and inline comments retain their ids but cannot be edited or deleted through this provider. Only the viewer's own drafts may change; Gerrit exposes no other viewer's drafts.
 - Discarding a review deletes draft comments individually because Gerrit has no whole-draft deletion call. A failure leaves the remaining comments available for another discard.

@@ -1,8 +1,7 @@
-import { MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, readSettingsRoot, resolveRestoredWindowBounds } from './early-startup.mjs';
 import { getWindowStateSnapshot } from './window-state.mjs';
 import { createWindowGeometryState } from './window-geometry-state.mjs';
-import { showWindow } from './window-hide.mjs';
-import { buildContextWindowUrl, isContextWindowOwnerId, readContextWindowState } from './context-window.mjs';
+import { followWindowVisibility, showWindow } from './window-hide.mjs';
+import { buildContextWindowUrl, inheritContextWindowRuntime, isContextWindowOwnerId, readContextWindowState } from './context-window.mjs';
 
 const COMMANDS = new Set(['desktop_open_context_window', 'desktop_reveal_context_window', 'desktop_take_context_window_restore']);
 
@@ -11,6 +10,11 @@ export const createContextWindowController = ({
   createBrowserWindow,
   nextWindowLabel,
   resolveRuntimeConfig,
+  readHosts,
+  readSettingsRoot,
+  resolveRestoredWindowBounds,
+  minWidth,
+  minHeight,
   mutateSettingsRoot,
   emitToWindow,
   isQuitting,
@@ -19,7 +23,7 @@ export const createContextWindowController = ({
   log,
 }) => {
   const panels = new Map();
-  let restoreTaken = false;
+  const restoreTaken = new WeakSet();
 
   const saveState = (patch) => {
     void mutateSettingsRoot((root) => {
@@ -29,7 +33,7 @@ export const createContextWindowController = ({
 
   const geometry = createWindowGeometryState({
     persist: async (panel) => {
-      const bounds = getWindowStateSnapshot(panel, { minWidth: MIN_WINDOW_WIDTH, minHeight: MIN_WINDOW_HEIGHT });
+      const bounds = getWindowStateSnapshot(panel, { minWidth, minHeight });
       if (bounds) saveState({ bounds });
     },
   });
@@ -42,27 +46,19 @@ export const createContextWindowController = ({
     && !isBrowserPanelPopup(browserWindow);
 
   const followOwner = (owner, ownerId, panel) => {
-    const hide = () => {
-      if (!panel.isDestroyed()) panel.hide();
-    };
-    const show = () => {
-      if (!panel.isDestroyed() && !panel.isVisible()) panel.showInactive();
-    };
+    const unfollowVisibility = followWindowVisibility(owner, panel);
     const closeWithOwner = () => {
       if (panel.isDestroyed()) return;
-      panel.__ocContextWindowKeepOnRestart = process.platform !== 'darwin'
-        && !BrowserWindow.getAllWindows().some((window) => window !== owner && isAppWindow(window));
+      panel.__ocContextWindowKeepOnRestart = owner.__ocBackgroundClosing === true || (process.platform !== 'darwin'
+        && !BrowserWindow.getAllWindows().some((window) => window !== owner && isAppWindow(window)));
       panel.close();
     };
-    owner.on('hide', hide);
-    owner.on('show', show);
     owner.once('closed', closeWithOwner);
     panel.once('closed', () => {
       geometry.cancel(panel);
       if (panels.get(ownerId) === panel) panels.delete(ownerId);
       if (!owner.isDestroyed()) {
-        owner.removeListener('hide', hide);
-        owner.removeListener('show', show);
+        unfollowVisibility();
         owner.removeListener('closed', closeWithOwner);
       }
       if (isQuitting() || panel.__ocContextWindowKeepOnRestart) return;
@@ -80,11 +76,16 @@ export const createContextWindowController = ({
       return;
     }
     const saved = readContextWindowState(readSettingsRoot().desktopContextWindow);
+    const runtimeConfig = inheritContextWindowRuntime(resolveRuntimeConfig(owner, args), {
+      ownerRuntime: owner.__ocRuntimeConfig,
+      reportedRuntimeKey: owner.__ocRuntimeKey,
+      readHosts,
+    });
     const panel = createBrowserWindow({
       label: nextWindowLabel(),
       restoreGeometry: false,
       url: buildContextWindowUrl(owner.webContents.getURL(), ownerId),
-      runtimeConfig: { ...resolveRuntimeConfig(owner, args), explicitRuntime: true },
+      runtimeConfig: { ...runtimeConfig, explicitRuntime: true },
     });
     panel.__ocContextWindowOwnerId = ownerId;
     if (saved.bounds) {
@@ -110,8 +111,8 @@ export const createContextWindowController = ({
   const invoke = (browserWindow, command, args) => {
     const ownerId = isContextWindowOwnerId(args?.ownerId) ? args.ownerId : '';
     if (command === 'desktop_take_context_window_restore') {
-      if (restoreTaken || !browserWindow || !isMainWindow(browserWindow)) return [];
-      restoreTaken = true;
+      if (!browserWindow || !isMainWindow(browserWindow) || restoreTaken.has(browserWindow)) return [];
+      restoreTaken.add(browserWindow);
       return readContextWindowState(readSettingsRoot().desktopContextWindow).owners;
     }
     if (!isContextWindowOwnerId(ownerId)) throw new Error('A main window id is required');

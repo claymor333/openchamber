@@ -7,7 +7,9 @@ import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useInputStore } from '@/sync/input-store';
 import { resolveEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
-import { invokeDesktop, isElectronShell } from '@/lib/desktop';
+import { focusDesktopWindow, invokeDesktop, isElectronShell } from '@/lib/desktop';
+import { focusChatInput } from '@/components/chat/composer/editor/dom';
+import { addReceivedPageToChat } from '@/components/chat/sharePages/received/addReceivedPageToChat';
 import { subscribeRuntimeEndpointChanged } from '@/lib/runtime-switch';
 import type { GuestOpenSurfaceResult } from '@/lib/guests/open-surface';
 import { afterDelay } from '@/lib/timing/afterDelay';
@@ -38,6 +40,7 @@ const QUIET_ACTIONS = new Set<RoutedContextAction>([
   'closeContextPanelTabs',
   'closeContextPanel',
   'closeContextZone',
+  'setPanelsRememberedPerFolder',
   'setPendingDiffFile',
   'setPendingTurnDiffFile',
   'setPendingFileNavigation',
@@ -353,17 +356,22 @@ const attachForPanel = async (message: Extract<ContextWindowMessage, { kind: 'at
   if (!post(landed)) post({ ...landed, files: null });
 };
 
-const openSessionForPanel = (message: Extract<ContextWindowMessage, { kind: 'open-session' }>, detached: boolean): void => {
+const openSessionForPanel = async (message: Extract<ContextWindowMessage, { kind: 'open-session' }>, detached: boolean): Promise<void> => {
   let error: { code: string; message: string } | null = null;
   try {
     if (!detached) throw new HostRequestError('HOST_UNAVAILABLE', 'The context panel is not in its own window.');
-    openGuestSession(message.sessionId, message.messageId);
+    await openGuestSession(message.sessionId, message.messageId);
   } catch (cause) {
     error = cause instanceof HostRequestError
       ? { code: cause.code, message: cause.message }
       : { code: 'HOST_REJECTED', message: cause instanceof Error ? cause.message : 'Could not open the session.' };
   }
   post({ kind: 'session-opened', ownerId: message.ownerId, requestId: message.requestId, error });
+};
+
+const focusComposerForPanel = (): void => {
+  focusChatInput();
+  if (isElectronShell()) void focusDesktopWindow();
 };
 
 const onPanelGone = (current: Owner): void => {
@@ -411,8 +419,21 @@ const onMessage = (event: MessageEvent): void => {
       if (detached) void attachForPanel(message);
       return;
     case 'open-session':
-      openSessionForPanel(message, detached);
+      void openSessionForPanel(message, detached);
       return;
+    case 'focus-composer':
+      if (detached) focusComposerForPanel();
+      return;
+    case 'pending-text':
+      if (detached) useInputStore.getState().setPendingInputText(message.text, 'append');
+      return;
+    case 'ask-about-page': {
+      if (!detached || message.runtimeKey !== contextWindowRuntimeKey()) return;
+      const { currentSessionId, newSessionDraft } = useSessionUIStore.getState();
+      if (message.sessionId !== currentSessionId || message.draftId !== (newSessionDraft.open ? newSessionDraft.draftId : null)) return;
+      addReceivedPageToChat(message.page);
+      return;
+    }
     case 'prefs': {
       if (!detached) return;
       // SAFETY: the panel window's ui-store storage sends fields it persisted from the same UIStore shape (storage.ts).

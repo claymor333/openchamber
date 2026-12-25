@@ -9,6 +9,8 @@ import {
   type ToolPart,
 } from "@/lib/opencode/model"
 import { Binary } from "./binary"
+import { markPartAppend } from "./part-appends"
+import { carryMessageFold } from "./message-fold"
 import { withSessionMetadata } from "@/lib/opencode/projection"
 import { withoutUnshownResult } from "@/lib/opencode/toolContentShells"
 import type { State } from "./types"
@@ -19,7 +21,8 @@ import { acknowledgeOptimisticEcho, isPendingInboxMessage, isUnechoedOptimistic 
 import {
   findMessageIndex,
   insertMessageInEventOrder,
-  isSameCompletedCompaction,
+  replaceMessageInEventOrder,
+  findSettledCompactionTwin,
 } from "./message-ordering"
 
 type DedupeMetadata = {
@@ -172,6 +175,21 @@ export function reduceGlobalEvent(event: SyncEvent): GlobalEventResult {
   return null
 }
 
+
+export function backfillSessionSelectionFromMessage(session: Session, info: Message): Session {
+  if (info.role !== "assistant") return session
+  const needsAgent = !session.agent && Boolean(info.agent)
+  const needsModel = !session.model && Boolean(info.providerID && info.modelID)
+  if (!needsAgent && !needsModel) return session
+  const next: Session = { ...session }
+  if (needsAgent) next.agent = info.agent
+  if (needsModel) {
+    next.model = info.variant
+      ? { providerID: info.providerID, id: info.modelID, variant: info.variant }
+      : { providerID: info.providerID, id: info.modelID }
+  }
+  return next
+}
 
 export function applySessionPatch(session: Session, patch: SessionPatch): Session {
   const next: Session = patch.metadata === undefined ? { ...session } : withSessionMetadata(session, patch.metadata)
@@ -437,6 +455,19 @@ export function applyDirectoryEvent(
 
     case "message.updated": {
       let info = event.properties.info
+      let sessionChanged = false
+      if (info.role === "assistant") {
+        const sessionMatch = Binary.search(draft.session, info.sessionID, (s) => s.id)
+        if (sessionMatch.found) {
+          const updatedSession = backfillSessionSelectionFromMessage(draft.session[sessionMatch.index], info)
+          if (updatedSession !== draft.session[sessionMatch.index]) {
+            const nextSessions = [...draft.session]
+            nextSessions[sessionMatch.index] = updatedSession
+            draft.session = nextSessions
+            sessionChanged = true
+          }
+        }
+      }
       const messages = draft.message[info.sessionID]
       if (!messages) {
         draft.message[info.sessionID] = [info]
@@ -449,30 +480,26 @@ export function applyDirectoryEvent(
       if (running && running.time.created <= info.time.created) {
         info = { ...info, id: running.id, time: { ...running.time } }
       } else if (info.role === "compaction" && findMessageIndex(messages, info.id) < 0) {
-        const settled = info
-        const twin = messages.find((message) => isSameCompletedCompaction(message, settled))
+        const twin = findSettledCompactionTwin(info, messages)
         if (twin) info = { ...twin, ...info, id: twin.id, time: { ...twin.time } }
       }
       const messageIndex = findMessageIndex(messages, info.id)
       if (messageIndex >= 0) {
         const existing = messages[messageIndex]
-        if (isPendingInboxMessage(info) && existing.role === info.role && isHeldAsDelivered(existing)) return false
+        if (isPendingInboxMessage(info) && existing.role === info.role && isHeldAsDelivered(existing)) return sessionChanged
         if (isInboxRole(existing)) acknowledgeOptimisticEcho(existing)
         if (areJsonEquivalent(existing, info)) {
           syncDebug.reducer.messageUpdatedUnchanged(info.sessionID, info.id, info.role, undefined, undefined)
-          return false
+          return sessionChanged
         }
         const next = [...messages]
-        if (existing.time.created === info.time.created) {
-          next[messageIndex] = info
-        } else {
-          next.splice(messageIndex, 1)
-          insertMessageInEventOrder(next, info)
-        }
+        replaceMessageInEventOrder(next, messageIndex, info)
+        if (existing.role !== "user" && existing.role !== "synthetic" && existing.role === info.role) carryMessageFold(messages, next)
         draft.message[info.sessionID] = next
       } else {
         const next = [...messages]
         insertMessageInEventOrder(next, info)
+        if (next.at(-1) === info) carryMessageFold(messages, next, info)
         draft.message[info.sessionID] = next
       }
       return true
@@ -501,12 +528,8 @@ export function applyDirectoryEvent(
       const updated = applyMessagePatch(existing, patch)
       if (updated === existing || areJsonEquivalent(existing, updated)) return false
       const next = [...messages]
-      if (existing.time.created === updated.time.created) {
-        next[messageIndex] = updated
-      } else {
-        next.splice(messageIndex, 1)
-        insertMessageInEventOrder(next, updated)
-      }
+      replaceMessageInEventOrder(next, messageIndex, updated)
+      if (existing.role !== "user" && existing.role !== "synthetic" && existing.role === updated.role) carryMessageFold(messages, next)
       draft.message[sessionID] = next
       return true
     }
@@ -521,6 +544,7 @@ export function applyDirectoryEvent(
       if (running.role !== "compaction") return false
       const next = [...messages]
       next[index] = { ...running, summary: running.summary + delta }
+      carryMessageFold(messages, next)
       draft.message[sessionID] = next
       return true
     }
@@ -620,6 +644,7 @@ export function applyDirectoryEvent(
       if (field === "raw") {
         if (existing.type !== "tool" || existing.state.status !== "pending") return false
         next[partIndex] = { ...existing, state: { ...existing.state, raw: existing.state.raw + delta } }
+        markPartAppend(parts, next, partIndex)
         draft.part[messageID] = next
         return true
       }
@@ -633,6 +658,7 @@ export function applyDirectoryEvent(
         text: shouldDedupe ? appendNonOverlappingDelta(existing.text, delta) : existing.text + delta,
         __dedupeNextDeltaFields: dedupeFields.filter((candidate) => candidate !== field),
       } as Part & DedupeMetadata
+      markPartAppend(parts, next, partIndex)
       draft.part[messageID] = next
       return true
     }
@@ -743,10 +769,12 @@ export function applyDirectoryEvent(
 
 function trimSessions(draft: State) {
   if (draft.session.length <= draft.limit) return
-  const isBlocking = (sessionID: string) =>
-    (draft.permission[sessionID]?.length ?? 0) > 0 || (draft.form[sessionID]?.length ?? 0) > 0
+  const isInUse = (sessionID: string) =>
+    draft.message[sessionID] !== undefined
+    || (draft.permission[sessionID]?.length ?? 0) > 0
+    || (draft.form[sessionID]?.length ?? 0) > 0
   const trimmable = draft.session
-    .filter((session) => !isBlocking(session.id))
+    .filter((session) => !isInUse(session.id))
     .sort((a, b) => a.time.created - b.time.created)
   const excess = trimmable.length - draft.limit
   if (excess <= 0) return

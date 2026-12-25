@@ -20,6 +20,8 @@ export type ScheduledTaskDraft = {
   };
   execution: {
     prompt: string;
+    check: string;
+    checkOnChange: boolean;
     providerID: string;
     modelID: string;
     variant: string;
@@ -33,7 +35,12 @@ export type ScheduledTaskDraft = {
   baseBranch: string;
   cleanupWorktree: boolean;
   state?: ScheduledTask['state'];
+  choices: { model: Choice; variant: Choice; agent: Choice };
+  choicesFrom?: string;
+  awaitsCatalog?: boolean;
 };
+
+type Choice = 'default' | 'picked' | 'carried';
 
 const normalizeDraftTimes = (task: ScheduledTask | null): string[] => {
   if (!task) {
@@ -51,15 +58,78 @@ const normalizeDraftTimes = (task: ScheduledTask | null): string[] => {
   return unique.length > 0 ? unique : ['09:00'];
 };
 
-export const toDraft = (
-  task: ScheduledTask | null,
-  defaults: {
-    providerID: string;
-    modelID: string;
-    variant: string;
-    agent: string;
-  },
+export const needsDirectoryDefaults = ({ execution, choices }: ScheduledTaskDraft): boolean =>
+  Object.values(choices).includes('carried')
+  || (!execution.useDefaults && (choices.model === 'default' || choices.agent === 'default'));
+
+type DirectoryDefaults = { providerId: string; modelId: string; variant?: string | null; agentName: string | undefined };
+const NO_DEFAULTS: DirectoryDefaults = { providerId: '', modelId: '', agentName: undefined };
+
+type Offer = 'offered' | 'missing' | 'unknown';
+
+const CHOICE_AFTER_CHECK = { offered: 'picked', missing: 'default', unknown: 'carried' } as const;
+
+export type DirectoryOffers = {
+  model: (providerID: string, modelID: string) => Offer;
+  variant: (providerID: string, modelID: string, variant: string) => Offer;
+  agent: (name: string) => Offer;
+};
+
+const fillDefaults = (draft: ScheduledTaskDraft, defaults: DirectoryDefaults): ScheduledTaskDraft => {
+  const execution = { ...draft.execution };
+  if (draft.choices.model === 'default') {
+    execution.providerID = defaults.providerId;
+    execution.modelID = defaults.modelId;
+    if (draft.choices.variant === 'default') execution.variant = defaults.variant ?? '';
+  }
+  if (draft.choices.agent === 'default') execution.agent = defaults.agentName ?? '';
+  return { ...draft, execution };
+};
+
+export const enterDirectory = (draft: ScheduledTaskDraft, directory: string, retargeted: boolean): ScheduledTaskDraft => {
+  const carry = (choice: Choice): Choice => (choice === 'picked' ? 'carried' : choice);
+  const { model, variant, agent } = draft.choices;
+  const moved = draft.choicesFrom !== undefined || retargeted;
+  return {
+    ...fillDefaults(draft, NO_DEFAULTS),
+    choicesFrom: directory,
+    awaitsCatalog: false,
+    choices: moved ? { model: carry(model), variant: carry(variant), agent: carry(agent) } : draft.choices,
+  };
+};
+
+export const applyDirectoryDefaults = (
+  draft: ScheduledTaskDraft,
+  answer: DirectoryDefaults | null,
+  offers: DirectoryOffers,
 ): ScheduledTaskDraft => {
+  if (!needsDirectoryDefaults(draft)) return draft;
+  const settle = (choice: Choice, value: string, offer: () => Offer): Choice => {
+    if (choice !== 'carried') return choice;
+    return value ? CHOICE_AFTER_CHECK[offer()] : 'picked';
+  };
+  const defaults = draft.execution.useDefaults ? NO_DEFAULTS : answer ?? NO_DEFAULTS;
+  const filled = fillDefaults({
+    ...draft,
+    choices: {
+      model: settle(draft.choices.model, draft.execution.modelID, () => offers.model(draft.execution.providerID, draft.execution.modelID)),
+      agent: settle(draft.choices.agent, draft.execution.agent, () => offers.agent(draft.execution.agent)),
+      variant: draft.choices.variant,
+    },
+  }, defaults);
+  const { providerID, modelID, variant } = filled.execution;
+  const variantChoice = settle(draft.choices.variant, variant, () => offers.variant(providerID, modelID, variant));
+  const dropsVariant = variantChoice !== draft.choices.variant && variantChoice === 'default';
+  const choices = { ...filled.choices, variant: variantChoice };
+  return fillDefaults({
+    ...filled,
+    choices,
+    awaitsCatalog: Object.values(choices).includes('carried'),
+    execution: { ...filled.execution, variant: dropsVariant ? '' : variant },
+  }, defaults);
+};
+
+export const toDraft = (task: ScheduledTask | null): ScheduledTaskDraft => {
   const timezoneFallback = canonicalizeTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
   if (!task) {
     return {
@@ -78,10 +148,12 @@ export const toDraft = (
       },
       execution: {
         prompt: '',
-        providerID: defaults.providerID,
-        modelID: defaults.modelID,
-        variant: defaults.variant,
-        agent: defaults.agent,
+        check: '',
+        checkOnChange: false,
+        providerID: '',
+        modelID: '',
+        variant: '',
+        agent: '',
         useDefaults: false,
         goalEnabled: false,
         goalTokenBudget: null,
@@ -90,6 +162,7 @@ export const toDraft = (
       runInWorktree: false,
       baseBranch: '',
       cleanupWorktree: true,
+      choices: { model: 'default', variant: 'default', agent: 'default' },
     };
   }
 
@@ -120,8 +193,10 @@ export const toDraft = (
     },
     execution: {
       prompt: task.execution.prompt,
-      providerID: task.execution.providerID || defaults.providerID,
-      modelID: task.execution.modelID || defaults.modelID,
+      check: task.execution.check || '',
+      checkOnChange: task.execution.checkOnChange === true,
+      providerID: task.execution.providerID || '',
+      modelID: task.execution.modelID || '',
       variant: task.execution.variant || '',
       agent: task.execution.agent || '',
       useDefaults: task.execution.useDefaults === true,
@@ -135,6 +210,7 @@ export const toDraft = (
     baseBranch: task.baseBranch || '',
     cleanupWorktree: task.cleanupWorktree !== false,
     state: task.state,
+    choices: { model: task.execution.modelID ? 'picked' : 'default', variant: 'picked', agent: 'picked' },
   };
 };
 
@@ -189,6 +265,22 @@ const dedupeSortTimes = (times: string[]) => {
 };
 
 export const buildScheduledTaskPayload = (draft: ScheduledTaskDraft): Partial<ScheduledTask> => {
+  const execution: ScheduledTask['execution'] = {
+    prompt: draft.execution.prompt,
+    ...(draft.execution.useDefaults ? { useDefaults: true } : {}),
+    providerID: draft.execution.providerID,
+    modelID: draft.execution.modelID,
+    ...(draft.execution.variant.trim() ? { variant: draft.execution.variant.trim() } : {}),
+    ...(draft.execution.agent.trim() ? { agent: draft.execution.agent.trim() } : {}),
+    ...(draft.execution.permissionAutoAccept ? { permissionAutoAccept: true } : {}),
+    ...(draft.execution.goalEnabled ? { goalEnabled: true } : {}),
+    ...(draft.execution.goalEnabled && draft.execution.goalTokenBudget
+      ? { goalTokenBudget: draft.execution.goalTokenBudget }
+      : {}),
+  };
+  const check = draft.execution.check.trim();
+  if (check) execution.check = check;
+  if (check && draft.execution.checkOnChange) execution.checkOnChange = true;
   const payload: Partial<ScheduledTask> = {
     ...(draft.id ? { id: draft.id } : {}),
     name: draft.name.trim(),
@@ -209,19 +301,7 @@ export const buildScheduledTaskPayload = (draft: ScheduledTaskDraft): Partial<Sc
               ...(draft.schedule.kind === 'weekly' ? { weekdays: draft.schedule.weekdays } : {}),
             }),
     },
-    execution: {
-      prompt: draft.execution.prompt,
-      ...(draft.execution.useDefaults ? { useDefaults: true } : {}),
-      providerID: draft.execution.providerID,
-      modelID: draft.execution.modelID,
-      ...(draft.execution.variant.trim() ? { variant: draft.execution.variant.trim() } : {}),
-      ...(draft.execution.agent.trim() ? { agent: draft.execution.agent.trim() } : {}),
-      ...(draft.execution.permissionAutoAccept ? { permissionAutoAccept: true } : {}),
-      ...(draft.execution.goalEnabled ? { goalEnabled: true } : {}),
-      ...(draft.execution.goalEnabled && draft.execution.goalTokenBudget
-        ? { goalTokenBudget: draft.execution.goalTokenBudget }
-        : {}),
-    },
+    execution,
   };
   if (draft.sessionMode === 'new') {
     payload.runInWorktree = draft.runInWorktree;

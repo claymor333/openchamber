@@ -1,25 +1,36 @@
 import React from 'react';
+import { ConnectionNoticeHost } from '@/components/connection/ConnectionNoticeHost';
+import { useChatActionUnavailable } from '@/components/connection/connectionRecovery';
 import { cn, formatDirectoryName } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
 import { isOperatorChildSession } from '@/lib/sessionOperatorChild';
-import { resolveGlobalSessionDirectory, useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useProjectFolderMissing } from '@/components/session/sidebar/projects/useProjectFolderMissing';
 import { isSessionDirectoryAdmitted } from '@/sync/session-admission-rule';
 import { useSelectedNestedSessionFolder } from '@/sync/session-admission';
 import { abortCurrentOperation } from '@/sync/session-actions';
 import { useSessionUIStore } from '@/sync/session-ui-store';
-import { useSession } from '@/sync/sync-context';
 import { registerFloatingPanelClearanceReader } from '@/components/chat/composer/state/composerInsetReaders';
 import ScrollToBottomButton from '../components/ScrollToBottomButton';
 import { StatusRowContainer } from '../StatusRowContainer';
 import { ChatInput } from '../ChatInput';
+import { ConversationContext } from '@/components/dictation/ConversationContext';
+import { BackgroundConversation, VoiceDestination } from './BackgroundConversation';
 import { PermissionDock } from '../PermissionDock';
 import { FormDock } from '../FormDock';
+import { composerRadius } from '../composer/input/useComposerPreferences';
 import { MessageSelectionBar } from '../messageSelection/MessageSelectionBar';
+import { useChatColumnActions } from '../chatColumnSession';
 import { ReadOnlyPromptBanner } from './ReadOnlyPromptBanner';
+import { ReadOnlySessionRows } from './ReadOnlySessionRows';
+import { FolderGoneMoveButton } from '../SessionFolderMissingRow';
+import { useFolderGone } from '@/lib/locations/folderPresence';
+import { nodeIdOfLocation } from '@/lib/locations/location';
+import { useNodeMark } from '@/lib/locations/nodes-store';
+import { usePromptSession, useSessionAwaitsDelete } from './useColumnPromptReadOnly';
 import { DictationStatusControls } from '@/components/dictation/DictationStatusControls';
 import { buttonVariants } from '@/components/ui/button-variants';
+import { PauseClock } from '@/components/ui/pause-clock';
 import { ComposerPromptReadOnlyContext, ComposerRecordingSlotContext, useSlotComposerRecording, useSlotHasComposerRecording } from '@/lib/dictation/composerRecording';
 
 const ComposerRiders: React.FC<{
@@ -51,7 +62,9 @@ const ComposerRiders: React.FC<{
                         userOwnsScroll ? 'pointer-events-none' : 'pointer-events-auto',
                     )}
                 >
-                    <StatusRowContainer />
+                    <PauseClock paused={userOwnsScroll}>
+                        <StatusRowContainer />
+                    </PauseClock>
                 </div>
             </div>
         </div>
@@ -63,21 +76,26 @@ const ReadOnlyComposer: React.FC<{
     directory: string | undefined;
     permissionCount: number;
     spaceArchiveName: string | null;
+    hideReturnToParent: boolean;
     sessionStatusType: string;
     recordingSlot: string;
-}> = ({ sessionId, directory, permissionCount, spaceArchiveName, sessionStatusType, recordingSlot }) => {
+}> = ({ sessionId, directory, permissionCount, spaceArchiveName, hideReturnToParent, sessionStatusType, recordingSlot }) => {
     const { t } = useI18n();
     const recording = useSlotComposerRecording(recordingSlot);
-    const listedSession = useGlobalSessionsStore((state) => (sessionId ? state.entityById.get(sessionId) : undefined));
-    const session = useSession(sessionId, directory) ?? listedSession;
+    const session = usePromptSession(sessionId, directory);
     const projects = useProjectsStore((state) => state.projects);
     const worktrees = useSessionUIStore((state) => state.availableWorktreesByProject);
-    const ownDirectory = session ? resolveGlobalSessionDirectory(session) : null;
+    const ownDirectory = session?.directory ?? null;
     const selectedNestedFolder = useSelectedNestedSessionFolder(sessionId, ownDirectory);
-    const outsideFolder = ownDirectory && !selectedNestedFolder && !isSessionDirectoryAdmitted(ownDirectory, projects, worktrees) ? ownDirectory : null;
-    const folderMissing = useProjectFolderMissing(outsideFolder ?? undefined);
-    const sessionText = outsideFolder
-        ? t(folderMissing ? 'chat.container.readOnlyFolderMissingBanner' : 'chat.container.readOnlyFolderOutsideBanner', { name: formatDirectoryName(outsideFolder) })
+    const folderGone = useFolderGone(ownDirectory);
+    const outsideFolder = ownDirectory && !selectedNestedFolder && (folderGone || !isSessionDirectoryAdmitted(ownDirectory, projects, worktrees)) ? ownDirectory : null;
+    const folderMissing = useProjectFolderMissing(outsideFolder && !folderGone && !nodeIdOfLocation(outsideFolder) ? outsideFolder : undefined) || folderGone;
+    const goneMachine = useNodeMark(nodeIdOfLocation(outsideFolder))?.name || t('sessions.sidebar.group.machine');
+    const awaitsDelete = useSessionAwaitsDelete(sessionId);
+    const sessionText = awaitsDelete ? t('sessions.sidebar.session.delete.success') : outsideFolder
+        ? (folderMissing && nodeIdOfLocation(outsideFolder)
+            ? t('chat.container.readOnlyFolderMissingBannerOnMachine', { name: formatDirectoryName(outsideFolder), machine: goneMachine })
+            : t(folderMissing ? 'chat.container.readOnlyFolderMissingBanner' : 'chat.container.readOnlyFolderOutsideBanner', { name: formatDirectoryName(outsideFolder) }))
         : isOperatorChildSession(session)
             ? t('chat.container.readOnlyOperatorChildPromptBanner')
             : t('chat.container.readOnlySubagentPromptBanner');
@@ -101,6 +119,10 @@ const ReadOnlyComposer: React.FC<{
                     ? () => void abortCurrentOperation(sessionId)
                     : undefined}
                 stopLabel={t('chat.chatInput.actions.stopGeneratingAria')}
+                action={spaceArchiveName === null && outsideFolder && folderMissing
+                    ? <FolderGoneMoveButton sessionId={sessionId} directory={outsideFolder} busy={sessionStatusType !== 'idle'} />
+                    : null}
+                topRows={<ReadOnlySessionRows sessionId={sessionId} directory={directory} folderInBanner={outsideFolder !== null} archivedSpace={spaceArchiveName !== null} hideReturnToParent={hideReturnToParent} />}
                 leading={recording ? (
                     <DictationStatusControls
                         view={recording.view}
@@ -133,10 +155,11 @@ export const ComposerSlot: React.FC<{
     isMobile: boolean;
     permissionCount: number;
     spaceArchiveName: string | null;
+    hideReturnToParent: boolean;
     sessionStatusType: string;
     active: boolean;
+    onScreen: boolean;
     scrollToBottomOnSend: () => void;
-    resumeToLatestInstant: () => void;
 }> = ({
     attachComposerSlot,
     floatingComposer,
@@ -157,37 +180,52 @@ export const ComposerSlot: React.FC<{
     isMobile,
     permissionCount,
     spaceArchiveName,
+    hideReturnToParent,
     sessionStatusType,
     active,
+    onScreen,
     scrollToBottomOnSend,
-    resumeToLatestInstant,
 }) => {
     const recordingSlot = React.useId();
+    const { pinned } = useChatColumnActions();
+    const showConnectionNotice = useChatActionUnavailable() && active && !pinned;
     const keepComposerMounted = useSlotHasComposerRecording(recordingSlot);
+    const voice = React.useContext(ConversationContext);
+    const background = voice.detached ? voice.instance : null;
+    const fallback = promptReadOnly || messageSelectionActive;
+    const showDestination = background && fallback;
     return (
         <div
             ref={attachComposerSlot}
             data-composer-slot={floatingComposer ? 'floating' : 'flow'}
             className={cn(
                 'z-10 flex min-h-0',
+                (showConnectionNotice || showDestination) && 'flex-col',
                 floatingComposer
                     ? 'absolute inset-x-0 bottom-0'
                     : 'relative',
                 isDesktopExpandedInput
-                    ? 'flex-1 min-h-0 bg-background'
-                    : draftLayoutVisible && !useCompactDraftLayout
-                        ? 'flex-1 items-center justify-center bg-background pb-[6vh]'
-                    : !floatingComposer && 'bg-background'
+                    ? 'flex-1 min-h-0'
+                    : draftLayoutVisible && !useCompactDraftLayout && 'flex-1 flex-col overflow-y-auto'
             )}
         >
             {showRiders && (
-                <ComposerRiders
-                    showScrollToBottom={showScrollToBottom}
-                    sessionIsWorking={sessionIsWorking}
-                    onResumeToLatest={onResumeToLatest}
-                    userOwnsScroll={userOwnsScroll}
-                    onStatusOverlayNode={onStatusOverlayNode}
-                />
+                <PauseClock paused={!onScreen}>
+                    <ComposerRiders
+                        showScrollToBottom={showScrollToBottom}
+                        sessionIsWorking={sessionIsWorking}
+                        onResumeToLatest={onResumeToLatest}
+                        userOwnsScroll={userOwnsScroll}
+                        onStatusOverlayNode={onStatusOverlayNode}
+                    />
+                </PauseClock>
+            )}
+            {active && !pinned ? <ConnectionNoticeHost /> : null}
+            {background?.target.sessionId && (
+                <BackgroundConversation conversation={background} sessionId={background.target.sessionId} />
+            )}
+            {showDestination && background.target.sessionId && (
+                <VoiceDestination conversation={background} sessionId={background.target.sessionId} fallback={fallback} />
             )}
             {promptReadOnly && messageSelectionActive && currentSessionId ? (
                 <div className="chat-input-column w-full pb-4">
@@ -196,7 +234,7 @@ export const ComposerSlot: React.FC<{
                             sessionId={currentSessionId}
                             directory={directory ?? null}
                             isMobile={isMobile}
-                            radius={isMobile ? '1.25rem' : 'var(--radius-xl)'}
+                            radius={composerRadius(isMobile)}
                         />
                     </ComposerRecordingSlotContext.Provider>
                 </div>
@@ -206,6 +244,7 @@ export const ComposerSlot: React.FC<{
                     directory={directory}
                     permissionCount={permissionCount}
                     spaceArchiveName={spaceArchiveName}
+                    hideReturnToParent={hideReturnToParent}
                     sessionStatusType={sessionStatusType}
                     recordingSlot={recordingSlot}
                 />
@@ -217,7 +256,6 @@ export const ComposerSlot: React.FC<{
                             <ChatInput
                                 active={active}
                                 scrollToBottom={scrollToBottomOnSend}
-                                scrollToLatest={resumeToLatestInstant}
                                 draftPresentationExiting={draftPresentationExiting}
                             />
                         </div>

@@ -8,6 +8,7 @@ import type { Metadata } from '@/lib/opencode/model';
 import type { InlineCommentDraft } from '@/stores/useInlineCommentDraftStore';
 import { chatQuoteAnchorSchema, type ChatQuoteAnchor } from '@/lib/chatQuoteAnchor';
 import { appendTerminalContexts } from './terminalContext';
+import { leadReturnText, type LeadReturn } from '@/lib/leadReturn';
 import { describeDiffCommentOrigin, diffCommentOriginSchema, type DiffCommentOrigin } from '@/lib/diffCommentOrigin';
 
 export const CONTEXT_METADATA_KEY = 'openchamberContext';
@@ -107,6 +108,7 @@ type TrackerItemContext = {
     identifier: string;
     title: string;
     url: string;
+    instance?: string;
 };
 
 type GuestIssueContext = {
@@ -144,14 +146,18 @@ type SessionMessageContext = {
 
 type SharedPageContext = {
     kind: 'shared-page';
+    marker?: string;
     receivedId: string | null;
     host: string;
     title: string;
     opened: boolean;
 };
 
+type LeadReturnContext = { kind: 'lead-return' } & LeadReturn;
+
 export type ContextPartPayload =
     | SharedPageContext
+    | LeadReturnContext
     | CodeCommentContext
     | TerminalContextPayload
     | BrowserAnnotationContext
@@ -259,6 +265,8 @@ export function formatContextText(payload: ContextPartPayload): string {
         case 'session-message':
         case 'shared-page':
             return '';
+        case 'lead-return':
+            return leadReturnText(payload);
     }
 }
 
@@ -343,7 +351,15 @@ export function contextPayloadFromDraft(draft: InlineCommentDraft): ContextPartP
 
 const canonicalContextPayloadSchema = z.discriminatedUnion('kind', [
     z.object({
+        kind: z.literal('lead-return'),
+        awayMinutes: z.number().finite(),
+        turns: z.number().int().positive(),
+        atLeast: z.boolean(),
+        questions: z.number().int().nonnegative(),
+    }),
+    z.object({
         kind: z.literal('shared-page'),
+        marker: z.string().regex(/^\[Page [0-9a-f]{8}\]$/).optional().catch(undefined),
         receivedId: z.string().min(1).nullable(),
         host: z.string(),
         title: z.string(),
@@ -433,6 +449,7 @@ const canonicalContextPayloadSchema = z.discriminatedUnion('kind', [
         identifier: z.string().min(1),
         title: z.string(),
         url: z.string(),
+        instance: z.string().min(1).optional().catch(undefined),
     }),
     z.object({
         kind: z.literal('guest-issue'),
@@ -505,6 +522,17 @@ export const contextPartMetadataSchema = z.object({
 });
 
 export type ContextCarrierPart = { type?: string; metadata?: Metadata };
+
+export function withPageTitles(text: string, parts: readonly ContextCarrierPart[]): string {
+    if (!text.includes('[Page ')) return text;
+    for (const part of parts) {
+        const page = readContextPart(part);
+        if (page?.kind === 'shared-page' && page.marker) {
+            text = text.replaceAll(page.marker, () => page.title || page.host);
+        }
+    }
+    return text;
+}
 
 export function readContextPart(part: ContextCarrierPart): ContextPartPayload | null {
     if (part.type !== undefined && part.type !== 'text') return null;
@@ -619,6 +647,7 @@ export function draftFromContextPayload(
         case 'session':
         case 'session-message':
         case 'shared-page':
+        case 'lead-return':
             return null;
     }
 }

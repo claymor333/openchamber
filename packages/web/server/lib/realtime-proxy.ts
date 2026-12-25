@@ -3,6 +3,8 @@ import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeader, Server }
 import type { Duplex } from 'node:stream';
 import type { Application, Query, Request } from './shared/http-contracts.js';
 import type { RawData } from './shared/websocket-contracts.js';
+import { trackRequestClientConnection } from './client-auth/client-connections.js';
+import { sendableCloseCode } from './nodes/upstream-socket.js';
 
 export interface DesktopRuntimeConfig {
   apiBaseUrl?: unknown;
@@ -37,12 +39,15 @@ const isAllowedSsePath = (pathname: string) => {
 };
 
 const SPACE_WS_PATH = /^\/api\/spaces\/[0-9a-f]{12}\/(?:terminal\/ws|event\/ws|global\/event\/ws)$/;
+const GUEST_SURFACE_WS_PATH = /^\/api\/guests\/[a-z][a-z0-9-]*\/surface\/ws$/;
 
 const isAllowedWebSocketPath = (pathname: string) => {
   return pathname === '/api/event/ws'
     || pathname === '/api/global/event/ws'
     || pathname === '/api/terminal/ws'
-    || SPACE_WS_PATH.test(pathname);
+    || pathname === '/api/dictation/ws'
+    || SPACE_WS_PATH.test(pathname)
+    || GUEST_SURFACE_WS_PATH.test(pathname);
 };
 
 const normalizeBaseUrl = (value: string | undefined) => {
@@ -191,6 +196,7 @@ export const attachRealtimeProxy = ({ app, server, getDesktopRuntimeConfig, getU
 
     const abort = new AbortController();
     req.on('close', () => abort.abort());
+    res.once('close', trackRequestClientConnection(req, () => res.destroy()));
     try {
       const response = await fetch(resolved.target.toString(), {
         headers: buildSseRequestHeaders(req, resolved.requestHeaders),
@@ -261,7 +267,7 @@ export const attachRealtimeProxy = ({ app, server, getDesktopRuntimeConfig, getU
     });
     upstream.on('close', (code, reason) => {
       if (client.readyState === WebSocket.OPEN || client.readyState === WebSocket.CONNECTING) {
-        client.close(code || 1000, reason);
+        client.close(sendableCloseCode(code), reason);
       }
     });
     upstream.on('error', () => {
@@ -292,6 +298,7 @@ export const attachRealtimeProxy = ({ app, server, getDesktopRuntimeConfig, getU
           return;
         }
         wsServer.handleUpgrade(req, socket, head, (ws) => {
+          ws.once('close', trackRequestClientConnection(req, () => ws.terminate()));
           wsServer.emit('connection', ws, req);
         });
       }).catch(() => {

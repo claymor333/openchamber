@@ -40,6 +40,32 @@ export function registerSessionDirectory(sessionID: string, directory: string) {
   _registerSessionDirectory?.(sessionID, directory)
 }
 
+export function subscribeSyncSessionLists(listener: () => void): () => void {
+  const stores = _childStores
+  if (!stores) return () => {}
+  const watched = new Map<string, () => void>()
+  const attach = () => {
+    for (const [directory, store] of stores.children) {
+      if (watched.has(directory)) continue
+      let sessions = store.getState().session
+      watched.set(directory, store.subscribe((state) => {
+        if (state.session === sessions) return
+        sessions = state.session
+        listener()
+      }))
+    }
+  }
+  attach()
+  const stopRegistry = stores.subscribeRegistry(() => {
+    attach()
+    listener()
+  })
+  return () => {
+    stopRegistry()
+    for (const stop of watched.values()) stop()
+  }
+}
+
 export function getSyncChildStores(): ChildStoreManager {
   if (!_childStores) throw new Error("ChildStoreManager not initialized — is SyncProvider mounted?")
   return _childStores
@@ -77,13 +103,18 @@ export function subscribeToConfigCatalogInvalidation(directory: string | null | 
   return () => { configCatalogListeners.delete(listener) }
 }
 
-export function emitConfigCatalogInvalidated(directories: ReadonlySet<string> | null): void {
+export function emitConfigCatalogInvalidated(directories: ReadonlySet<string> | null): Set<() => void> {
   const invalidated = directories === null
     ? null
     : new Set([...directories].flatMap((directory) => normalizePath(directory) ?? []))
+  const notified = new Set<() => void>()
   for (const [listener, directory] of configCatalogListeners) {
-    if (invalidated === null || (directory !== null && invalidated.has(directory))) listener()
+    if (invalidated === null || (directory !== null && invalidated.has(directory))) {
+      notified.add(listener)
+      listener()
+    }
   }
+  return notified
 }
 
 export function getSyncSessions(directory?: string) {

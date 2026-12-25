@@ -17,6 +17,7 @@ import { prioritizeWindowsProcess } from "./windows-priority.mjs"
 import { guardEnv, guardedCommand, openCodeArmed } from "./guard.mjs"
 import { fetchRipgrep, installRipgrep } from "./ripgrep.mjs"
 import { createStandProcesses, reapStaleStands } from "./processes.mjs"
+import { serviceLaunch, usesServerService } from "./service-stand.mjs"
 
 export const DEFAULT_MODEL = "perf/stream-20000cps"
 const PROJECT_LABEL = "relay-desk"
@@ -61,6 +62,7 @@ const standEnv = (info) => {
     XDG_STATE_HOME: join(info.root, "state"),
     BUN_INSTALL_CACHE_DIR: join(info.root, "cache"),
     OPENCHAMBER_DATA_DIR: info.data,
+    OPENCHAMBER_SKIP_ONBOARDING: process.env.OPENCHAMBER_SKIP_ONBOARDING ?? "1",
     OPENCODE_DISABLE_MODELS_FETCH: "1",
     OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(info.fixturePort, info.deadPort)),
     ...guardEnv(info.guardLog),
@@ -372,7 +374,7 @@ const waitUntil = async (check, timeoutMs, what, child, logFile) => {
   throw new Error(`Timed out after ${timeoutMs / 1000}s waiting for ${what}; see ${logFile}`)
 }
 
-export const startStand = async ({ log, logsDir, onStop }) => {
+export const startStand = async ({ log, logsDir, onStop, vitePlugin, snapshot }) => {
   await reapStaleStands({ checkout: REPO_ROOT, log })
   const root = realpathSync(mkdtempSync(join(process.platform === "darwin" ? "/private/tmp" : tmpdir(), "oc-verify-"))).replaceAll("\\", "/")
   const dirs = {
@@ -386,7 +388,6 @@ export const startStand = async ({ log, logsDir, onStop }) => {
   let api = null
   let ui = null
   let logStream = null
-  let uiPort = null
   let stopped = false
   let stopping = null
   let processes = null
@@ -401,7 +402,6 @@ export const startStand = async ({ log, logsDir, onStop }) => {
         logStream = null
       }
       if (errors.length) throw new AggregateError(errors, errors.map((error) => error.message).join("; "))
-      if (uiPort) rmSync(join(REPO_ROOT, `packages/web/node_modules/.vite-dev-${uiPort}`), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
       rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
       await processes?.release()
     })().finally(() => { stopping = null })
@@ -416,18 +416,16 @@ export const startStand = async ({ log, logsDir, onStop }) => {
   try {
   processes = createStandProcesses({ checkout: REPO_ROOT, root })
   for (const dir of [dirs.home, dirs.logs, join(root, "xdg"), join(root, "share"), join(root, "cache"), join(root, "state"), join(root, "tmp")]) mkdirSync(dir, { recursive: true })
+  const restored = snapshot?.restore(dirs.home)
   await installRipgrep({ toolsDir: TOOLS_DIR, cacheDir: join(root, "cache") })
   writeProject(dirs.project)
   const projectId = writeSettings(dirs.data, dirs.home, dirs.project)
 
   const [fixturePort, deadPort, apiPort] = [await reservePort(), await reservePort(), await reservePort()]
-  uiPort = await reservePort()
-  processes.setUiPort(uiPort)
   const apiUrl = `http://localhost:${apiPort}`
-  const uiUrl = `http://localhost:${uiPort}`
   const serverLog = join(dirs.logs, "dev.log")
   const info = {
-    ...dirs, projectId, apiUrl, uiUrl, apiPort, uiPort, fixturePort, deadPort, serverLog,
+    ...dirs, projectId, apiUrl, apiPort, fixturePort, deadPort, serverLog,
     guardLog: join(dirs.logs, "guard.log"),
     initialCommit: gitIn(dirs.project, ["rev-parse", "HEAD"]).trim(),
     initialBranch: "main",
@@ -440,7 +438,7 @@ export const startStand = async ({ log, logsDir, onStop }) => {
   const bun = resolveBunExecutable()
   const launch = (args, cwd, extraEnv, executable = bun) => {
     const guarded = guardedCommand(executable, args)
-    const child = processes.launch(guarded.executable, guarded.args, { cwd, env: { ...standEnv(info), ...extraEnv }, label: args.includes("server/index.js") || args.includes("dev:server") ? "API" : "Vite" })
+    const child = processes.launch(guarded.executable, guarded.args, { cwd, env: { ...standEnv(info), ...extraEnv }, label: args.includes("server/index.js") || args.includes("dev:server") || args.some((arg) => arg.endsWith("service.mjs")) ? "API" : "Vite" })
     child.stdout.pipe(logStream, { end: false })
     child.stderr.pipe(logStream, { end: false })
     return child
@@ -448,6 +446,11 @@ export const startStand = async ({ log, logsDir, onStop }) => {
   const webRoot = join(REPO_ROOT, "packages/web")
   const launchApi = () => {
     const env = { OPENCHAMBER_PORT: String(apiPort), OPENCHAMBER_RELAY_HOST: "off" }
+    if (usesServerService()) {
+      execFileSync(bun, [join(REPO_ROOT, "scripts/build-builtin-extensions.mjs")], { cwd: webRoot, env: standEnv(info), stdio: "ignore" })
+      const service = serviceLaunch({ info, baseEnv: standEnv(info) })
+      return launch(service.args, webRoot, { ...env, ...service.env }, service.executable)
+    }
     if (process.platform !== "win32") return launch(["run", "dev:server"], webRoot, env)
     execFileSync(bun, [join(REPO_ROOT, "scripts/build-builtin-extensions.mjs")], { cwd: webRoot, env: standEnv(info), stdio: "ignore" })
     return launch(["server/index.js", "--port", String(apiPort)], webRoot, { ...env, OPENCHAMBER_ALLOW_DEV_ORIGINS: "1" })
@@ -463,19 +466,36 @@ export const startStand = async ({ log, logsDir, onStop }) => {
 
   {
     if (api.pid) prioritizeWindowsProcess(api.pid)
-    log(`stand at ${root}: api ${apiPort}, ui ${uiPort}, fixture ${fixturePort}`)
+    log(`stand at ${root}: api ${apiPort}, fixture ${fixturePort}`)
     await waitUntil(() => portAnswers(`${apiUrl}/health`), 180_000, "the API", api, serverLog)
     await waitUntil(() => assertIsolated(apiUrl), 120_000, "the session list", api, serverLog)
     await waitUntilGuarded(launchedAt)
     await abortIfStopped()
-    const viteArgs = ["--force", "--host", "127.0.0.1", "--port", String(uiPort), "--strictPort"]
-    const windows = process.platform === "win32"
-    ui = launch(windows ? [join(webRoot, "node_modules/vite/bin/vite.js"), ...viteArgs] : ["x", "vite", ...viteArgs], webRoot, {
+    const preferredPort = await reservePort()
+    await abortIfStopped()
+    const uiReady = join(root, "vite-port")
+    const viteEnv = {
       OPENCHAMBER_PORT: String(apiPort),
       OPENCHAMBER_DISABLE_PWA_DEV: "1",
-      OPENCHAMBER_VITE_CACHE_DIR: join(webRoot, `node_modules/.vite-dev-${uiPort}`),
-    }, windows ? process.execPath : bun)
+      OPENCHAMBER_VITE_CACHE_DIR: join(root, "vite-cache"),
+    }
+    const viteArgs = [join(REPO_ROOT, "scripts/verify/vite-stand.mjs"), String(preferredPort), uiReady]
+    if (vitePlugin) viteArgs.push(vitePlugin)
+    if (process.platform === "darwin" && snapshot) {
+      const cold = restored?.copied === 0
+      viteArgs.unshift("--heap-growing-percent=20", ...(cold ? ["--max-semi-space-size=12", "--v8-pool-size=2"] : ["--max-semi-space-size=4"]))
+      if (cold) viteEnv.OPENCHAMBER_VERIFY_COLD_BABEL = "1"
+      viteEnv.GOMEMLIMIT = "768MiB"
+      viteEnv.GOMAXPROCS = "4"
+    }
+    ui = launch(viteArgs, webRoot, viteEnv, process.execPath)
     if (ui.pid) prioritizeWindowsProcess(ui.pid)
+    await waitUntil(() => existsSync(uiReady), 120_000, "Vite to bind its UI port", ui, serverLog)
+    const uiPort = Number(readFileSync(uiReady, "utf8"))
+    if (!Number.isInteger(uiPort) || uiPort < 1 || uiPort > 65535) throw new Error("Vite reported an invalid UI port")
+    const uiUrl = `http://localhost:${uiPort}`
+    Object.assign(info, { uiPort, uiUrl })
+    log(`stand UI at ${uiUrl} (Vite preferred ${preferredPort})`)
     await waitUntil(() => portAnswers(`${uiUrl}/`), 120_000, "the UI", ui, serverLog)
     await waitUntil(modelsListed, 120_000, "OpenCode to list the fixture models", api, serverLog)
     // A scenario can change a setting the server keeps (Don't ask again on a
@@ -506,7 +526,7 @@ export const startStand = async ({ log, logsDir, onStop }) => {
     if (apiDown) await startApi()
     return attached.reset()
   }
-  return { ...attached, reset, stop, stopApi, startApi, trackProcess: (child, profile) => processes.track(child, { label: "Chrome", group: false, profile }) }
+  return { ...attached, restored, reset, stop, stopApi, startApi, trackProcess: (child, profile) => processes.track(child, { label: "Chrome", group: false, profile }) }
   } catch (error) {
     await stop()
     throw error
@@ -527,10 +547,9 @@ const attachStand = (info) => {
     const path = String(directory).replaceAll("\\", "/")
     return path === info.root || path.startsWith(`${info.root}/`)
   }
-  const cli = (args, timeoutMs = 120_000, { anyDirectory = false } = {}) => {
+  const cli = (args, timeoutMs = 120_000) => {
     try {
-      const scope = anyDirectory ? [] : ["--dir", info.project]
-      const guarded = guardedCommand(resolveBunExecutable(), [join(REPO_ROOT, "packages/web/bin/cli.js"), "session", ...args, ...scope, "--port", String(info.apiPort), "--json"])
+      const guarded = guardedCommand(resolveBunExecutable(), [join(REPO_ROOT, "packages/web/bin/cli.js"), "session", ...args, "--dir", info.project, "--port", String(info.apiPort), "--json"])
       return JSON.parse(execFileSync(guarded.executable, guarded.args, {
         encoding: "utf8",
         timeout: timeoutMs,
@@ -547,12 +566,12 @@ const attachStand = (info) => {
     const done = new Promise((resolveDone) => child.once("exit", resolveDone).once("error", resolveDone))
     return { done, stop: () => { if (child.exitCode === null) child.kill("SIGTERM") } }
   }
-  // The raw global list includes archived and child sessions. Housekeeping on
-  // Windows uses this read directly: the CLI's 4 s control timeout is too short
-  // for a restarted server. Scenario actions still run through the CLI.
+  // The raw global list includes archived and child sessions. Housekeeping
+  // reads it directly: the CLI's 4 s control timeout is too short for a
+  // restarted server or a starved CI runner. Scenario actions still run
+  // through the CLI.
   const reset = async () => {
-    const roots = process.platform === "win32" ? [] : cli(["list", "--all", "--limit", "1000"], 120_000, { anyDirectory: true }).sessions ?? []
-    const sessions = [...new Map([...roots, ...await readStandSessions(info.apiUrl)].map((session) => [session.id, session])).values()]
+    const sessions = await readStandSessions(info.apiUrl)
     const foreign = sessions.filter((session) => !insideStand(session.directory))
     if (foreign.length) throw new Error(`The server on ${info.apiUrl} holds sessions outside ${info.root} (${foreign[0].directory}); it is not this stand, so nothing was deleted.`)
     for (const session of sessions) {

@@ -83,7 +83,9 @@ function bindScrollbar(
     scrollStartPx: number;
   } | null = null;
 
+  let isVisible = false;
   const setVisible = (visible: boolean) => {
+    isVisible = visible;
     const value = String(visible);
     if (root.dataset.visible !== value) root.dataset.visible = value;
   };
@@ -271,7 +273,7 @@ function bindScrollbar(
   };
 
   const onContainerPointerEnter = (event: PointerEvent) => {
-    if (event.pointerType !== "mouse") return;
+    if (event.pointerType === "touch") return;
     pointerOverContainer = true;
     if (options.suppressVisibility && !options.alwaysVisible) return;
     hideDeadlineMs = performance.now() + options.hideDelayMs;
@@ -284,7 +286,7 @@ function bindScrollbar(
   };
 
   const onContainerPointerLeave = (event: PointerEvent) => {
-    if (event.pointerType !== "mouse") return;
+    if (event.pointerType === "touch") return;
     pointerOverContainer = false;
     if (options.suppressVisibility) return;
     hideDeadlineMs = performance.now() + options.hideDelayMs;
@@ -304,9 +306,11 @@ function bindScrollbar(
 
   const resizeObserver = globalThis.ResizeObserver
     ? new ResizeObserver(() => {
-        needsMeasurement = false;
-        measureThumbs();
-        positionThumbs();
+        if (!isVisible && !options.alwaysVisible && !drag) {
+          needsMeasurement = true;
+          return;
+        }
+        scheduleUpdate(true);
       })
     : null;
 
@@ -350,7 +354,8 @@ function bindScrollbar(
   setMutationObservation(options.observeMutations);
   setUserIntentListeners(options.userIntentOnly);
   setVisible(options.alwaysVisible);
-  scheduleUpdate(true);
+  if (options.alwaysVisible) scheduleUpdate(true);
+  else needsMeasurement = true;
 
   return {
     update(nextOptions: ScrollbarOptions) {
@@ -366,7 +371,10 @@ function bindScrollbar(
         setUserIntentListeners(nextOptions.userIntentOnly);
       }
       options = nextOptions;
-      if (mustMeasure) scheduleUpdate(true);
+      if (mustMeasure) {
+        if (isVisible || options.alwaysVisible || drag) scheduleUpdate(true);
+        else needsMeasurement = true;
+      }
       if (options.disableHorizontal) horizontalThumb.hidden = true;
       if (options.alwaysVisible) {
         if (hideTimerId !== null) {

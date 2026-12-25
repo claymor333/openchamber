@@ -12,6 +12,7 @@ import {
   storedProviderEntrySchema,
   resolveProviderConfigScope,
   validateCustomProvider,
+  withPickedProtocol,
   type CustomProviderConfig,
   type CustomProviderFormState,
 } from './custom-provider-form';
@@ -115,6 +116,19 @@ describe('client certificate', () => {
     expect(providerToEditFormState(live, null).tls).toBeNull();
     const stored = { settings: { baseURL: 'https://gw.example/v1', tls: { cert: '{file:/etc/client.pem}', key: '{file:/etc/client.key}', passphrase: '{env:P}' } } };
     expect(providerToEditFormState(live, stored).tls).toEqual({ cert: '/etc/client.pem', key: '/etc/client.key', passphrase: '{env:P}' });
+  });
+});
+
+describe('automatic model list', () => {
+  test('editing keeps the gateway path without turning the live catalog into manual models', () => {
+    const discovery = { format: 'litellm' as const, path: '/internal/model/info' };
+    const form = providerToEditFormState(
+      { id: 'campus', name: 'Campus', models: [{ id: 'temporary', name: 'Temporary' }] },
+      { discovery, settings: { baseURL: 'https://example.com/v1' } },
+    );
+    expect(form.models).toEqual([]);
+    const saved = validateCustomProvider({ form, t, existingProviderIDs: new Set(), editingProviderID: 'campus', allowExistingAuth: true });
+    expect(saved.result?.config).toMatchObject({ discovery, models: {} });
   });
 });
 
@@ -502,7 +516,7 @@ describe('provider edit helpers', () => {
     expect(state.baseURL).toBe('https://llm.example.edu/v1');
     expect(state.apiKey).toBe('{env:CAMPUS_KEY}');
     expect(state.protocol).toBe('openai-chat');
-    expect(state.models[0]).toEqual({ ...MODEL_ROW_DEFAULTS, row: state.models[0].row, id: 'fast', name: 'Fast', variants: '', savedVariants: {} });
+    expect(state.models[0]).toEqual({ ...MODEL_ROW_DEFAULTS, row: state.models[0].row, id: 'fast', savedID: 'fast', name: 'Fast', variants: '', savedVariants: {} });
     expect(state.headers[0]).toEqual({ row: state.headers[0].row, key: 'X-Campus', value: '1' });
   });
 
@@ -530,7 +544,7 @@ describe('provider edit helpers', () => {
     expect(state.protocol).toBe('anthropic-messages');
     expect(state.baseURL).toBe('https://llm.example.edu/v1');
     expect(state.headers[0]).toEqual({ row: state.headers[0].row, key: 'X-Campus', value: '1' });
-    expect(state.models[0]).toEqual({ ...MODEL_ROW_DEFAULTS, row: state.models[0].row, id: 'fast-model', name: 'Fast', variants: '', savedVariants: {} });
+    expect(state.models[0]).toEqual({ ...MODEL_ROW_DEFAULTS, row: state.models[0].row, id: 'fast', savedID: 'fast', providerModelID: 'fast-model', name: 'Fast', variants: '', savedVariants: {} });
   });
 
   test('a v2 provider with only a known package still reads as custom', () => {
@@ -730,6 +744,47 @@ describe('edit form from the stored config entry', () => {
     }
   });
 
+  test('keeps a hand-written package the form has no protocol for until the user picks a protocol', () => {
+    const stored = storedProviderEntrySchema.parse({
+      name: 'Gemini Proxy',
+      package: '@opencode/ai/providers/google',
+      settings: { baseURL: 'https://gemini.example.com/v1beta' },
+      models: { pro: {
+        name: 'Pro',
+        limit: { context: 1000000 },
+        variants: [{ id: 'high', settings: { thinkingConfig: { thinkingLevel: 'high' } } }],
+      } },
+    });
+    const form = providerToEditFormState(live, stored);
+    const withContext = (contextWindow: string, variants = form.models[0].variants) => ({
+      ...form,
+      models: [{ ...form.models[0], contextWindow, variants }],
+    });
+
+    expect(editAndSave(withContext('900000'))).toMatchObject({
+      package: '@opencode/ai/providers/google',
+      models: { pro: {
+        limit: { context: 900000 },
+        variants: [{ id: 'high', settings: { thinkingConfig: { thinkingLevel: 'high' } } }],
+      } },
+    });
+    expect(editAndSave(withContext('1000000', 'high, low'))?.models.pro.variants).toEqual([
+      { id: 'high', settings: { thinkingConfig: { thinkingLevel: 'high' } } },
+      { id: 'low' },
+    ]);
+    expect(editAndSave(withPickedProtocol(form, 'anthropic-messages'))?.package).toBe('aisdk:@ai-sdk/anthropic');
+    // The picker shows Chat Completions for it, so picking that adapter back on purpose switches too.
+    const pickedBack = withPickedProtocol(withPickedProtocol(form, 'openai-responses'), 'openai-chat');
+    expect(editAndSave(pickedBack)?.package).toBe('aisdk:@ai-sdk/openai-compatible');
+
+    // The stored entry not read yet: the package OpenCode reports is the stored one.
+    const unread = providerToEditFormState({ ...live, package: '@opencode/ai/providers/google' }, null);
+    expect(editAndSave(unread)?.package).toBe('@opencode/ai/providers/google');
+
+    const broken = providerToEditFormState(live, { ...stored, package: 'aisdk:@opencode/ai/providers/anthropic-compatible' });
+    expect(editAndSave(broken)?.package).toBe('aisdk:@ai-sdk/openai-compatible');
+  });
+
   test('keeps env and writes back only the levels the user stored', () => {
     const stored = storedProviderEntrySchema.parse({
       name: 'Campus LLM',
@@ -750,6 +805,29 @@ describe('edit form from the stored config entry', () => {
     expect(config?.models.fast).toEqual({ modelID: 'fast', name: 'Fast', variants: [{ id: 'max', body: { think: true } }] });
   });
 
+  test('renaming a model keeps its provider mapping and leaves a sibling on the same provider model alone', () => {
+    const form = providerToEditFormState(live, storedProviderEntrySchema.parse({
+      models: {
+        fast: { modelID: 'chat-v1', name: 'Fast' },
+        high: { modelID: 'chat-v1', name: 'High' },
+        plain: { modelID: 'plain', name: 'Plain' },
+      },
+    }));
+    form.models[0].name = 'Quick';
+    expect(editAndSave(form)?.models).toEqual({
+      fast: { modelID: 'chat-v1', name: 'Quick', variants: [] },
+      high: { modelID: 'chat-v1', name: 'High', variants: [] },
+      plain: { modelID: 'plain', name: 'Plain', variants: [] },
+    });
+    form.models[0].id = 'quick';
+    form.models[2].id = 'plain-v2';
+    expect(editAndSave(form)?.models).toEqual({
+      quick: { modelID: 'chat-v1', name: 'Quick', renamedFrom: 'fast', variants: [] },
+      high: { modelID: 'chat-v1', name: 'High', variants: [] },
+      'plain-v2': { modelID: 'plain-v2', name: 'Plain', renamedFrom: 'plain', variants: [] },
+    });
+  });
+
   test('keeps saved limits and capabilities through an edit', () => {
     const stored = storedProviderEntrySchema.parse({
       name: 'Campus LLM',
@@ -760,9 +838,12 @@ describe('edit form from the stored config entry', () => {
         capabilities: { tools: true, input: ['text', 'image'], output: ['text'] },
       } },
     });
-    const config = editAndSave(providerToEditFormState(live, stored));
+    const form = providerToEditFormState(live, stored);
+    const config = editAndSave(form);
     expect(config?.models.vision?.limit).toEqual({ context: 200000, output: 8192 });
     expect(config?.models.vision?.capabilities).toEqual({ tools: true, input: ['text', 'image'], output: ['text'] });
+    form.models[0].maxOutputTokens = '';
+    expect(editAndSave(form)?.models.vision?.limit).toEqual({ context: 200000, output: null });
   });
 
   test('a model that overrides only tools leaves its inputs and outputs to the canonical provider', () => {

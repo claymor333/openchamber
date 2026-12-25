@@ -5,13 +5,17 @@ import { isString } from './shared/object-guards.js';
 
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '::1'];
 
-const readVariable = (env: NodeJS.ProcessEnv, name: string) => String(env[name] ?? env[name.toLowerCase()] ?? '').trim();
+export const BRACKETED_IPV6_LOOPBACK = '[::1]';
 
-interface ProxyEnv {
+const nodeNoProxy = (noProxy: string) => noProxy === '*' ? noProxy : `${noProxy},${BRACKETED_IPV6_LOOPBACK}`;
+
+const readVariable = (env: NodeJS.ProcessEnv, name: string) => String(env[name]?.trim() || env[name.toLowerCase()]?.trim() || '').trim();
+
+type ProxyEnv = {
   NO_PROXY: string;
   HTTP_PROXY?: string;
   HTTPS_PROXY?: string;
-}
+};
 
 type ProxyHttpModule = typeof http & { setGlobalProxyFromEnv?: (env: ProxyEnv) => (() => void) | undefined };
 
@@ -26,7 +30,8 @@ export const outboundProxyUrlSchema = z.string().trim().max(2048).transform((val
 });
 
 const bypassEntries = (env: NodeJS.ProcessEnv) => {
-  const entries = readVariable(env, 'NO_PROXY').split(',').map((entry) => entry.trim()).filter(Boolean);
+  const entries = readVariable(env, 'NO_PROXY').split(',').map((entry) => entry.trim()).filter((entry) => entry && entry !== BRACKETED_IPV6_LOOPBACK);
+  if (entries.includes('*')) return ['*'];
   for (const host of LOOPBACK_HOSTS) {
     if (!entries.includes(host)) entries.push(host);
   }
@@ -63,12 +68,27 @@ export const applyOutboundProxyFromEnv = ({ env = process.env, httpModule = http
   env.NO_PROXY = proxyEnv.NO_PROXY;
   env.no_proxy = proxyEnv.NO_PROXY;
   try {
-    httpModule.setGlobalProxyFromEnv?.(proxyEnv);
+    httpModule.setGlobalProxyFromEnv?.({ ...proxyEnv, NO_PROXY: nodeNoProxy(proxyEnv.NO_PROXY) });
   } catch {
     console.warn('Could not apply the proxy from HTTP_PROXY/HTTPS_PROXY.');
     return false;
   }
   return true;
+};
+
+export const withOutboundProxyFromEnv = async <T>(run: () => Promise<T>) => {
+  const proxyEnv = resolveOutboundProxyEnv(process.env);
+  let restore: (() => void) | undefined;
+  try {
+    restore = proxyEnv ? proxyHttp.setGlobalProxyFromEnv?.({ ...proxyEnv, NO_PROXY: nodeNoProxy(proxyEnv.NO_PROXY) }) : undefined;
+  } catch {
+    console.warn('Could not apply the proxy from HTTP_PROXY/HTTPS_PROXY.');
+  }
+  try {
+    return await run();
+  } finally {
+    restore?.();
+  }
 };
 
 let configuredUrl = '';
@@ -85,7 +105,7 @@ export const setOutboundProxyUrl = (url: string | undefined) => {
 
 export const configuredOutboundProxy = () => configuredUrl && !isEnterpriseMode() ? configuredUrl : undefined;
 
-const UNDICI_GLOBAL_DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+const UNDICI_GLOBAL_DISPATCHERS = [Symbol.for('undici.globalDispatcher.2'), Symbol.for('undici.globalDispatcher.1')];
 
 interface ScopedDispatcher {
   dispatch: (...args: never[]) => boolean;
@@ -109,8 +129,11 @@ const isDispatcher = (value: unknown): value is ScopedDispatcher => typeof value
   && 'dispatch' in value && typeof value.dispatch === 'function' && 'close' in value && typeof value.close === 'function';
 
 const readGlobalDispatcher = (): ScopedDispatcher | undefined => {
-  const value: unknown = Object.getOwnPropertyDescriptor(globalThis, UNDICI_GLOBAL_DISPATCHER)?.value;
-  return isDispatcher(value) ? value : undefined;
+  for (const key of UNDICI_GLOBAL_DISPATCHERS) {
+    const value: unknown = Object.getOwnPropertyDescriptor(globalThis, key)?.value;
+    if (isDispatcher(value)) return value;
+  }
+  return undefined;
 };
 
 const createScopedDispatcher = (proxyEnv: ProxyEnv) => {
@@ -132,7 +155,7 @@ const dispatcherFor = (proxy: string) => {
   const noProxy = bypassList({ NO_PROXY: readVariable(process.env, 'NO_PROXY') });
   const key = `${proxy}\n${noProxy}`;
   if (scopedDispatcher?.key === key) return scopedDispatcher;
-  const dispatcher = createScopedDispatcher({ HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: noProxy });
+  const dispatcher = createScopedDispatcher({ HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: nodeNoProxy(noProxy) });
   const previous = scopedDispatcher;
   const entry: ScopedDispatcherEntry = { key, dispatcher, active: 0, retired: false };
   scopedDispatcher = entry;

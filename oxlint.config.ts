@@ -131,8 +131,15 @@ export default defineConfig({
       files: ["packages/ui/src/**/*.ts", "packages/ui/src/**/*.tsx"],
       rules: {
         "openchamber/no-physical-sides": "error",
+        "openchamber/no-focus-within-reveal": "error",
         "openchamber/no-cross-runtime-imports": "error",
+        "openchamber/no-space-directory-checks": "error",
       },
+    },
+    {
+      files: ["packages/ui/src/**/*.tsx"],
+      excludeFiles: ["**/*.test.tsx"],
+      rules: { "openchamber/no-native-summary-marker": "error" },
     },
   ],
 });

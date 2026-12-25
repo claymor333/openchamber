@@ -83,13 +83,14 @@ export function useLineNumberDragSelection({
       frame = requestAnimationFrame(scrollFrame);
     };
     const stop = () => {
-      window.removeEventListener('mousemove', handleMove);
-      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('mouseup', handleMouseUp);
       if (frame) cancelAnimationFrame(frame);
       stopDragRef.current = null;
       setIsDragging(false);
     };
-    function handleMove(event: MouseEvent) {
+    function handleMove(event: PointerEvent) {
       if ((event.buttons & 1) === 0) {
         stop();
         return;
@@ -105,9 +106,13 @@ export function useLineNumberDragSelection({
         releaseClickRef.current = false;
       }, 0);
     }
+    function handleMouseUp(event: MouseEvent) {
+      if (event.button === 0) handleUp();
+    }
 
-    window.addEventListener('mousemove', handleMove);
-    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('mouseup', handleMouseUp);
     stopDragRef.current = stop;
     setIsDragging(true);
   }, []);
