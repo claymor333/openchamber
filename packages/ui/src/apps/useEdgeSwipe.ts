@@ -34,6 +34,19 @@ const resolveGestureOwner = (target: EventTarget | null, container: HTMLElement,
   return contentEnd ? 'content-end' : 'drawer';
 };
 
+const edgeZoneWidth = (): number => {
+  // SAFETY: Native Capacitor shells inject this bridge; both accesses are optional for web builds.
+  const platform = (window as typeof window & { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.();
+  return platform === 'android' ? ANDROID_EDGE_ZONE : EDGE_ZONE;
+};
+
+export const swipeEdgeAt = (element: HTMLElement, clientX: number): 'left' | 'right' | null => {
+  const edgeZone = edgeZoneWidth();
+  const offset = clientX - element.getBoundingClientRect().left;
+  if (offset <= edgeZone) return 'left';
+  return offset >= element.clientWidth - edgeZone ? 'right' : null;
+};
+
 export const useEdgeSwipe = (
   ref: React.RefObject<HTMLElement | null>,
   options: EdgeSwipeOptions,
@@ -48,9 +61,6 @@ export const useEdgeSwipe = (
     if (!enabled) return;
     const element = ref.current;
     if (!element) return;
-    // SAFETY: Native Capacitor shells inject this bridge; both accesses are optional for web builds.
-    const platform = (window as typeof window & { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.();
-    const edgeZone = platform === 'android' ? ANDROID_EDGE_ZONE : EDGE_ZONE;
     const ownerDocument = element.ownerDocument;
 
     let tracking = false;
@@ -73,12 +83,10 @@ export const useEdgeSwipe = (
         return;
       }
       const touch = event.touches[0];
-      const width = element.clientWidth;
-      const nearLeft = touch.clientX <= edgeZone;
-      const nearRight = touch.clientX >= width - edgeZone;
-      fromLeftEdge = nearLeft;
-      owner = (nearLeft || nearRight) ? resolveGestureOwner(event.target, element, fromLeftEdge) : 'drawer';
-      tracking = (nearLeft || nearRight) && owner !== 'content';
+      const edge = swipeEdgeAt(element, touch.clientX);
+      fromLeftEdge = edge === 'left';
+      owner = edge ? resolveGestureOwner(event.target, element, fromLeftEdge) : 'drawer';
+      tracking = edge !== null && owner !== 'content';
       startX = touch.clientX;
       startY = touch.clientY;
     };

@@ -417,6 +417,8 @@ export const dict = {
   'mobile.nav.changes': 'Değişiklikler',
   'mobile.nav.settings': 'Ayarlar',
   'mobile.surface.closeAria': 'Kapat',
+  'mobile.header.swipe.boundary': 'Bitişik oturum yok',
+  'mobile.header.swipe.loading': 'Oturum listesi hâlâ yükleniyor',
   'mobile.header.openWorkspaceAria': 'Çalışma alanı panelini aç',
   'mobile.header.openWorkspaceWithChangesAria': 'Çalışma alanı panelini aç, kaydedilmemiş değişiklikler var',
   'mobile.header.openMetadataAria': 'Session meta verisini aç',

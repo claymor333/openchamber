@@ -507,6 +507,8 @@ export const dict: LocaleDictionary = {
   "mobile.nav.changes": "Cambios",
   "mobile.nav.settings": "Axustes",
   "mobile.surface.closeAria": "Pechar",
+  "mobile.header.swipe.boundary": "Non hai ningunha sesión contigua",
+  "mobile.header.swipe.loading": "A lista de sesións aínda se está cargando",
   "mobile.header.openWorkspaceAria": "Abrir o panel de traballo",
   "mobile.header.openWorkspaceWithChangesAria": "Abrir o panel de traballo, cambios sen confirmar",
   "mobile.header.openMetadataAria": "Abrir os metadatos da sesión",

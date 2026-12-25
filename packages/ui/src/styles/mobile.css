@@ -983,6 +983,33 @@ html:root:root:root .oc-mobile-app-shell[data-mobile-bottom-bar] .oc-mobile-comp
   padding-bottom: 0 !important;
 }
 
+/* Session swipe on the header: the title follows the finger inside its button
+   and fades at the button's edges. Below the composer, the composer rises so
+   the name of the session that would open fits in between. */
+.oc-session-swipe-title {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-session-swiping] {
+  background-color: transparent !important;
+  mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
+}
+
+.oc-mobile-app-shell[data-mobile-bottom-bar] .oc-mobile-composer > .chat-input-column {
+  transition: transform 180ms ease-out;
+}
+
+.oc-mobile-composer:has(> .oc-mobile-bottom-bar [data-session-swipe-preview="shown"]) > .chat-input-column {
+  transform: translateY(-24px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-session-swipe-title,
+  .oc-mobile-app-shell[data-mobile-bottom-bar] .oc-mobile-composer > .chat-input-column {
+    transition: none;
+  }
+}
+
 /* The panels the bar opens upwards live in the composer's slot, so the slot has
    to rise over the chat's floating controls (search, return to parent). */
 [data-composer-slot]:has(.oc-mobile-bottom-bar [role='dialog']) {

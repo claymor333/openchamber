@@ -505,6 +505,8 @@ export const dict: Record<I18nKey, string> = {
   "mobile.nav.changes": "Зміни",
   "mobile.nav.settings": "Налаштування",
   "mobile.surface.closeAria": "Закрити",
+  "mobile.header.swipe.boundary": "Сусідньої сесії немає",
+  "mobile.header.swipe.loading": "Список сесій ще завантажується",
   "mobile.header.openWorkspaceAria": "Відкрити робочу панель",
   "mobile.header.openWorkspaceWithChangesAria": "Відкрити панель робочого простору, є незакомічені зміни",
   "mobile.header.openMetadataAria": "Відкрити метадані сесії",

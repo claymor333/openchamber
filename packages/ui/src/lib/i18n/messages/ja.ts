@@ -496,6 +496,8 @@ export const dict: Record<I18nKey, string> = {
   'mobile.instances.delete': '削除',
   'mobile.instances.confirmDeleteAria': '{label} の削除を確定',
   'mobile.surface.closeAria': '閉じる',
+  'mobile.header.swipe.boundary': '隣接するセッションはありません',
+  'mobile.header.swipe.loading': 'セッション一覧を読み込み中',
   'mobile.header.openWorkspaceAria': 'ワークスペースパネルを開く',
   'mobile.header.openWorkspaceWithChangesAria': 'ワークスペースパネルを開く、未コミットの変更あり',
   'mobile.header.openMetadataAria': 'セッションメタデータを開く',

@@ -3582,6 +3582,8 @@ export const dict: LocaleDictionary = {
   'mobile.nav.changes': 'Modifications',
   'mobile.nav.settings': 'Paramètres',
   'mobile.surface.closeAria': 'Fermer',
+  'mobile.header.swipe.boundary': 'Aucune session voisine',
+  'mobile.header.swipe.loading': 'La liste des sessions se charge encore',
   'mobile.header.openWorkspaceAria': 'Ouvrir le panneau de travail',
   'mobile.header.openWorkspaceWithChangesAria': 'Ouvrir le panneau de travail, modifications non validées',
   'mobile.header.openMetadataAria': 'Ouvrir les métadonnées de session',

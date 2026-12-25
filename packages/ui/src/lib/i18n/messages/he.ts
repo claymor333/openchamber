@@ -372,6 +372,8 @@ export const dict = {
   'mobile.nav.changes': 'שינויים',
   'mobile.nav.settings': 'הגדרות',
   'mobile.surface.closeAria': 'סגור',
+  'mobile.header.swipe.boundary': 'אין הפעלה סמוכה',
+  'mobile.header.swipe.loading': 'רשימת ההפעלות עדיין נטענת',
   'mobile.header.openWorkspaceAria': 'פתח את חלונית סביבת העבודה',
   'mobile.header.openWorkspaceWithChangesAria': 'פתח את חלונית סביבת העבודה, יש שינויים שלא בוצע להם קומיט',
   'mobile.header.openMetadataAria': 'פתח את פרטי ההפעלה',

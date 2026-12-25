@@ -2,7 +2,7 @@ import React from 'react';
 import { useHasPairedMachines } from '@/hooks/useMachines';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { nodeIdOfLocation } from '@/lib/locations/location';
-import { useNodesStore } from '@/lib/locations/nodes-store';
+import { useNodesStore, type NodeMark } from '@/lib/locations/nodes-store';
 import { machineGlyphs } from '@/lib/locations/machine-icons';
 import { normalizePath } from '@/lib/pathNormalization';
 import { updateDesktopSettings } from '@/lib/persistence';
@@ -10,18 +10,36 @@ import { captureRuntimeInstance } from '@/lib/runtime-switch';
 import { useEnterprisePolicyStore } from '@/stores/useEnterprisePolicyStore';
 import { isSplitByComputer, useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
-import { unmatchedMachineProjects, type MachineProjectEntry } from './machineProjects';
+import { machineWorksOf, unmatchedMachineProjects, type MachineProjectEntry } from './machineProjects';
 
 const NO_ROOTS: ReadonlySet<string> = new Set();
+const NO_MACHINES: ReadonlyMap<string, NodeMark> = new Map();
 
-export const useMachinesAllowed = (): boolean => (
-  useEnterprisePolicyStore((state) => state.status !== 'known' || state.remoteMachines) && !isVSCodeRuntime()
+type MachinePolicy = Pick<ReturnType<typeof useEnterprisePolicyStore.getState>, 'status' | 'remoteMachines'>;
+
+const policyAllowsMachines = (policy: MachinePolicy): boolean => policy.status !== 'known' || policy.remoteMachines;
+
+export const useMachinesAllowed = (): boolean => useEnterprisePolicyStore(policyAllowsMachines) && !isVSCodeRuntime();
+
+const mergedHubRoots = (registered: ReadonlyArray<{ path: string }>, listedByComputer: boolean): ReadonlySet<string> => (
+  listedByComputer ? NO_ROOTS : new Set(registered.flatMap((project) => normalizePath(project.path) ?? []))
 );
 
 export const useMergedHubRoots = (registered: ReadonlyArray<{ path: string }>): ReadonlySet<string> => {
   const split = useSessionDisplayStore((state) => state.showOtherMachines && isSplitByComputer(state));
   const allowed = useMachinesAllowed();
-  return React.useMemo(() => (split && allowed ? NO_ROOTS : new Set(registered.flatMap((project) => normalizePath(project.path) ?? []))), [allowed, registered, split]);
+  return React.useMemo(() => mergedHubRoots(registered, split && allowed), [allowed, registered, split]);
+};
+
+export const readSidebarMachines = (registered: ReadonlyArray<{ path: string }>) => {
+  const display = useSessionDisplayStore.getState();
+  const allowed = policyAllowsMachines(useEnterprisePolicyStore.getState()) && !isVSCodeRuntime();
+  const nodes = allowed ? useNodesStore.getState().nodes : NO_MACHINES;
+  const hubRoots = mergedHubRoots(registered, allowed && display.showOtherMachines && isSplitByComputer(display));
+  return {
+    works: machineWorksOf(nodes, hubRoots, display.showOtherMachines).ownership,
+    projects: display.showOtherMachines ? unmatchedMachineProjects(nodes, hubRoots) : [],
+  };
 };
 
 export const toggleSidebarMachines = async () => {
