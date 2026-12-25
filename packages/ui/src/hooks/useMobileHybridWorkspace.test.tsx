@@ -49,7 +49,8 @@ const ignore = () => {};
 
 let openTurnDiff: ReturnType<typeof useOpenTurnDiff>;
 let openComment: ReturnType<typeof useOpenCommentSource>['open'];
-let drawer: { changes: unknown; tab: unknown; open: boolean };
+type Drawer = { changes: ChangesRequest; tab: MobileWorkspaceTab; open: boolean };
+let drawer: Drawer;
 let root: Root;
 
 const Callers: React.FC = () => {

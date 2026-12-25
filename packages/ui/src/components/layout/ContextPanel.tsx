@@ -54,7 +54,6 @@ import { isPluginContextPanelMode } from '@/lib/surfaces/modes';
 import { CONTEXT_SURFACES } from '@/lib/surfaces/registry';
 import { cancelWhenLayoutSettled, holdLayoutAnimation, runWhenLayoutSettled } from '@/lib/layoutAnimation';
 import { useHostedContextPanelSpring, type EmbeddedContextPanelHost } from '@/hooks/useHostedContextPanelSpring';
-import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useLayoutAnimationMs } from '@/hooks/useLayoutAnimationMs';
 import { WORK_STATUS_COLUMN_WIDTH } from '@/components/chat/work-status/useWorkStatusVisibility';
 import { isZoneCoveredByPage, useRightSlotStore } from './rightSlot';
@@ -343,7 +342,6 @@ const maxPanelHeight = (availableHeight: number | null): number => {
 
 export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | 'side'; embedded?: EmbeddedContextPanelHost }> = ({ zone = 'right', variant, embedded }) => {
   const geometry = ZONE_GEOMETRY[zone];
-  const { isHybridTablet } = useHybridTabletLayout();
   const layoutAnimationMs = useLayoutAnimationMs();
   const isVertical = geometry.axis === 'y';
   const { t, direction } = useI18n();
@@ -1006,7 +1004,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
       <div ref={focusSinkRef} tabIndex={-1} className="absolute size-0 overflow-hidden outline-none" />
       {isOpen && variant !== 'center' && !embedded && (
         <div
-          className={cn(geometry.handle, isHybridTablet && 'touch-none')}
+          className={geometry.handle}
           onPointerDown={handleResizeStart}
           role="separator"
           aria-orientation={isVertical ? 'horizontal' : 'vertical'}
