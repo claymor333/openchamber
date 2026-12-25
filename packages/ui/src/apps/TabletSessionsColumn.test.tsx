@@ -88,6 +88,13 @@ test('a mouse at the start edge shows the closed list over the chat without givi
   expect(isOpen).toBe(false);
 });
 
+test('the shown list leaves the page scroll lock, which would cut it to a column without width', async () => {
+  expect(column().dataset.pageScrollLock).toBe('true');
+  await restOnEdge('mouse');
+  expect(isPeeking()).toBe(true);
+  expect(column().dataset.pageScrollLock).toBeUndefined();
+});
+
 test('a finger or a stylus at the start edge shows nothing', async () => {
   for (const pointerType of ['touch', 'pen']) {
     await restOnEdge(pointerType);

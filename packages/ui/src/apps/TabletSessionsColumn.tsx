@@ -43,7 +43,7 @@ export const TabletSessionsColumn: React.FC<{
         overflowX: isPeeking ? undefined : 'clip',
       }}
       aria-hidden={!isOpen && !isPeeking}
-      data-page-scroll-lock="true"
+      data-page-scroll-lock={isPeeking ? undefined : 'true'}
     >
       <div
         ref={(element) => { peek.overlayRef.current = element; }}
