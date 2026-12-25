@@ -97,6 +97,17 @@ test('the workspace drawer moves its tabs below the surface and keeps close at t
   expect(follows(close, active())).toBe(true);
 });
 
+test('the drawer surface leaves the bottom safe area to the tabs below it', async () => {
+  const { MobileWorkspaceDrawer } = await import('./MobileWorkspaceDrawer');
+  await render(<MobileWorkspaceDrawer open tab="notes" onTabChange={() => {}} onClose={() => {}} registerPreviewBackHandler={() => {}}
+    pendingChangesDiff={null} pendingChangesCommit={null} onOpenPlan={() => {}} onOpenReceivedPage={() => {}} />);
+  const surface = () => document.querySelector<HTMLElement>('[role="dialog"] .oc-below-window-top.flex-1');
+  expect(surface()?.classList.contains('[--oc-app-bottom-safe:0px]')).toBe(true);
+
+  await setBottom(false);
+  expect(surface()?.classList.contains('[--oc-app-bottom-safe:0px]')).toBe(false);
+});
+
 test('project knowledge puts its sections below the list', async () => {
   const { ProjectNotesTodoPanel } = await import('@/components/session/project-context/ProjectNotesTodoPanel');
   await render(<ProjectNotesTodoPanel projectRef={project} />);
