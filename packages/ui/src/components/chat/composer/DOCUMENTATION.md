@@ -3094,14 +3094,21 @@ suites that install module mocks are order-dependent.
 
 ## Enter preference
 
+The composer footer's toggle (`ui/EnterKeyToggle.tsx`) flips the setting that
+governs its own surface: "Return key sends" on mobile, the send shortcut on
+desktop. A phone therefore never rewrites the synced desktop choice. The toggle
+is left out of the expanded desktop composer, where neither setting applies.
+`plainEnterSubmits` answers both the toggle's state and the editor's
+`enterkeyhint`, so a soft keyboard on a desktop layout also shows Send while
+Enter sends.
+
 `keyboardPolicy.ts` owns the submission decision. On mobile, Enter and
 Shift+Enter insert a newline regardless of synced settings or CodeMirror's
 deferred Shift modifier, unless the mobile "Return key sends" setting is on. Ctrl/Cmd+Enter remains available for external keyboards;
 Send and Queue buttons retain their normal behavior. The Enter-to-send setting
 and its search entry are hidden on mobile without changing the desktop preference.
 
-The mobile "Return key sends" setting relabels the keycap with
-`enterkeyhint="send"` and makes it submit. In both Return modes a deferred Enter
+The mobile "Return key sends" setting makes the keycap submit. In both Return modes a deferred Enter
 restores Shift when Ctrl or Cmd is held or a hardware keyboard is attached
 (`shouldPreserveDeferredEnterShift`): iOS autocapitalization reports a phantom
 Shift at sentence starts, so a soft-keyboard Send always submits and a soft

@@ -2716,6 +2716,8 @@ export const dict = {
   'chat.chatInput.actions.addAttachment': 'Ek ekle',
   'chat.chatInput.actions.modelAgentSettings': 'Model ve agent ayarları',
   'chat.chatInput.actions.sendMessageAria': 'Mesaj gönder',
+  'chat.chatInput.actions.enterToSend': 'Enter gönderir',
+  'chat.chatInput.actions.modifierEnterToSend': 'Ctrl/Cmd+Enter gönderir',
   'chat.chatInput.actions.queueMessageAria': 'Mesajı kuyruğa ekle',
   'chat.chatInput.actions.stopGeneratingAria': 'Üretmeyi durdur',
   'chat.chatInput.placeholder.shell': 'Shell komutu gir...',

@@ -2868,6 +2868,8 @@ export const dict: Record<I18nKey, string> = {
   "chat.chatInput.actions.addAttachment": "Añadir adjunto",
   "chat.chatInput.actions.modelAgentSettings": "Configuración del modelo y agente",
   "chat.chatInput.actions.sendMessageAria": "Enviar mensaje",
+  "chat.chatInput.actions.enterToSend": "Enter envía",
+  "chat.chatInput.actions.modifierEnterToSend": "Ctrl/Cmd+Enter envía",
   "chat.chatInput.actions.queueMessageAria": "Poner mensaje en cola",
   "chat.chatInput.actions.stopGeneratingAria": "Detener generación",
   "chat.chatInput.placeholder.shell": "Escribe un comando de shell...",

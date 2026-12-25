@@ -18,6 +18,7 @@ import { isDictationCaptureSupported } from '@/lib/dictation/use-dictation-audio
 import { ModelControls } from '../../ModelControls';
 import { ComposerActionButtons } from './ComposerActionButtons';
 import { ComposerAttachmentControls, type ComposerTrackerPicker } from './ComposerAttachmentControls';
+import { EnterKeyToggle } from './EnterKeyToggle';
 import { PermissionAutoAcceptButton } from './PermissionAutoAcceptButton';
 import type { PermissionMode } from '@/stores/utils/permissionAutoAccept';
 import type { PermissionModesLock } from '@/stores/usePermissionHookStore';
@@ -33,6 +34,7 @@ interface ComposerFooterProps {
     directory?: string;
     newSessionDraftOpen: boolean;
     messageLength: number;
+    isDesktopExpanded: boolean;
 
     radius: string;
     footerPaddingClass: string;
@@ -104,6 +106,7 @@ function ComposerFooterView(props: ComposerFooterProps) {
         directory,
         newSessionDraftOpen,
         messageLength,
+        isDesktopExpanded,
         radius: chatInputRadius,
         footerPaddingClass,
         footerGapClass,
@@ -222,6 +225,11 @@ function ComposerFooterView(props: ComposerFooterProps) {
                                 >
                                     <Icon name="mic" className={cn(iconSizeClass, 'text-current')} />
                                 </button></TooltipTrigger><TooltipContent side="top"><TooltipLabelWithShortcut label={t('chat.dictation.start')} shortcut={formatShortcutForDisplay(getEffectiveShortcutCombo('toggle_dictation', shortcutOverrides), '')} /></TooltipContent></Tooltip> : null}
+                                <EnterKeyToggle
+                                    footerIconButtonClass={footerIconButtonClass}
+                                    iconSizeClass={iconSizeClass}
+                                    isMobile
+                                />
                                 <ComposerActionButtons
                                     isMobile={isMobile}
                                     footerIconButtonClass={footerIconButtonClass}
@@ -293,6 +301,11 @@ function ComposerFooterView(props: ComposerFooterProps) {
                             onContentHeightChange={onDictationContentHeightChange}
                             onActiveChange={onDictationActiveChange}
                         /> : null}
+                        {isDesktopExpanded ? null : <EnterKeyToggle
+                            footerIconButtonClass={footerIconButtonClass}
+                            iconSizeClass={iconSizeClass}
+                            isMobile={false}
+                        />}
                         {parallelRun ? (
                             <ComposerActionButtons
                                 isMobile={isMobile}

@@ -2868,6 +2868,8 @@ export const dict: Record<I18nKey, string> = {
   "chat.chatInput.actions.addAttachment": "Додати вкладення",
   "chat.chatInput.actions.modelAgentSettings": "Параметри моделі та агента",
   "chat.chatInput.actions.sendMessageAria": "Надіслати повідомлення",
+  "chat.chatInput.actions.enterToSend": "Enter надсилає",
+  "chat.chatInput.actions.modifierEnterToSend": "Ctrl/Cmd+Enter надсилає",
   "chat.chatInput.actions.queueMessageAria": "Поставити повідомлення в чергу",
   "chat.chatInput.actions.stopGeneratingAria": "Припинити генерацію",
   "chat.chatInput.placeholder.shell": "Введіть shell-команду...",

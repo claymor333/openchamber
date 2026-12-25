@@ -1016,3 +1016,121 @@ test('a /btw question and a pinned comment recognize the snippets of the directo
     useSnippetsStore.setState({ loadSnippets: previous.loadSnippets, snippets: previous.snippets, snippetsByDirectory: previous.snippetsByDirectory });
   }
 });
+
+const ENTER_SENDS = 'Enter sends';
+const MODIFIER_SENDS = 'Ctrl/Cmd+Enter sends';
+
+type EnterToggleRun = {
+  composer: MountedComposer;
+  sent: string[];
+  toggle: () => HTMLButtonElement | null;
+  press: (init?: KeyboardEventInit) => Promise<void>;
+  write: (text: string) => Promise<void>;
+  state: () => { label: string | null | undefined; pressed: string | null | undefined; hint: string | null; draft: string };
+};
+
+const withEnterToggle = async (
+  { isMobile, expanded = false }: { isMobile: boolean; expanded?: boolean },
+  run: (ui: EnterToggleRun) => Promise<void>,
+) => {
+  const sent: string[] = [];
+  const sendMessage = useSessionUIStore.getState().sendMessage;
+  const config = useConfigStore.getState();
+  const previous = useUIStore.getState();
+  useSessionUIStore.setState({
+    sendMessage: async (content: string) => { sent.push(content); },
+    newSessionDraft: { ...useSessionUIStore.getState().newSessionDraft, open: false },
+  });
+  useConfigStore.setState({ currentProviderId: 'provider', currentModelId: 'model' });
+  useUIStore.setState({ isMobile, isExpandedInput: expanded, enterToSend: false, enterToSendConfigured: false, mobileReturnKeySends: false });
+  const composer = await mountComposer('');
+  const toggle = () => composer.container.querySelector<HTMLButtonElement>(`button[aria-label="${ENTER_SENDS}"], button[aria-label="${MODIFIER_SENDS}"]`);
+  try {
+    await run({
+      composer,
+      sent,
+      toggle,
+      press: async (init = {}) => {
+        await pressKey(composer.view.contentDOM, 'Enter', init);
+        await flushFrames();
+      },
+      write: (text) => replaceComposerText(composer, text),
+      state: () => ({
+        label: toggle()?.getAttribute('aria-label'),
+        pressed: toggle()?.getAttribute('aria-pressed'),
+        hint: composer.view.contentDOM.getAttribute('enterkeyhint'),
+        draft: composer.view.state.doc.toString(),
+      }),
+    });
+  } finally {
+    await unmountComposer(composer);
+    useSessionUIStore.setState({ sendMessage });
+    useConfigStore.setState({ currentProviderId: config.currentProviderId, currentModelId: config.currentModelId });
+    useUIStore.setState({
+      isMobile: previous.isMobile,
+      isExpandedInput: previous.isExpandedInput,
+      enterToSend: previous.enterToSend,
+      enterToSendConfigured: previous.enterToSendConfigured,
+      mobileReturnKeySends: previous.mobileReturnKeySends,
+    });
+  }
+};
+
+const click = (button: HTMLButtonElement | null) => act(async () => { button?.click(); });
+
+test('the phone composer toggle turns the return key into Send and back', () => withEnterToggle({ isMobile: true }, async (ui) => {
+  await ui.write('one');
+  expect(ui.state()).toEqual({ label: MODIFIER_SENDS, pressed: 'false', hint: null, draft: 'one' });
+  await ui.press();
+  expect(ui.sent).toEqual([]);
+  await ui.write('one');
+
+  await click(ui.toggle());
+  expect(ui.state()).toEqual({ label: ENTER_SENDS, pressed: 'true', hint: 'send', draft: 'one' });
+  expect(useUIStore.getState().mobileReturnKeySends).toBe(true);
+  // The desktop preference is a separate, synced choice the phone leaves alone.
+  expect(useUIStore.getState().enterToSendConfigured).toBe(false);
+  await ui.press();
+  expect(ui.sent).toEqual(['one']);
+
+  await click(ui.toggle());
+  await ui.write('two');
+  expect(ui.state()).toEqual({ label: MODIFIER_SENDS, pressed: 'false', hint: null, draft: 'two' });
+  await ui.press();
+  expect(ui.sent).toEqual(['one']);
+  await ui.write('two');
+  await ui.press({ ctrlKey: true });
+  expect(ui.sent).toEqual(['one', 'two']);
+}));
+
+test('the desktop composer toggle switches between Enter and Ctrl/Cmd+Enter', () => withEnterToggle({ isMobile: false }, async (ui) => {
+  await ui.write('one');
+  expect(ui.state()).toEqual({ label: ENTER_SENDS, pressed: 'true', hint: 'send', draft: 'one' });
+  await ui.press();
+  expect(ui.sent).toEqual(['one']);
+
+  await click(ui.toggle());
+  await ui.write('two');
+  expect(ui.state()).toEqual({ label: MODIFIER_SENDS, pressed: 'false', hint: null, draft: 'two' });
+  expect(useUIStore.getState()).toMatchObject({ enterToSend: false, enterToSendConfigured: true, mobileReturnKeySends: false });
+  await ui.press();
+  await ui.press({ shiftKey: true });
+  expect(ui.sent).toEqual(['one']);
+  await ui.write('two');
+  await ui.press({ metaKey: true });
+  expect(ui.sent).toEqual(['one', 'two']);
+
+  await click(ui.toggle());
+  await ui.write('three');
+  expect(ui.state()).toEqual({ label: ENTER_SENDS, pressed: 'true', hint: 'send', draft: 'three' });
+  await ui.press({ shiftKey: true });
+  expect(ui.sent).toEqual(['one', 'two']);
+  await ui.write('three');
+  await ui.press();
+  expect(ui.sent).toEqual(['one', 'two', 'three']);
+}));
+
+test('the expanded desktop composer has no Enter toggle because Enter always adds a line there', () => withEnterToggle({ isMobile: false, expanded: true }, async (ui) => {
+  expect(ui.toggle()).toBeNull();
+  expect(ui.composer.view.contentDOM.getAttribute('enterkeyhint')).toBeNull();
+}));

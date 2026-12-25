@@ -2887,6 +2887,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.actions.addAttachment': '첨부 파일 추가',
   'chat.chatInput.actions.modelAgentSettings': '모델 및 에이전트 설정',
   'chat.chatInput.actions.sendMessageAria': '메시지 보내기',
+  'chat.chatInput.actions.enterToSend': 'Enter로 전송',
+  'chat.chatInput.actions.modifierEnterToSend': 'Ctrl/Cmd+Enter로 전송',
   'chat.chatInput.actions.queueMessageAria': '메시지 대기열에 추가',
   'chat.chatInput.actions.stopGeneratingAria': '생성 중지',
   'chat.chatInput.placeholder.shell': '셸 명령 입력…',

@@ -2743,6 +2743,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.actions.addAttachment': 'إضافة مرفق',
   'chat.chatInput.actions.modelAgentSettings': 'إعدادات النموذج والوكيل',
   'chat.chatInput.actions.sendMessageAria': 'إرسال الرسالة',
+  'chat.chatInput.actions.enterToSend': 'Enter يُرسل',
+  'chat.chatInput.actions.modifierEnterToSend': 'Ctrl/Cmd+Enter يُرسل',
   'chat.chatInput.actions.queueMessageAria': 'إضافة الرسالة إلى قائمة الانتظار',
   'chat.chatInput.actions.stopGeneratingAria': 'إيقاف التوليد',
   'chat.chatInput.placeholder.shell': 'أدخل أمر shell…',
