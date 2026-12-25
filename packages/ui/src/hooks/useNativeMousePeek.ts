@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { peekEdgeTop, PEEK_EDGE_PX, type SidebarPeek } from '@/components/layout/useSidebarPeek';
-import { watchNativeMouse, type MouseRegion } from './nativeMouseWatch';
+import { watchNativeMouse, type MouseRegion } from '@/lib/nativeMouseWatch';
 
 const fromStartEdge = (depth: number, top: number, isRightToLeft: boolean): MouseRegion => (
   isRightToLeft ? { left: window.innerWidth - depth, top } : { right: depth, top }

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
+import { Capacitor } from '@capacitor/core';
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import React, { act } from 'react';
 import type { Root } from 'react-dom/client';
 
@@ -8,19 +9,32 @@ import { useUIStore } from '@/stores/useUIStore';
 
 type Region = { id: number; left?: number; right?: number; top: number };
 type MouseEventDetail = { id: number; at: string };
+type MouseHandler = (event: MouseEventDetail) => void;
 
-const androidHost = {
-  region: null as Region | null,
-  handlers: new Set<(event: MouseEventDetail) => void>(),
-  mouse: null as { x: number; y: number } | null,
-  reported: null as string | null,
+interface AndroidHost {
+  region: Region | null;
+  handlers: Map<string, MouseHandler>;
+  mouse: { x: number; y: number } | null;
+  reported: string | null;
+  sent: number;
+  watched: number;
+  tell(at: string): void;
+  isInside(): boolean;
+  reset(): void;
+}
+
+const androidHost: AndroidHost = {
+  region: null,
+  handlers: new Map(),
+  mouse: null,
+  reported: null,
   sent: 0,
   watched: 0,
   tell(at: string) {
     if (!this.region || this.reported === at) return;
     this.reported = at;
     this.sent += 1;
-    for (const handler of [...this.handlers]) handler({ id: this.region.id, at });
+    for (const handler of [...this.handlers.values()]) handler({ id: this.region.id, at });
   },
   isInside() {
     const { region, mouse } = this;
@@ -31,22 +45,33 @@ const androidHost = {
     this.handlers.clear();
   },
 };
-mock.module('@capacitor/core', () => ({
-  Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' },
-  registerPlugin: () => ({
-    addListener: async (_name: string, handler: (event: MouseEventDetail) => void) => {
-      androidHost.handlers.add(handler);
-      return { remove: async () => { androidHost.handlers.delete(handler); } };
-    },
-    watch: async (region: Region) => {
-      androidHost.region = region;
-      androidHost.reported = null;
-      androidHost.watched += 1;
-      if (!androidHost.isInside()) androidHost.tell('out');
-    },
-    stop: async ({ id }: { id: number }) => { if (androidHost.region?.id === id) androidHost.region = null; },
-  }),
-}));
+let lastCallback = 0;
+Object.assign(Capacitor, {
+  PluginHeaders: [{
+    name: 'MouseWatch',
+    methods: [{ name: 'watch', rtype: 'promise' }, { name: 'stop', rtype: 'promise' }, { name: 'addListener' }, { name: 'removeListener' }],
+  }],
+  nativePromise: async (_plugin: string, method: string, region: Region) => {
+    if (method === 'stop') {
+      if (androidHost.region?.id === region.id) androidHost.region = null;
+      return;
+    }
+    androidHost.region = region;
+    androidHost.reported = null;
+    androidHost.watched += 1;
+    if (!androidHost.isInside()) androidHost.tell('out');
+  },
+  nativeCallback: async (_plugin: string, method: string, options: { callbackId: string }, handler: MouseHandler) => {
+    if (method === 'removeListener') {
+      androidHost.handlers.delete(options.callbackId);
+      return undefined;
+    }
+    lastCallback += 1;
+    const callbackId = `mouse-${lastCallback}`;
+    androidHost.handlers.set(callbackId, handler);
+    return callbackId;
+  },
+});
 
 let listIsActive = false;
 let rendersOfList = 0;
@@ -201,7 +226,7 @@ test('a late report about the edge does not close the list that opened meanwhile
   if (edge === undefined) throw new Error('No region');
   await mouseTo(4);
   await pass(80);
-  await act(async () => { for (const handler of [...androidHost.handlers]) handler({ id: edge, at: 'out' }); });
+  await act(async () => { for (const handler of [...androidHost.handlers.values()]) handler({ id: edge, at: 'out' }); });
   await pass(1000);
   expect(isPeeking()).toBe(true);
 });

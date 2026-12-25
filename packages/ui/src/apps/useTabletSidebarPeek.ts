@@ -2,8 +2,8 @@ import { useSidebarPeek, type SidebarPeek } from '@/components/layout/useSidebar
 import { useBackLayerDismiss } from '@/hooks/useBackLayerDismiss';
 import { useLayoutAnimationMs } from '@/hooks/useLayoutAnimationMs';
 import { useMouseBeyondStartEdge } from '@/hooks/useMouseBeyondStartEdge';
+import { useNativeMousePeek } from '@/hooks/useNativeMousePeek';
 import { useUIStore } from '@/stores/useUIStore';
-import { useNativeMousePeek } from './useNativeMousePeek';
 
 export const useTabletSidebarPeek = ({ isAvailable, listWidth, isRightToLeft }: {
   isAvailable: boolean;

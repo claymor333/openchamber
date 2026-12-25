@@ -69,7 +69,7 @@ With a WebView 140 or newer and `viewport-fit=cover` (`mobile.html`), `SystemBar
 
 ### Ownership
 
-`MouseWatch.java` decides whether a mouse is in the one region the page watches, `OpenChamberWebView` feeds it the hover and press events, and `MouseWatchPlugin` carries the region in and the reports out. The page side is `nativeMouseWatch.ts` in `packages/ui/src/apps`; its only user is the hybrid tablet's session list (`useNativeMousePeek`), and `useSidebarPeek` owns the list.
+`MouseWatch.java` decides whether a mouse is in the one region the page watches, `OpenChamberWebView` feeds it the hover and press events, and `MouseWatchPlugin` carries the region in and the reports out. The page side is `packages/ui/src/lib/nativeMouseWatch.ts`; its only user is the hybrid tablet's session list (`hooks/useNativeMousePeek.ts`), and `useSidebarPeek` owns the list.
 
 ### Invariants
 

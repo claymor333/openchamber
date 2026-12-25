@@ -24,11 +24,10 @@ let lastId = 0;
 
 const toDevicePixels = ({ left, right, top }: MouseRegion): MouseRegion => {
   const scale = window.devicePixelRatio || 1;
-  return {
-    top: top * scale,
-    ...(left === undefined ? {} : { left: left * scale }),
-    ...(right === undefined ? {} : { right: right * scale }),
-  };
+  const region: MouseRegion = { top: top * scale };
+  if (left !== undefined) region.left = left * scale;
+  if (right !== undefined) region.right = right * scale;
+  return region;
 };
 
 export const watchNativeMouse = (readRegion: () => MouseRegion, onReport: (at: NativeMouseReport) => void): (() => void) => {
