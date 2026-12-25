@@ -14,7 +14,7 @@
         android:shortcutShortLabel="@string/shortcut_new_session">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.openchamber.app"
+            android:targetPackage="com.openchamber.fork"
             android:targetClass="com.openchamber.app.MainActivity"
             android:data="openchamber://new" />
     </shortcut>
@@ -25,7 +25,7 @@
         android:shortcutShortLabel="@string/shortcut_waiting">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.openchamber.app"
+            android:targetPackage="com.openchamber.fork"
             android:targetClass="com.openchamber.app.MainActivity"
             android:data="openchamber://sessions?filter=attention" />
     </shortcut>
@@ -36,7 +36,7 @@
         android:shortcutShortLabel="@string/shortcut_dictate">
         <intent
             android:action="com.openchamber.app.action.DICTATE"
-            android:targetPackage="com.openchamber.app"
+            android:targetPackage="com.openchamber.fork"
             android:targetClass="com.openchamber.app.DictateShortcut" />
     </shortcut>
 </shortcuts>

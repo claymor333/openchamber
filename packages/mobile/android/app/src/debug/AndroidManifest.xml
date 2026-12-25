@@ -8,7 +8,7 @@
     <application>
         <provider
             android:name="com.openchamber.app.TestFilesProvider"
-            android:authorities="com.openchamber.app.testfiles"
+            android:authorities="com.openchamber.fork.testfiles"
             android:exported="false" />
     </application>
 </manifest>

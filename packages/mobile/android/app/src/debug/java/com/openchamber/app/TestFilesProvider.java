@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class TestFilesProvider extends ContentProvider {
 
-    public static final String AUTHORITY = "com.openchamber.app.testfiles";
+    public static final String AUTHORITY = "com.openchamber.fork.testfiles";
     private static final Uri BASE = Uri.parse("content://" + AUTHORITY + "/");
 
     private static final Map<String, Fixture> FIXTURES = new ConcurrentHashMap<>();
