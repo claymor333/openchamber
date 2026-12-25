@@ -47,13 +47,12 @@ import { useBrowserProviderSync } from '@/hooks/useBrowserProviderSync';
 import { useGuestCatalogSync } from '@/hooks/useGuestCatalogSync';
 import { useGuestMarksSync } from '@/hooks/useGuestMarksSync';
 import { useMobileHybridWorkspace } from '@/hooks/useMobileHybridWorkspace';
-import { subscribeMobilePlanRequests, type MobilePlan } from './mobilePlanRequests';
+import type { MobilePlan } from './mobilePlanRequests';
 import { opencodeClient } from '@/lib/opencode/client';
 import type { RuntimeAPIs } from '@/lib/api/types';
 import { readTabletLayout, useOrientation, useTabletLayout } from '@/lib/device';
 import { useHardwareKeyboard } from '@/lib/hardwareKeyboard';
 import { useI18n } from '@/lib/i18n';
-import { subscribeOpenchamberEvents } from '@/lib/openchamberEvents';
 import { captureRuntimeInstance, getRuntimeApiBaseUrl, subscribeRuntimeEndpointChanged, switchRuntimeEndpoint, MOBILE_DISCONNECTED_RUNTIME_KEY } from '@/lib/runtime-switch';
 import { ServerUnavailableScreen } from '@/components/connection/ServerUnavailableScreen';
 import { hasReachedCurrentServer, useReachedCurrentServer } from '@/components/connection/connectionRecovery';
@@ -73,9 +72,7 @@ import { useChatWidthAttribute } from '@/hooks/useChatWidthAttribute';
 import { closeTopmostBackLayer } from '@/lib/mobileBackLayers';
 import { useUpdateStore } from '@/stores/useUpdateStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
-import { openSessionFromToast } from '@/sync/session-navigation';
 import { SyncProvider } from '@/sync/sync-context';
-import { toast } from '@/components/ui';
 
 import { useMobileWorkspaceBack } from './useMobileWorkspaceBack';
 import { MobileHybridBottomPanel, MobileHybridWorkspaceAside, MobileHybridWorkspaceShell } from './MobileHybridWorkspaceAside';
@@ -89,7 +86,7 @@ import { MobileHeader } from './MobileHeader';
 import { MobileInstancesSurface } from './MobileInstancesSurface';
 import { MobileSessionsSheet } from './MobileSessionsSheet';
 import { MobileFullscreenSurface } from './MobileFullscreenSurface';
-import { fileNameOf, sessionLineage } from './mobileFileRequest';
+import { useMobileOpenRequests } from './useMobileOpenRequests';
 import { connectMobileSettingsNavigation, MOBILE_SETTINGS_PAGES } from './mobileSettingsNavigation';
 import { UsageStatsView } from '@/components/views/usage/UsageStatsView';
 import { ArchiveSessionsView } from '@/components/views/ArchiveView';
@@ -269,49 +266,7 @@ const MobileShell: React.FC<{
     sidebar: { open: isTabletLayout && sidebarOpen, isResizing: leftResize.isResizing },
     workspace: { open: isHybridTablet || workspacePanelWidth > 0, asPanel: workspaceAsPanel, isResizing: rightResize.isResizing, inPlace: workspaceSlide.inPlace },
   });
-  React.useEffect(() => subscribeOpenchamberEvents((event) => {
-    if (event.type !== 'file-open-request') return;
-    const directory = event.directory ?? useDirectoryStore.getState().currentDirectory;
-    if (!directory) return;
-    const showFile = () => {
-      useUIStore.getState().openContextFile(directory, event.path);
-      openFilesSurface();
-    };
-    const { sessionId } = event;
-    if (!sessionId) {
-      showFile();
-      return;
-    }
-    const readSession = async (id: string) => useGlobalSessionsStore.getState().entityById.get(id)
-      ?? await opencodeClient.getSession(id).catch(() => null);
-    void sessionLineage(sessionId, readSession).then((lineage) => {
-      const isViewed = () => {
-        const { currentSessionId } = useSessionUIStore.getState();
-        return currentSessionId === sessionId || lineage.some((session) => session.id === currentSessionId);
-      };
-      if (isViewed()) {
-        showFile();
-        return;
-      }
-      const title = lineage[0]?.title;
-      toast.info(fileNameOf(event.path), {
-        id: `file-open-${sessionId}:${event.path}`,
-        description: title
-          ? t('chat.fileOpenRequest.toast.description', { session: title })
-          : t('chat.fileOpenRequest.toast.descriptionUntitled'),
-        action: {
-          label: t('chat.fileOpenRequest.toast.openSession'),
-          onClick: () => {
-            openSessionFromToast(sessionId, directory);
-            closeSurface();
-            setSessionsSheetOpen(false);
-            if (isViewed()) showFile();
-          },
-        },
-      });
-    });
-  }), [closeSurface, openFilesSurface, t]);
-  React.useEffect(() => subscribeMobilePlanRequests(setOpenPlan), []);
+  useMobileOpenRequests({ isHybridTablet, openFilesSurface, closeSurface, setSessionsSheetOpen, setOpenPlan });
 
   useChatWidthAttribute();
 
