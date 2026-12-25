@@ -5,7 +5,7 @@ import { isIMECompositionEvent } from '@/lib/ime';
 import { prefersReducedMotion } from '@/lib/layoutAnimation';
 
 const PEEK_DWELL_MS = 50;
-const PEEK_EDGE_PX = 18;
+export const PEEK_EDGE_PX = 18;
 const PEEK_LEAVE_MS = 300;
 
 export type SidebarPeekState = false | 'in' | 'out';
@@ -15,6 +15,10 @@ export interface SidebarPeek {
   animationMs: number;
   hide: () => void;
   overlayRef: React.RefObject<HTMLElement | null>;
+  edgeHandlers: {
+    onPointerEnter: () => void;
+    onPointerLeave: () => void;
+  };
   overlayHandlers: {
     onPointerEnter: () => void;
     onPointerLeave: () => void;
@@ -26,11 +30,14 @@ const POPUP_SELECTOR = '[role="menu"], [role="dialog"], [role="alertdialog"], [r
 
 const isPortalledPopup = (element: Element): boolean => !document.getElementById('root')?.contains(element);
 
+export const peekEdgeTop = (): number => (
+  Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--oc-header-height')) || 48
+);
+
 const isOnStartEdge = (event: PointerEvent): boolean => {
   const fromStart = isRightToLeft(document.documentElement) ? window.innerWidth - event.clientX : event.clientX;
   if (fromStart > PEEK_EDGE_PX) return false;
-  const headerHeight = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--oc-header-height')) || 48;
-  return event.clientY >= headerHeight;
+  return event.clientY >= peekEdgeTop();
 };
 
 const isHeldOpen = (overlay: HTMLElement | null): boolean => {
@@ -113,22 +120,27 @@ export const useSidebarPeek = ({ enabled, layoutAnimationMs }: { enabled: boolea
     };
   }, [hide, scheduleHide, state]);
 
+  const cancelDwell = React.useCallback(() => {
+    if (dwellTimerRef.current !== null) clearTimeout(dwellTimerRef.current);
+    dwellTimerRef.current = null;
+  }, []);
+
+  const startDwell = React.useCallback(() => {
+    if (!enabled || state !== false || dwellTimerRef.current !== null) return;
+    dwellTimerRef.current = setTimeout(() => {
+      dwellTimerRef.current = null;
+      setState('in');
+    }, PEEK_DWELL_MS);
+  }, [enabled, state]);
+
   React.useEffect(() => {
     if (!enabled || state !== false) return;
-    const cancelDwell = () => {
-      if (dwellTimerRef.current !== null) clearTimeout(dwellTimerRef.current);
-      dwellTimerRef.current = null;
-    };
     const handlePointerMove = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse' || event.buttons !== 0 || !isOnStartEdge(event)) {
         cancelDwell();
         return;
       }
-      if (dwellTimerRef.current !== null) return;
-      dwellTimerRef.current = setTimeout(() => {
-        dwellTimerRef.current = null;
-        setState('in');
-      }, PEEK_DWELL_MS);
+      startDwell();
     };
     const handlePointerOut = (event: PointerEvent) => {
       if (event.relatedTarget === null) cancelDwell();
@@ -140,7 +152,12 @@ export const useSidebarPeek = ({ enabled, layoutAnimationMs }: { enabled: boolea
       document.removeEventListener('pointerout', handlePointerOut);
       cancelDwell();
     };
-  }, [enabled, state]);
+  }, [cancelDwell, enabled, startDwell, state]);
+
+  const edgeHandlers = React.useMemo<SidebarPeek['edgeHandlers']>(() => ({
+    onPointerEnter: startDwell,
+    onPointerLeave: cancelDwell,
+  }), [cancelDwell, startDwell]);
 
   const overlayHandlers = React.useMemo<SidebarPeek['overlayHandlers']>(() => ({
     onPointerEnter: () => {
@@ -156,5 +173,5 @@ export const useSidebarPeek = ({ enabled, layoutAnimationMs }: { enabled: boolea
     },
   }), [cancelHide, scheduleHide, state]);
 
-  return { state: enabled ? state : false, animationMs, hide, overlayRef, overlayHandlers };
+  return { state: enabled ? state : false, animationMs, hide, overlayRef, edgeHandlers, overlayHandlers };
 };

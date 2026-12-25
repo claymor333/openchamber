@@ -65,6 +65,29 @@ With a WebView 140 or newer and `viewport-fit=cover` (`mobile.html`), `SystemBar
 
 `keepKeyboardFromPaddingTheWebView` replaces a private `SystemBars` listener, so an upgrade that moves it still compiles and the gap silently returns. After bumping `@capacitor/android`, check where `SystemBars.java` installs its insets listener, then run the app on Android 10 with a WebView 140 or newer: with the keyboard open the WebView stays flush with the keyboard, and dismissing the keyboard restores the full height.
 
+## Mouse hover on Android
+
+### Ownership
+
+`MouseWatch.java` decides whether a mouse is in the one region the page watches, `OpenChamberWebView` feeds it the hover and press events, and `MouseWatchPlugin` carries the region in and the reports out. The page side is `nativeMouseWatch.ts` in `packages/ui/src/apps`; its only user is the hybrid tablet's session list (`useNativeMousePeek`), and `useSidebarPeek` owns the list.
+
+### Invariants
+
+- The WebView gets every event as before. `MouseWatch` only looks.
+- Only a mouse or a trackpad counts, and only without a button. A finger, a stylus and TalkBack's touch exploration, which is a finger from the touchscreen, say nothing.
+- The page hears `over`, `out` or `press` with the region's number, once per change, and never a position. It drops a report about a region it no longer watches.
+- Android ends the hover before each click, which looks like leaving. The `press` that follows takes the `out` back.
+- A new region answers at once when the mouse is already outside it, because no further event may come. A mouse still inside waits for its next move, so a list closed with Back does not reopen under a resting mouse.
+- With no region set, nothing is sent. Phones, the drawer layout and iOS never set one.
+
+### Why a native report and not the page's own hover events
+
+While any accessibility service runs, Chromium keeps hover moves for itself: `WebContentsAccessibilityImpl.onHoverEvent` returns true, so `WebContentsViewAndroid::OnMouseEvent` never passes them on (read in Chromium 159). Password managers are among the apps that install such a service. On an Android tablet with one on, the page got presses and drags but no `pointermove` without a button. Everything else that needs hover is missing there too: `:hover` styles, tooltips and controls that show on hover. Only the session list is served natively, because each user needs its own region.
+
+### Checking it on a device
+
+The JVM test is `./gradlew :app:testDebugUnitTest --tests com.openchamber.app.MouseWatchTest` from `packages/mobile/android`, after a `cap sync`. It does not cover the WebView's own delivery: after a Capacitor or WebView upgrade, open the hybrid layout with a mouse and an accessibility service on, rest at the start edge, move over the list, click in it, and leave.
+
 ## Android launch and window background
 
 ### Ownership

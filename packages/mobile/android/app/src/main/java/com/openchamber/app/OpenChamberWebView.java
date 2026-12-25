@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.util.AttributeSet;
 import android.util.Base64;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputConnectionWrapper;
@@ -49,6 +50,13 @@ public class OpenChamberWebView extends CapacitorWebView {
 
     private volatile boolean imagePasteEnabled = true;
 
+    interface MouseListener {
+        void onMouse(int region, String at);
+    }
+
+    private final MouseWatch mouseWatch = new MouseWatch();
+    private MouseListener mouseListener;
+
     public OpenChamberWebView(Context context, AttributeSet attrs) {
         super(context, attrs);
         // The bridge looks this WebView up by an id defined in Capacitor's own layout.
@@ -68,6 +76,37 @@ public class OpenChamberWebView extends CapacitorWebView {
         if (manager != null) {
             manager.restartInput(this);
         }
+    }
+
+    void watchMouse(MouseWatch.Region region, MouseListener listener) {
+        mouseListener = listener;
+        tellMouse(mouseWatch.watch(region));
+    }
+
+    void stopWatchingMouse(int region) {
+        mouseWatch.stop(region);
+    }
+
+    private void tellMouse(String at) {
+        if (at != null && mouseListener != null) {
+            mouseListener.onMouse(mouseWatch.regionId(), at);
+        }
+    }
+
+    @Override
+    public boolean onHoverEvent(MotionEvent event) {
+        tellMouse(mouseWatch.hover(
+            event.getActionMasked(), event.getSource(), event.getToolType(0), event.getButtonState(), event.getX(), event.getY()
+        ));
+        return super.onHoverEvent(event);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            tellMouse(mouseWatch.press(event.getSource(), event.getToolType(0), event.getX(), event.getY()));
+        }
+        return super.onTouchEvent(event);
     }
 
     @Override

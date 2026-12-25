@@ -3,6 +3,7 @@ import { useBackLayerDismiss } from '@/hooks/useBackLayerDismiss';
 import { useLayoutAnimationMs } from '@/hooks/useLayoutAnimationMs';
 import { useMouseBeyondStartEdge } from '@/hooks/useMouseBeyondStartEdge';
 import { useUIStore } from '@/stores/useUIStore';
+import { useNativeMousePeek } from './useNativeMousePeek';
 
 export const useTabletSidebarPeek = ({ isAvailable, listWidth, isRightToLeft }: {
   isAvailable: boolean;
@@ -10,7 +11,9 @@ export const useTabletSidebarPeek = ({ isAvailable, listWidth, isRightToLeft }: 
   isRightToLeft: boolean;
 }): SidebarPeek => {
   const edgePeekEnabled = useUIStore((state) => state.sidebarEdgePeekEnabled);
-  const peek = useSidebarPeek({ enabled: isAvailable && edgePeekEnabled, layoutAnimationMs: useLayoutAnimationMs() });
+  const isEnabled = isAvailable && edgePeekEnabled;
+  const sidebarPeek = useSidebarPeek({ enabled: isEnabled, layoutAnimationMs: useLayoutAnimationMs() });
+  const peek = useNativeMousePeek({ isEnabled, peek: sidebarPeek, listWidth, isRightToLeft });
   useBackLayerDismiss(peek.state === 'in', peek.hide);
   // external: https://www.w3.org/TR/pointerevents3/#coalesced-events A busy page gets one move for a whole flick, so the mouse can pass the list without ever entering it, and no leave event follows.
   useMouseBeyondStartEdge({
