@@ -25,9 +25,8 @@ export const EnterKeyToggle = React.memo(function EnterKeyToggle(props: EnterKey
         enterToSendConfigured: state.enterToSendConfigured,
         returnKeySends: state.mobileReturnKeySends,
     }));
-    const label = t(enterSends
-        ? 'chat.chatInput.actions.enterToSend'
-        : 'chat.chatInput.actions.modifierEnterToSend');
+    const name = t('chat.chatInput.actions.enterToSend');
+    const hint = enterSends ? name : t('chat.chatInput.actions.modifierEnterToSend');
 
     const toggle = () => {
         const next = !enterSends;
@@ -60,14 +59,14 @@ export const EnterKeyToggle = React.memo(function EnterKeyToggle(props: EnterKey
                         }
                     }}
                     onClick={toggle}
-                    aria-label={label}
+                    aria-label={name}
                     aria-pressed={enterSends}
                 >
                     <Icon name="corner-down-left" className={iconSizeClass} />
                 </button>
             </TooltipTrigger>
             <TooltipContent side="top" sideOffset={8}>
-                {label}
+                {hint}
             </TooltipContent>
         </Tooltip>
     );

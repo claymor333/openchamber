@@ -15,6 +15,7 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSessionSelector } from '@/sync/sync-context';
 
 
+import { isEditableEventTarget } from '@/hooks/keyboard-shortcut-dom';
 import { MobileSessionMetadataButton } from './MobileSessionMetadata';
 import { MobileSessionSwitcher } from './MobileSessionSwitcher';
 import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
@@ -24,7 +25,8 @@ const selectLiveSessionTitle = (session: Session | undefined) => (session ? sess
 
 const keepTextFocus = (event: React.MouseEvent) => event.preventDefault();
 const releaseTextFocus = () => {
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && isEditableEventTarget(focused)) focused.blur();
 };
 
 export const MobileHeader: React.FC<{

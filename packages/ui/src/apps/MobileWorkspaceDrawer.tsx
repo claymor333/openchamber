@@ -304,7 +304,7 @@ export const MobileWorkspaceDrawer: React.FC<{
           </p>
         ) : null}
       </div>
-      <div className="oc-below-window-top min-h-0 flex-1 overflow-hidden">
+      <div className={cn('oc-below-window-top min-h-0 flex-1 overflow-hidden', tabsAtBottom && '[--oc-app-bottom-safe:0px]')}>
         {visitedTabs.has('status') ? (
           <div className={cn('h-full', tab !== 'status' && 'hidden')}>
             <ErrorBoundary>
