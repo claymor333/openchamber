@@ -74,6 +74,7 @@ const { useSessionUIStore } = await import('@/sync/session-ui-store');
 const { useUIStore } = await import('@/stores/useUIStore');
 const { SettingsView } = await import('@/components/views/SettingsView');
 const { handleAndroidParentBack, useMobileWebBackButton } = await import('./mobileNativeChrome');
+const { useMobileWorkspaceBack } = await import('./useMobileWorkspaceBack');
 
 test('Android Back does not navigate a chat covered by the run overview', () => {
   const returnToParent = mock(() => {});
@@ -280,6 +281,54 @@ afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = '';
   Reflect.deleteProperty(dom, 'Capacitor');
+});
+
+type OpenZones = Parameters<typeof useMobileWorkspaceBack>[0]['openZones'];
+
+describe('Back on a hybrid tablet', () => {
+  const zones: { current: OpenZones } = { current: { right: false, left: false, bottom: false } };
+  const noop = () => {};
+
+  const HybridShell: React.FC<{ initial: OpenZones }> = ({ initial }) => {
+    const [openZones, setOpenZones] = React.useState(initial);
+    zones.current = openZones;
+    const previewBackRef = React.useRef<(() => boolean) | null>(null);
+    const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileWorkspaceBack({
+      openZones,
+      closeZone: (zone) => setOpenZones((current) => ({ ...current, [zone]: false })),
+      workspaceOpen: false, workspaceTab: 'status', previewBackRef, closeWorkspace: noop,
+      sessionsSheetOpen: false, setSessionsSheetOpen: noop,
+    });
+    useMobileWebBackButton(closeWorkspaceLayer, workspaceLayerOpen);
+    return null;
+  };
+
+  const mountZones = async (open: Partial<OpenZones>) => {
+    await act(async () => root.render(<HybridShell initial={{ right: false, left: false, bottom: false, ...open }} />));
+    await settle();
+  };
+
+  for (const zone of ['right', 'left', 'bottom'] as const) {
+    test(`closes the ${zone} panel before it leaves the app`, async () => {
+      await mountZones({ [zone]: true });
+      await press('back');
+      expect(inApp()).toBe(true);
+      expect(zones.current[zone]).toBe(false);
+      await press('back');
+      expect(inApp()).toBe(false);
+    });
+  }
+
+  test('closes one open panel per press', async () => {
+    await mountZones({ right: true, left: true, bottom: true });
+    await press('back');
+    expect(zones.current).toEqual({ right: false, left: true, bottom: true });
+    await press('back');
+    expect(zones.current).toEqual({ right: false, left: false, bottom: true });
+    await press('back');
+    expect(zones.current).toEqual({ right: false, left: false, bottom: false });
+    expect(inApp()).toBe(true);
+  });
 });
 
 describe('useMobileWebBackButton', () => {

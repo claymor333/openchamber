@@ -77,7 +77,7 @@ import { openSessionFromToast } from '@/sync/session-navigation';
 import { SyncProvider } from '@/sync/sync-context';
 import { toast } from '@/components/ui';
 
-import { resolveMobileWorkspaceBackIntent } from './mobileWorkspaceNavigation';
+import { useMobileWorkspaceBack } from './useMobileWorkspaceBack';
 import { MobileHybridBottomPanel, MobileHybridWorkspaceAside, MobileHybridWorkspaceShell } from './MobileHybridWorkspaceAside';
 import { MobileWorkspaceDrawer } from './MobileWorkspaceDrawer';
 import { SyncAppEffects } from './AppEffects';
@@ -257,9 +257,9 @@ const MobileShell: React.FC<{
   const offEnd = direction === 'rtl' ? '-100%' : '100%';
 
   const {
-    isHybridTablet, railDock, panelIsOpen, leftPanelIsOpen, anyContextPanelIsOpen, isExpandedHybridPanel, panelCoversChat, chatCovered,
+    isHybridTablet, railDock, panelIsOpen, leftPanelIsOpen, bottomPanelIsOpen, isExpandedHybridPanel, panelCoversChat, chatCovered,
     workspacePanelWidth, expandedWidthBesideSidebar, openWorkspace, openFilesSurface, openChangesSurface, showWorkspaceTab,
-    closeHybridPanel, closeTopmostHybridPanel,
+    closeHybridPanel, closeHybridZone,
   } = useMobileHybridWorkspace({
     direction, sidebarWidth, resizeWidth: rightResize.width, legacyWorkspacePanelWidth, runOverviewOpen,
     openDrawer, closeGuestPage, closeSurface, setWorkspaceOpen, setWorkspaceTab, setChangesRequest,
@@ -351,6 +351,11 @@ const MobileShell: React.FC<{
 
   const { settingsBackRef, previewBackRef, parentSessionBackRef, registerSettingsBackHandler, registerPreviewBackHandler, registerParentSessionBack } = useMobileBackHandlers();
 
+  const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileWorkspaceBack({
+    openZones: { right: panelIsOpen, left: leftPanelIsOpen, bottom: bottomPanelIsOpen }, closeZone: closeHybridZone,
+    workspaceOpen, workspaceTab, previewBackRef, closeWorkspace, sessionsSheetOpen, setSessionsSheetOpen,
+  });
+
   const handleNativeBack = React.useCallback(() => {
     if (closeTopmostBackLayer()) {
       return true;
@@ -374,26 +379,12 @@ const MobileShell: React.FC<{
       closeGuestPage();
       return true;
     }
-    const workspaceBackIntent = resolveMobileWorkspaceBackIntent({ panelIsOpen: anyContextPanelIsOpen, workspaceOpen, sessionsSheetOpen });
-    if (workspaceBackIntent === 'context-panel') {
-      closeTopmostHybridPanel();
-      return true;
-    }
-    if (workspaceBackIntent === 'workspace-drawer') {
-      if (workspaceTab === 'preview' && previewBackRef.current?.()) return true;
-      closeWorkspace();
-      return true;
-    }
-    if (workspaceBackIntent === 'sessions-sheet') {
-      setSessionsSheetOpen(false);
-      return true;
-    }
-    return false;
-  }, [activeSurface, anyContextPanelIsOpen, closeGuestPage, closeSurface, closeTopmostHybridPanel, closeWorkspace, guestPage, openPlan, openReceivedPage, previewBackRef, sessionsSheetOpen, settingsBackRef, workspaceOpen, workspaceTab]);
+    return closeWorkspaceLayer();
+  }, [activeSurface, closeGuestPage, closeSurface, closeWorkspaceLayer, guestPage, openPlan, openReceivedPage, settingsBackRef]);
 
   useAndroidParentSessionBack(handleNativeBack, parentSessionBackRef);
 
-  useMobileWebBackButton(handleNativeBack, Boolean(openPlan || openReceivedPage || guestPage || activeSurface || panelIsOpen || workspaceOpen || sessionsSheetOpen));
+  useMobileWebBackButton(handleNativeBack, Boolean(openPlan || openReceivedPage || guestPage || activeSurface || workspaceLayerOpen));
 
   const showUpdateItem = !showCapacitorOnlyFeatures
     && updateAvailable

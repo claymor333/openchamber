@@ -9,14 +9,13 @@ import { runAfterGuestPageLeave } from '@/lib/guests/page-dirty';
 import { useMobileChatInsets } from '@/lib/mobileChatInsets';
 import { connectMobileWorkspaceOpener, type MobileWorkspaceRequest, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextPanelMode } from '@/lib/surfaces/modes';
-import { canZoneExpand, isZoneShown, railDockOf, resolveZoneActiveTab, shownContextModes } from '@/lib/workspace/zones';
+import { canZoneExpand, isZoneShown, railDockOf, resolveZoneActiveTab, shownContextModes, type ContextZone } from '@/lib/workspace/zones';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
 import { RAIL_WIDTH_PX, resolveHybridWorkspaceGeometry } from '@/apps/hybridWorkspaceGeometry';
 import type { MobileChangesCommitRequest } from '@/apps/mobileChangesCommitRequest';
 import {
   contextModeForWorkspaceTab,
   normalizeWorkspaceDrawerOpen,
-  resolveTopmostOpenContextZone,
   resolveWorkspaceOpenIntent,
 } from '@/apps/mobileWorkspaceNavigation';
 
@@ -93,7 +92,6 @@ export function useMobileHybridWorkspace({
   const panelIsOpen = isHybridTablet && isZoneShown(contextPanelState, contextSurfaceZones, 'right');
   const leftPanelIsOpen = isHybridTablet && isZoneShown(contextPanelState, contextSurfaceZones, 'left');
   const bottomPanelIsOpen = isHybridTablet && isZoneShown(contextPanelState, contextSurfaceZones, 'bottom');
-  const anyContextPanelIsOpen = panelIsOpen || leftPanelIsOpen || bottomPanelIsOpen;
   const isExpandedHybridPanel = panelIsOpen && rightZoneExpands;
   const panelHeldOverChat = useOpenUntilSettled(isExpandedHybridPanel);
   const panelCoversChat = isHybridTablet && panelHeldOverChat;
@@ -188,15 +186,9 @@ export function useMobileHybridWorkspace({
     if (bottomPanelIsOpen) closeContextZone(directoryKey, 'bottom');
   }, [bottomPanelIsOpen, closeContextZone, directoryKey, leftPanelIsOpen, panelIsOpen]);
 
-  const closeTopmostHybridPanel = React.useCallback(() => {
-    if (!directoryKey) return;
-    const zone = resolveTopmostOpenContextZone({
-      right: panelIsOpen,
-      left: leftPanelIsOpen,
-      bottom: bottomPanelIsOpen,
-    });
-    if (zone) closeContextZone(directoryKey, zone);
-  }, [bottomPanelIsOpen, closeContextZone, directoryKey, leftPanelIsOpen, panelIsOpen]);
+  const closeHybridZone = React.useCallback((zone: ContextZone) => {
+    if (directoryKey) closeContextZone(directoryKey, zone);
+  }, [closeContextZone, directoryKey]);
 
   const hybridOpenerRef = React.useRef({ isHybridTablet, directoryKey });
   hybridOpenerRef.current = { isHybridTablet, directoryKey };
@@ -228,7 +220,7 @@ export function useMobileHybridWorkspace({
     railDock,
     panelIsOpen,
     leftPanelIsOpen,
-    anyContextPanelIsOpen,
+    bottomPanelIsOpen,
     isExpandedHybridPanel,
     panelCoversChat,
     chatCovered,
@@ -239,6 +231,6 @@ export function useMobileHybridWorkspace({
     openChangesSurface,
     showWorkspaceTab,
     closeHybridPanel,
-    closeTopmostHybridPanel,
+    closeHybridZone,
   };
 }
