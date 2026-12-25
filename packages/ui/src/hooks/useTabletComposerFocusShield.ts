@@ -10,12 +10,12 @@ type ShieldEditorState = {
 };
 
 export function useTabletComposerFocusShield({
-  tabletSurface,
+  isHybridTablet,
   currentSessionId,
   newSessionDraftOpen,
   editorState,
 }: {
-  tabletSurface: boolean;
+  isHybridTablet: boolean;
   currentSessionId: string | null | undefined;
   newSessionDraftOpen: boolean;
   editorState: ShieldEditorState;
@@ -39,9 +39,6 @@ export function useTabletComposerFocusShield({
     composerFocusShieldRef.current = true;
     composerRef.current?.setFocusable(false);
     composerRef.current?.blur();
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
     shieldTimerRef.current?.();
     shieldTimerRef.current = afterDelay(900, endComposerFocusShield);
   }, [composerFocusShieldRef, composerRef, composerUserTapRef, endComposerFocusShield, shieldTimerRef]);
@@ -49,7 +46,7 @@ export function useTabletComposerFocusShield({
   const prevSessionForShieldRef = React.useRef(currentSessionId);
   const mountedForShieldRef = React.useRef(false);
   React.useEffect(() => {
-    if (!tabletSurface) return;
+    if (!isHybridTablet) return;
     const justMounted = !mountedForShieldRef.current;
     mountedForShieldRef.current = true;
     const previous = prevSessionForShieldRef.current;
@@ -57,10 +54,10 @@ export function useTabletComposerFocusShield({
     if (currentSessionId && !newSessionDraftOpen && (justMounted || currentSessionId !== previous)) {
       armComposerFocusShield();
     }
-  }, [tabletSurface, currentSessionId, newSessionDraftOpen, armComposerFocusShield]);
+  }, [isHybridTablet, currentSessionId, newSessionDraftOpen, armComposerFocusShield]);
 
   React.useEffect(() => {
-    if (!tabletSurface) return;
+    if (!isHybridTablet) return;
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target;
       const composerHost = composerRef.current?.getScrollDOM()?.closest('[data-chat-input="true"]');
@@ -90,5 +87,5 @@ export function useTabletComposerFocusShield({
       document.removeEventListener('focusin', handleFocusIn, true);
       endComposerFocusShield();
     };
-  }, [tabletSurface, composerFocusShieldRef, composerRef, composerUserTapRef, endComposerFocusShield]);
+  }, [isHybridTablet, composerFocusShieldRef, composerRef, composerUserTapRef, endComposerFocusShield]);
 }

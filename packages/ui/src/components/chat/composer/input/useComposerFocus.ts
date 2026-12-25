@@ -4,14 +4,14 @@ import type { useComposerMobilePanels } from './useComposerMobilePanels';
 import type { useComposerEditorState } from './useComposerEditorState';
 import type { useComposerColumn } from './useComposerColumn';
 import React from 'react';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useTabletComposerFocusShield } from '@/hooks/useTabletComposerFocusShield';
-import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import type { ChatInputProps } from './chatInputProps';
 
 type Dependencies = {
     props: Pick<ChatInputProps, 'active'>;
     sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'currentSessionId' | 'newSessionDraftOpen'>;
-    preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile' | 'isTabletLayout'>;
+    preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile'>;
     column: Pick<ReturnType<typeof useComposerColumn>, 'columnPinned'>;
     editorState: Pick<
         ReturnType<typeof useComposerEditorState>,
@@ -25,7 +25,8 @@ export function useComposerFocus({
 }: Dependencies) {
     const { active } = props;
     const { currentSessionId, newSessionDraftOpen } = sessionScope;
-    const { isMobile, isTabletLayout } = preferences;
+    const { isMobile } = preferences;
+    const { isHybridTablet } = useHybridTabletLayout();
     const { columnPinned } = column;
     const { composerFormRef, composerRef } = editorState;
     const { setMobileControlsPanel } = mobilePanels;
@@ -47,7 +48,7 @@ export function useComposerFocus({
     }, [isMobile, setMobileControlsPanel]);
 
     useTabletComposerFocusShield({
-        tabletSurface: isMobileSurfaceRuntime() && isTabletLayout,
+        isHybridTablet,
         currentSessionId,
         newSessionDraftOpen,
         editorState,

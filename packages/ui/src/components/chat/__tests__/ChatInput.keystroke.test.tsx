@@ -118,6 +118,8 @@ const sdk = OpenCode.make({
 const runtimeAPIs = { runtime: { platform: 'web', isDesktop: false, isVSCode: false }, sourceControl: {} } as RuntimeAPIs;
 
 const { useSessionUIStore } = await import('@/sync/session-ui-store');
+const { __ocResetTabletLayout } = await import('@/lib/tabletLayoutStore');
+const { useUIStore } = await import('@/stores/useUIStore');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
 useProjectsStore.setState({ projects: [{ id: 'project', path: '/workspace' }] });
 const { dispatchPromptHistorySearch } = await import('../composer/state/promptHistorySearchRoute');
@@ -804,52 +806,74 @@ test('Enter pressed right after the last key sends the whole text', async () => 
   }
 });
 
-test('the tablet focus shield only blurs its own chat-input editor', async () => {
+const onLandscapeTablet = async (hybrid: boolean, run: () => Promise<void>) => {
   const previousSurface = window.__OPENCHAMBER_SURFACE__;
   const previousWidth = Object.getOwnPropertyDescriptor(browser, 'innerWidth');
   const previousHeight = Object.getOwnPropertyDescriptor(browser, 'innerHeight');
+  const { hybridTabletUIEnabled, isMobile } = useUIStore.getState();
   window.__OPENCHAMBER_SURFACE__ = 'mobile';
   Object.defineProperty(browser, 'innerWidth', { configurable: true, value: 1280 });
   Object.defineProperty(browser, 'innerHeight', { configurable: true, value: 900 });
-
+  __ocResetTabletLayout();
+  useUIStore.setState({ hybridTabletUIEnabled: hybrid, isMobile: true });
+  useSessionUIStore.setState({
+    newSessionDraft: { ...useSessionUIStore.getState().newSessionDraft, open: false },
+  });
+  const searchField = document.createElement('input');
+  document.body.append(searchField);
+  searchField.focus();
   try {
-    useSessionUIStore.setState({
-      newSessionDraft: { ...useSessionUIStore.getState().newSessionDraft, open: false },
-    });
-    await countComposerRenders('session', async (composerView) => {
-      expect(composerView.contentDOM.tabIndex).toBe(-1);
-
-      const fileHost = document.createElement('section');
-      const fileView = new EditorView({ state: EditorState.create({ doc: 'const file = true;' }), parent: fileHost });
-      const siblingComposerHost = document.createElement('div');
-      siblingComposerHost.setAttribute('data-chat-input', 'true');
-      const siblingComposerView = new EditorView({ state: EditorState.create({ doc: '' }), parent: siblingComposerHost });
-      document.body.append(fileHost, siblingComposerHost);
-
-      try {
-        fileView.contentDOM.focus();
-        expect(document.activeElement).toBe(fileView.contentDOM);
-
-        siblingComposerView.contentDOM.focus();
-        expect(document.activeElement).toBe(siblingComposerView.contentDOM);
-
-        composerView.contentDOM.focus();
-        expect(document.activeElement).not.toBe(composerView.contentDOM);
-      } finally {
-        fileView.destroy();
-        siblingComposerView.destroy();
-        fileHost.remove();
-        siblingComposerHost.remove();
-      }
-    });
+    await run();
   } finally {
+    searchField.remove();
+    useUIStore.setState({ hybridTabletUIEnabled, isMobile });
     window.__OPENCHAMBER_SURFACE__ = previousSurface;
     if (previousWidth) Object.defineProperty(browser, 'innerWidth', previousWidth);
     else Reflect.deleteProperty(browser, 'innerWidth');
     if (previousHeight) Object.defineProperty(browser, 'innerHeight', previousHeight);
     else Reflect.deleteProperty(browser, 'innerHeight');
+    __ocResetTabletLayout();
   }
-});
+};
+
+test('the hybrid tablet focus shield holds only its own composer', () => onLandscapeTablet(true, async () => {
+  const searchField = document.activeElement;
+  await countComposerRenders('session', async (composerView) => {
+    expect(composerView.contentDOM.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement === searchField).toBe(true);
+
+    const fileHost = document.createElement('section');
+    const fileView = new EditorView({ state: EditorState.create({ doc: 'const file = true;' }), parent: fileHost });
+    const siblingComposerHost = document.createElement('div');
+    siblingComposerHost.setAttribute('data-chat-input', 'true');
+    const siblingComposerView = new EditorView({ state: EditorState.create({ doc: '' }), parent: siblingComposerHost });
+    document.body.append(fileHost, siblingComposerHost);
+
+    try {
+      fileView.contentDOM.focus();
+      expect(document.activeElement === fileView.contentDOM).toBe(true);
+
+      siblingComposerView.contentDOM.focus();
+      expect(document.activeElement === siblingComposerView.contentDOM).toBe(true);
+
+      composerView.contentDOM.focus();
+      expect(document.activeElement === composerView.contentDOM).toBe(false);
+    } finally {
+      fileView.destroy();
+      siblingComposerView.destroy();
+      fileHost.remove();
+      siblingComposerHost.remove();
+    }
+  });
+}));
+
+test('a tablet without the hybrid layout has no focus shield', () => onLandscapeTablet(false, async () => {
+  await countComposerRenders('session', async (composerView) => {
+    expect(composerView.contentDOM.getAttribute('tabindex')).not.toBe('-1');
+    composerView.contentDOM.focus();
+    expect(document.activeElement === composerView.contentDOM).toBe(true);
+  });
+}));
 
 test('a stream blip without a health verdict still probes and sends the draft', async () => {
   const sent: string[] = [];
