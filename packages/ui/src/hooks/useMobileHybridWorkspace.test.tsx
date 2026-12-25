@@ -171,6 +171,22 @@ test('with a run overview over the chat the workspace button returns to the chat
   await act(async () => useUIStore.setState({ runOverviewKey: null }));
 });
 
+test('with a run overview over the chat a swipe also returns to the chat to show a bottom panel', async () => {
+  await mount(true);
+  useUIStore.setState({ contextSurfaceZones: withRailDock({}, 'bottom') });
+  for (const openedBefore of [false, true]) {
+    await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
+    expect([openedBefore, workspaceIsOpen]).toEqual([openedBefore, false]);
+    await act(async () => openWorkspaceBySwipe());
+    expect([useUIStore.getState().runOverviewKey, workspaceIsOpen]).toEqual([null, true]);
+  }
+  useUIStore.setState({ contextSurfaceZones: {}, contextPanelByDirectory: {} });
+  await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
+  await act(async () => openWorkspaceBySwipe());
+  expect([useUIStore.getState().runOverviewKey, workspaceIsOpen]).toEqual(['run', true]);
+  await act(async () => useUIStore.setState({ runOverviewKey: null }));
+});
+
 test('a swipe that opens the workspace never closes it, and phones keep the drawer', async () => {
   await mount(true);
   await act(async () => openWorkspaceBySwipe());

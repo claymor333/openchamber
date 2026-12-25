@@ -162,6 +162,7 @@ export function useMobileHybridWorkspace({
     ? resolveZoneActiveTab(contextPanelState, contextSurfaceZones, railDock)?.mode
     : undefined;
   const openWorkspace = React.useCallback(() => {
+    if (isHybridTablet && dockIsCovered) useUIStore.getState().setRunOverviewKey(null);
     const intent = resolveWorkspaceOpenIntent({
       isHybridTablet,
       panelIsOpen: dockedPanelIsOpen,
@@ -170,7 +171,7 @@ export function useMobileHybridWorkspace({
     });
     if (intent.type === 'drawer') openDrawer();
     else if (intent.type === 'context-panel') openContextSurface(intent.directoryKey, intent.mode);
-  }, [directoryKey, dockedMode, dockedPanelIsOpen, isHybridTablet, openContextSurface, openDrawer]);
+  }, [directoryKey, dockIsCovered, dockedMode, dockedPanelIsOpen, isHybridTablet, openContextSurface, openDrawer]);
 
   const toggleWorkspace = React.useCallback(() => {
     if (!isHybridTablet) {
