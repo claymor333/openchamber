@@ -389,7 +389,12 @@ replaced the drawer's MCP tab: the MCP section carries the same switches.
   `workStatusSectionOrder`. `useWorkStatusHiddenSections` picks the list by
   `isMobile`, so the sections dialog edits whichever one is on screen.
 - **Usage is left out** (`useUnavailableWorkStatusSections`). The phone has its
-  own Usage page, which reads better there than these compact rows.
+  own Usage page, which reads better there than these compact rows. The same
+  holds for a tablet in the drawer layout. The hybrid tablet layout keeps it:
+  there Work Status is a card beside or over the chat, as on the desktop, so it
+  lists Usage, and its visibility is saved in the mobile hidden list with the
+  other sections. A gift reset there asks before it spends, as a limit reset
+  does, because a stray touch must not use one up (`UsageGiftResetButton`).
 - **Rows go where the phone can show them.** The rows read
   `useMobileAppActions`: Branch and Changes switch to the drawer's Changes tab,
   PR and Checks open the PR on the issues and PRs board by its link, and the

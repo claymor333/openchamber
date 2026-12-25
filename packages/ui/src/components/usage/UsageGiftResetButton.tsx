@@ -4,12 +4,21 @@ import {
   activateGiftReset,
   type QuotaGiftResetType,
 } from "@/lib/quota/fetchQuota";
-import { useQuotaStore, type QuotaMachine } from "@/stores/useQuotaStore";
+import { useQuotaProviders, useQuotaStore, type QuotaMachine } from "@/stores/useQuotaStore";
 import { useUIStore } from "@/stores/useUIStore";
 import { useI18n } from "@/lib/i18n";
+import { useHybridTabletLayout } from "@/hooks/useHybridTabletLayout";
 import { formatDateTimeForPreference } from "@/lib/timeFormat";
 import { Icon } from "@/components/icon/Icon";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Tooltip,
   TooltipContent,
@@ -49,6 +58,10 @@ export const UsageGiftResetButton: React.FC<{
   );
   const fetchProviderQuota = useQuotaStore((state) => state.fetchProviderQuota);
   const [pending, setPending] = React.useState(false);
+  const [confirming, setConfirming] = React.useState(false);
+  const { isHybridTablet } = useHybridTabletLayout();
+  const providers = useQuotaProviders(machine);
+  const spending = React.useRef(false);
 
   const giftReset = window.giftReset ?? null;
   const resetType = giftResetTypeForWindow(window.windowSeconds);
@@ -72,6 +85,9 @@ export const UsageGiftResetButton: React.FC<{
   );
 
   const handleActivate = async () => {
+    if (spending.current) return;
+    spending.current = true;
+    setConfirming(false);
     setPending(true);
     try {
       await activateGiftReset(providerId, giftReset.recordId, resetType, giftReset.grantType, { machine });
@@ -83,48 +99,67 @@ export const UsageGiftResetButton: React.FC<{
         description: message,
       });
     } finally {
+      spending.current = false;
       setPending(false);
     }
   };
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        {/* The span keeps the tooltip hoverable while the button is disabled:
-            disabled buttons do not fire pointer events themselves. */}
-        <span className="inline-flex">
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className={cn(
-              "size-6 shrink-0 p-0",
-              urgent
-                ? "bg-(--status-warning)/15 text-status-warning hover:bg-(--status-warning)/25 hover:text-status-warning"
-                : "bg-(--status-success)/15 text-status-success hover:bg-(--status-success)/25 hover:text-status-success",
-            )}
-            onClick={() => void handleActivate()}
-            disabled={pending || noResetNeeded}
-            aria-label={`${t("settings.usage.page.window.giftResetAria")}${noResetNeeded ? `. ${t("settings.usage.page.window.giftResetNotNeeded")}` : ""}`}
-          >
-            <Icon
-              name={pending ? "loader-4" : "gift"}
-              className={pending ? "size-3.5 animate-spin" : "size-3.5"}
-            />
-          </Button>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>
-        {t("settings.usage.page.window.giftResetExpires", {
-          time: expiresLabel,
-        })}
-        {noResetNeeded ? (
-          <>
-            .<br />
-            {t("settings.usage.page.window.giftResetNotNeeded")}
-          </>
-        ) : null}
-      </TooltipContent>
-    </Tooltip>
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          {/* The span keeps the tooltip hoverable while the button is disabled:
+              disabled buttons do not fire pointer events themselves. */}
+          <span className="inline-flex">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className={cn(
+                "size-6 shrink-0 p-0",
+                urgent
+                  ? "bg-(--status-warning)/15 text-status-warning hover:bg-(--status-warning)/25 hover:text-status-warning"
+                  : "bg-(--status-success)/15 text-status-success hover:bg-(--status-success)/25 hover:text-status-success",
+              )}
+              onClick={() => (isHybridTablet ? setConfirming(true) : void handleActivate())}
+              disabled={pending || noResetNeeded}
+              aria-label={`${t("settings.usage.page.window.giftResetAria")}${noResetNeeded ? `. ${t("settings.usage.page.window.giftResetNotNeeded")}` : ""}`}
+            >
+              <Icon
+                name={pending ? "loader-4" : "gift"}
+                className={pending ? "size-3.5 animate-spin" : "size-3.5"}
+              />
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>
+          {t("settings.usage.page.window.giftResetExpires", {
+            time: expiresLabel,
+          })}
+          {noResetNeeded ? (
+            <>
+              .<br />
+              {t("settings.usage.page.window.giftResetNotNeeded")}
+            </>
+          ) : null}
+        </TooltipContent>
+      </Tooltip>
+    <Dialog open={confirming} onOpenChange={(open) => { if (!open) setConfirming(false); }}>
+      <DialogContent data-work-status-popup className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("chat.workStatus.usage.limitReset.confirm.title")}</DialogTitle>
+          <DialogDescription>
+            {t(resetType === "WEEK" ? "chat.workStatus.usage.limitReset.confirm.weekly" : "chat.workStatus.usage.limitReset.confirm.session", {
+              provider: providers.find((provider) => provider.id === providerId)?.name ?? providerId,
+            })}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button size="sm" variant="outline" autoFocus onClick={() => setConfirming(false)}>{t("dialog.common.actions.cancel")}</Button>
+          <Button size="sm" onClick={() => void handleActivate()}>{t("chat.workStatus.usage.limitReset.confirm.action")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 };

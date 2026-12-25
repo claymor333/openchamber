@@ -5,6 +5,7 @@ import { Window } from 'happy-dom';
 import { useUIStore } from '@/stores/useUIStore';
 import { I18nProvider } from '@/lib/i18n';
 import { useGuestsStore } from '@/lib/guests/store';
+import { __ocResetTabletLayout } from '@/lib/tabletLayoutStore';
 import { WORK_STATUS_SECTION_IDS } from './sections';
 
 let WorkStatusSectionsDialog: typeof import('./WorkStatusSectionsDialog').WorkStatusSectionsDialog;
@@ -150,6 +151,28 @@ describe('section arrangement dialog', () => {
     await act(async () => subagents.click());
     expect(useUIStore.getState().mobileWorkStatusHiddenSections).toEqual([]);
     expect(useUIStore.getState().workStatusHiddenSections).toEqual([]);
+  });
+
+  test('in the hybrid tablet layout Usage is listed and saves into the tablet list', async () => {
+    Reflect.set(win, '__OPENCHAMBER_SURFACE__', 'mobile');
+    win.happyDOM.setViewport({ width: 1280, height: 800 });
+    __ocResetTabletLayout();
+    const previousHybrid = useUIStore.getState().hybridTabletUIEnabled;
+    try {
+      await act(async () => useUIStore.setState({ isMobile: true, hybridTabletUIEnabled: false }));
+      expect(order()).not.toContain('usage');
+
+      await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
+      const usage = rows().find((row) => row.dataset.settingsItem?.endsWith('.usage'));
+      if (!usage) throw new Error('Expected the Usage row');
+      expect(usage.getAttribute('aria-pressed')).toBe('true');
+      await act(async () => usage.click());
+      expect(useUIStore.getState().mobileWorkStatusHiddenSections).toEqual(['subagents', 'usage']);
+      expect(useUIStore.getState().workStatusHiddenSections).toEqual([]);
+    } finally {
+      useUIStore.setState({ hybridTabletUIEnabled: previousHybrid });
+      __ocResetTabletLayout();
+    }
   });
 
   test('touch requires a hold and commits the same order as mouse dragging', async () => {

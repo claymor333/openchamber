@@ -451,6 +451,83 @@ test('the reset list is read only while the usage section is looked at, an unrea
   }
 });
 
+test('in the hybrid tablet layout a gift reset is spent only after confirming', async () => {
+  const { dom, root, container, close } = mountUsage();
+  const WorkStatusUsageSection = await loadUsageSection();
+  const { toast } = await import('@/components/ui');
+  const { __ocResetTabletLayout } = await import('@/lib/tabletLayoutStore');
+  const succeeded = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  const previousUI = useUIStore.getState();
+  const previousQuota = useQuotaStore.getState();
+  const load = spyOn(useQuotaStore.getState(), 'ensureLoadedForRuntime').mockImplementation(async () => {});
+  const gifted: ProviderResult = {
+    providerId: 'zai-coding-plan',
+    providerName: 'z.ai',
+    ok: true,
+    configured: true,
+    fetchedAt: 0,
+    usage: { windows: { '5h': {
+      usedPercent: 60,
+      remainingPercent: 40,
+      windowSeconds: 5 * 60 * 60,
+      resetAfterSeconds: null,
+      resetAt: null,
+      resetAtFormatted: null,
+      resetAfterFormatted: null,
+      giftReset: { recordId: 7, expireAt: Date.now() + 86_400_000 },
+    } } },
+  };
+  const spent: string[] = [];
+  const network = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input.toString(), dom.location.href).pathname;
+    if (init?.method === 'POST') {
+      spent.push(path);
+      return Response.json({ success: true });
+    }
+    if (path === '/api/quota/providers') return Response.json({ providers: ['zai-coding-plan'] });
+    if (path.endsWith('/limit-resets')) return Response.json({ account: 'x', limitResets: [] });
+    return Response.json(gifted);
+  });
+  const giftButton = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Gift limit reset"]');
+  try {
+    Reflect.set(dom, '__OPENCHAMBER_SURFACE__', 'mobile');
+    dom.happyDOM.setViewport({ width: 1280, height: 800 });
+    __ocResetTabletLayout();
+    useUIStore.setState({
+      isMobile: true,
+      hybridTabletUIEnabled: true,
+      workStatusExpandedSections: { usage: true, 'usage:provider:zai-coding-plan': true },
+    });
+    useQuotaStore.setState({ savedDropdownProviderIds: ['zai-coding-plan'], displayMode: 'usage' });
+    seedScope({ results: [gifted] });
+    await act(async () => root.render(await withWebRuntime(<WorkStatusUsageSection visible directory={null} />)));
+
+    await act(async () => giftButton()?.click());
+    expect(spent).toEqual([]);
+    expect(document.body.textContent).toContain("sets your 5-hour limit back to full right away. This uses one reset and can't be undone.");
+    await chooseInDialog('Cancel');
+    expect(spent).toEqual([]);
+
+    await act(async () => giftButton()?.click());
+    await chooseInDialog('Use reset');
+    for (let turn = 0; turn < 50 && succeeded.mock.calls.length === 0; turn += 1) await act(async () => { await Promise.resolve(); });
+    expect(spent).toEqual(['/api/quota/zai-coding-plan/gift-reset/use']);
+
+    await act(async () => useUIStore.setState({ hybridTabletUIEnabled: false }));
+    await act(async () => giftButton()?.click());
+    for (let turn = 0; turn < 50 && spent.length === 1; turn += 1) await act(async () => { await Promise.resolve(); });
+    expect(spent.length).toBe(2);
+  } finally {
+    await close();
+    __ocResetTabletLayout();
+    load.mockRestore();
+    network.mockRestore();
+    succeeded.mockRestore();
+    useUIStore.setState(previousUI);
+    useQuotaStore.setState(previousQuota);
+  }
+});
+
 test('a session on a paired machine reads and spends that machine\'s limit resets', async () => {
   const MACHINE = 'a1b2c3d4e5f6';
   const { dom, root, container, close } = mountUsage();
