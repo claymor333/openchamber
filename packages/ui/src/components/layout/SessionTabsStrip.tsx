@@ -561,6 +561,7 @@ export const SessionTabsStrip: React.FC<{
               {...currentTabPress}
               className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2', touch ? 'session-tab-touch h-10' : 'h-7')}
               data-active="true"
+              data-active-session-tab={touch ? true : undefined}
             >
               <div className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">{children}</div>
               {touch ? <SwitcherMark open={touch.switcherOpen} /> : null}

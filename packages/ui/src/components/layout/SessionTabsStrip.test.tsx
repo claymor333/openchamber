@@ -349,3 +349,25 @@ test('on the tablet the wider rename field of the active tab comes into view wit
   await renderStrip(true, TOUCH);
   expect(scroller.scrollLeft).toBe(112);
 });
+
+test('on the tablet an open session without a stored tab comes into view and opens the switcher', async () => {
+  const pressed: HTMLElement[] = [];
+  await renderStrip(false, { onActiveTabPress: (element) => pressed.push(element), switcherOpen: false });
+  const scroller = host.querySelector<HTMLElement>('.session-tabs-scroll');
+  if (!scroller) throw new Error('Expected the scroller of the tabs');
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 40);
+  scroller.scrollLeft = 0;
+  const { getBoundingClientRect } = dom.HTMLElement.prototype;
+  dom.HTMLElement.prototype.getBoundingClientRect = () => new dom.DOMRect(364 - scroller.scrollLeft, 0, 176, 40);
+  try {
+    const { useSessionUIStore } = await import('@/sync/session-ui-store');
+    await act(async () => useSessionUIStore.setState({ currentSessionId: 'archived' }));
+  } finally {
+    dom.HTMLElement.prototype.getBoundingClientRect = getBoundingClientRect;
+  }
+  expect(shownIds()).not.toContain('archived');
+  expect(scroller.scrollLeft).toBe(164);
+  const open = host.querySelector<HTMLElement>('[role="tab"][data-active="true"]');
+  await act(async () => open?.click());
+  expect(pressed).toEqual([open]);
+});
