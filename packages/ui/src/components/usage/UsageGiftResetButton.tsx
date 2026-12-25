@@ -85,7 +85,7 @@ export const UsageGiftResetButton: React.FC<{
   );
 
   const handleActivate = async () => {
-    if (spending.current) return;
+    if (spending.current || noResetNeeded) return;
     spending.current = true;
     setConfirming(false);
     setPending(true);
@@ -156,7 +156,7 @@ export const UsageGiftResetButton: React.FC<{
         </DialogHeader>
         <DialogFooter>
           <Button size="sm" variant="outline" autoFocus onClick={() => setConfirming(false)}>{t("dialog.common.actions.cancel")}</Button>
-          <Button size="sm" onClick={() => void handleActivate()}>{t("chat.workStatus.usage.limitReset.confirm.action")}</Button>
+          <Button size="sm" disabled={noResetNeeded} onClick={() => void handleActivate()}>{t("chat.workStatus.usage.limitReset.confirm.action")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

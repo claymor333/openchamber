@@ -508,6 +508,18 @@ test('in the hybrid tablet layout a gift reset is spent only after confirming', 
     await chooseInDialog('Cancel');
     expect(spent).toEqual([]);
 
+    // A refresh under the open dialog finds the limit fresh again: there is nothing left to reset.
+    const readWith = (remainingPercent: number) => act(async () => seedScope({ results: [{
+      ...gifted,
+      usage: { windows: { '5h': { ...gifted.usage!.windows['5h']!, usedPercent: 100 - remainingPercent, remainingPercent } } },
+    }] }));
+    await act(async () => giftButton()?.click());
+    await readWith(95);
+    await chooseInDialog('Use reset');
+    expect(spent).toEqual([]);
+    await chooseInDialog('Cancel');
+    await readWith(40);
+
     await act(async () => giftButton()?.click());
     await chooseInDialog('Use reset');
     for (let turn = 0; turn < 50 && succeeded.mock.calls.length === 0; turn += 1) await act(async () => { await Promise.resolve(); });

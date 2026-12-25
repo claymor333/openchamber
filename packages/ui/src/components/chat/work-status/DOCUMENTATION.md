@@ -395,6 +395,7 @@ replaced the drawer's MCP tab: the MCP section carries the same switches.
   lists Usage, and its visibility is saved in the mobile hidden list with the
   other sections. A gift reset there asks before it spends, as a limit reset
   does, because a stray touch must not use one up (`UsageGiftResetButton`).
+  A refresh that finds the limit fresh again disables that confirmation.
 - **Rows go where the phone can show them.** The rows read
   `useMobileAppActions`: Branch and Changes switch to the drawer's Changes tab,
   PR and Checks open the PR on the issues and PRs board by its link, and the
