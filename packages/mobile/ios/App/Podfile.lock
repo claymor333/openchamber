@@ -7,6 +7,8 @@ PODS:
   - CapacitorApp (8.1.2):
     - Capacitor
   - CapacitorCordova (8.7.1)
+  - CapacitorHaptics (8.0.3):
+    - Capacitor
   - CapacitorKeyboard (8.0.6):
     - Capacitor
   - CapacitorMlkitBarcodeScanning (8.2.2):
@@ -69,6 +71,7 @@ DEPENDENCIES:
   - "Capacitor (from `../../../../node_modules/.bun/@capacitor+ios@8.7.1+f200d9c3e9c8ff6c/node_modules/@capacitor/ios`)"
   - "CapacitorApp (from `../../../../node_modules/.bun/@capacitor+app@8.1.2+f200d9c3e9c8ff6c/node_modules/@capacitor/app`)"
   - "CapacitorCordova (from `../../../../node_modules/.bun/@capacitor+ios@8.7.1+f200d9c3e9c8ff6c/node_modules/@capacitor/ios`)"
+  - "CapacitorHaptics (from `../../../../node_modules/.bun/@capacitor+haptics@8.0.3+f200d9c3e9c8ff6c/node_modules/@capacitor/haptics`)"
   - "CapacitorKeyboard (from `../../../../node_modules/.bun/@capacitor+keyboard@8.0.6+f200d9c3e9c8ff6c/node_modules/@capacitor/keyboard`)"
   - "CapacitorMlkitBarcodeScanning (from `../../../../node_modules/.bun/@capacitor-mlkit+barcode-scanning@8.2.2+f200d9c3e9c8ff6c/node_modules/@capacitor-mlkit/barcode-scanning`)"
   - "CapacitorPushNotifications (from `../../../../node_modules/.bun/@capacitor+push-notifications@8.1.3+f200d9c3e9c8ff6c/node_modules/@capacitor/push-notifications`)"
@@ -98,6 +101,8 @@ EXTERNAL SOURCES:
     :path: "../../../../node_modules/.bun/@capacitor+app@8.1.2+f200d9c3e9c8ff6c/node_modules/@capacitor/app"
   CapacitorCordova:
     :path: "../../../../node_modules/.bun/@capacitor+ios@8.7.1+f200d9c3e9c8ff6c/node_modules/@capacitor/ios"
+  CapacitorHaptics:
+    :path: "../../../../node_modules/.bun/@capacitor+haptics@8.0.3+f200d9c3e9c8ff6c/node_modules/@capacitor/haptics"
   CapacitorKeyboard:
     :path: "../../../../node_modules/.bun/@capacitor+keyboard@8.0.6+f200d9c3e9c8ff6c/node_modules/@capacitor/keyboard"
   CapacitorMlkitBarcodeScanning:
@@ -112,6 +117,7 @@ SPEC CHECKSUMS:
   Capacitor: 940dbaa610c82a8fbb8124e2df3b8d96bb83895d
   CapacitorApp: 7b7e43debe505bc61beedb83796aa1368c86078b
   CapacitorCordova: f92923f1220293d3ea658126657856f5b7c84ba2
+  CapacitorHaptics: fa3f54ebab701de95f22600c62ce79b55653ca9b
   CapacitorKeyboard: f9e85e685082e9f63404de15db4a4291448b0912
   CapacitorMlkitBarcodeScanning: 43ac9fce0c369f823f364e3cc0f8012024cf6f6a
   CapacitorPushNotifications: a31b62e18764ab855537dfcdade1e6ecf5aba29f
@@ -129,6 +135,6 @@ SPEC CHECKSUMS:
   nanopb: fad817b59e0457d11a5dfbde799381cd727c1275
   PromisesObjC: 752c3227f599e3467650e47ea36f433eeb10c273
 
-PODFILE CHECKSUM: 0a501366a72f9fec68e845f0fed9df34e4f2ae70
+PODFILE CHECKSUM: 955a6eeecc7d59d31501fb6a8a410031adcd843d
 
 COCOAPODS: 1.17.0
