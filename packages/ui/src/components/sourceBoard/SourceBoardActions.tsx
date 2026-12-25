@@ -20,6 +20,7 @@ import { readTrackerItemDetail } from '@/components/references/referenceSources'
 import { readTrackerDescriptor } from '@/lib/trackers/registry';
 import { resolveComposerReferences } from '@/components/references/resolveComposerReferences';
 import { readMergeMethod, rememberMergeMethod, type RememberedMergeMethod } from '@/components/views/git/mergeMethodPreference';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import type { RepositoryChangeRequestReference, RepositoryDiscussionReference, PullRequestStack, SourceControlReadContext } from '@/lib/api/types';
 import type { PullRequestSource } from '@/lib/diff/pullRequestDiff';
@@ -498,6 +499,7 @@ type PullLinkProps = {
 
 const useOpenPull = ({ pull, project, repository, context, projectOwnsDirectory, currentDirectory, onLeave, revision = null, writeAccess }: PullLinkProps) => {
     const mobile = useMobileAppActions();
+    const { isHybridTablet } = useHybridTabletLayout();
     return (surface: 'diff' | 'walkthrough') => {
         rememberReviewWriteAccess(context, { owner: pull.sourceRepo.owner, name: pull.sourceRepo.repo }, pull.number, writeAccess);
         const source: PullRequestSource = {
@@ -512,7 +514,7 @@ const useOpenPull = ({ pull, project, repository, context, projectOwnsDirectory,
             currentDirectory: currentDirectory ?? null,
             owned: Boolean(currentDirectory && projectOwnsDirectory(currentDirectory)),
         });
-        if (mobile) {
+        if (mobile && !isHybridTablet) {
             if (target.mobileDirectory === currentDirectory) ui.closeMainSurfaces();
             else useSessionUIStore.getState().openNewSessionDraft({ selectedProjectId: project.id, directoryOverride: project.path });
             usePullRequestSelectionStore.getState().requestDiff(target.mobileRequestDirectory, source, target.mobileRepository);
@@ -520,6 +522,7 @@ const useOpenPull = ({ pull, project, repository, context, projectOwnsDirectory,
             mobile.openChanges();
             return;
         }
+        if (mobile) onLeave?.();
         if (currentDirectory) ui.closeMainSurfaces();
         else useSessionUIStore.getState().openNewSessionDraft({ selectedProjectId: project.id, directoryOverride: project.path });
         const { panelDirectory, targetDirectory, requestDirectory } = target;

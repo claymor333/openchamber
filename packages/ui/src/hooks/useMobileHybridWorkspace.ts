@@ -5,12 +5,14 @@ import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigatio
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useOpenUntilSettled } from '@/hooks/useOpenUntilSettled';
+import { isCommentLocationFor } from '@/lib/commentLocation';
 import { runAfterGuestPageLeave } from '@/lib/guests/page-dirty';
 import { useMobileChatInsets } from '@/lib/mobileChatInsets';
 import { connectMobileWorkspaceOpener, type MobileWorkspaceRequest, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextPanelMode } from '@/lib/surfaces/modes';
 import { canZoneExpand, isZoneShown, railDockOf, resolveZoneActiveTab, shownContextModes, type ContextZone } from '@/lib/workspace/zones';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
+import { useSessionUIStore } from '@/sync/session-ui-store';
 import { RAIL_WIDTH_PX, resolveHybridWorkspaceGeometry } from '@/apps/hybridWorkspaceGeometry';
 import type { MobileChangesCommitRequest } from '@/apps/mobileChangesCommitRequest';
 import {
@@ -43,9 +45,26 @@ const showWorkspaceRequest = (directoryKey: string, request: MobileWorkspaceRequ
   if (request.tab === 'status') {
     state.setWorkStatusPanelEnabled(true);
   } else if (request.tab === 'changes') {
-    showContextSurface(directoryKey, 'git');
+    if (request.commit) state.openContextPanelTab(directoryKey, { mode: 'diff', diffScope: 'commit' });
+    else showContextSurface(directoryKey, 'git');
   } else {
     showContextSurface(directoryKey, contextModeForWorkspaceTab(request.tab));
+  }
+};
+
+const showChanges = (directoryKey: string, diff: MobileChangesInitialDiff | null): void => {
+  const state = useUIStore.getState();
+  if (diff?.scope === 'turn') {
+    state.setPendingTurnDiffFile({
+      file: diff.path, sessionId: diff.sessionId ?? null, turnId: diff.turnId, panelSessionId: useSessionUIStore.getState().currentSessionId,
+    });
+    state.openContextDiff(diff.directory ?? directoryKey, diff.path, false, 'turn');
+  } else if (diff?.path) {
+    state.openContextDiff(directoryKey, diff.path, diff.staged);
+  } else if (state.pendingCommentLocation && isCommentLocationFor(state.pendingCommentLocation, directoryKey)) {
+    state.openCommentLocation(state.pendingCommentLocation);
+  } else {
+    state.openContextPanelTab(directoryKey, { mode: 'diff' });
   }
 };
 
@@ -129,8 +148,6 @@ export function useMobileHybridWorkspace({
   ), [isExpandedHybridPanel, railWidth]);
 
   const openContextSurface = useUIStore((state) => state.openContextSurface);
-  const openContextPanelTab = useUIStore((state) => state.openContextPanelTab);
-  const openContextDiff = useUIStore((state) => state.openContextDiff);
   const closeContextZone = useUIStore((state) => state.closeContextZone);
 
   const dockedPanelIsOpen = railDock === 'bottom' ? bottomPanelIsOpen : panelIsOpen;
@@ -160,15 +177,13 @@ export function useMobileHybridWorkspace({
 
   const openChangesSurface = React.useCallback((diff: MobileChangesInitialDiff | null = null) => {
     if (isHybridTablet) {
-      if (!directoryKey) return;
-      if (diff?.path) openContextDiff(directoryKey, diff.path, diff.staged);
-      else openContextPanelTab(directoryKey, { mode: 'diff' });
+      if (directoryKey) showChanges(directoryKey, diff);
       return;
     }
     setChangesRequest(diff ? { diff } : null);
     setWorkspaceTab('changes');
     setWorkspaceOpen(true);
-  }, [directoryKey, isHybridTablet, openContextDiff, openContextPanelTab, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
+  }, [directoryKey, isHybridTablet, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
 
   const showWorkspaceTab = React.useCallback((tab: MobileWorkspaceTab) => {
     if (isHybridTablet) {

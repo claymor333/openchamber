@@ -14,7 +14,7 @@ import type {
   SourceControlReadContext,
 } from '@/lib/api/types';
 
-const browser = new Window({ url: 'http://localhost/' });
+const browser: Window & { __OPENCHAMBER_SURFACE__?: string } = new Window({ url: 'http://localhost/' });
 Object.assign(globalThis, {
   window: browser, document: browser.document, navigator: browser.navigator, localStorage: browser.localStorage,
   Element: browser.Element, HTMLElement: browser.HTMLElement, Node: browser.Node,
@@ -286,5 +286,52 @@ describe('the links beside a picked revision', () => {
     await click(buttonNamed('Changes'));
     expect(usePullRequestSelectionStore.getState().diffRequests.get('/work/app'))
       .toEqual({ kind: 'pr', number: 12, sourceRepo: { owner: 'acme', repo: 'app' } });
+  });
+
+  test('on the hybrid tablet Changes opens the pull request in the side panel and leaves the board', async () => {
+    const { apis } = await setUp();
+    const { SourceBoardPullLinks } = await import('./SourceBoardActions');
+    const { DedicatedMobileAppProvider } = await import('@/apps/mobileAppContext');
+    const { usePullRequestSelectionStore } = await import('@/stores/usePullRequestSelectionStore');
+    const { useUIStore } = await import('@/stores/useUIStore');
+    const { __ocResetTabletLayout } = await import('@/lib/tabletLayoutStore');
+    let left = 0;
+    let changesOpened = 0;
+    const ignore = () => {};
+    const links = (
+      <DedicatedMobileAppProvider actions={{ openChanges: () => { changesOpened += 1; }, openFiles: ignore, openSourceBoard: ignore, openPlan: ignore, openSharedPage: ignore }}>
+        <SourceBoardPullLinks
+          pull={pullOn('review-host')}
+          project={{ id: 'project-a', path: '/work/app' }}
+          repository="/work/app/api"
+          context={{ ...context, provider: 'review-host' }}
+          projectOwnsDirectory={() => true}
+          currentDirectory="/work/app"
+          onLeave={() => { left += 1; }}
+        />
+      </DedicatedMobileAppProvider>
+    );
+    const panelTab = () => useUIStore.getState().contextPanelByDirectory['/work/app']?.tabs.find((tab) => tab.mode === 'diff');
+    const { innerWidth, innerHeight } = browser;
+    useUIStore.setState({ contextPanelByDirectory: {}, hybridTabletUIEnabled: false });
+    browser.__OPENCHAMBER_SURFACE__ = 'mobile';
+    browser.happyDOM.setViewport({ width: 1280, height: 800 });
+    __ocResetTabletLayout();
+    try {
+      await render(apis(), links);
+      await click(buttonNamed('Changes'));
+      expect({ left, changesOpened, tab: panelTab() }).toEqual({ left: 1, changesOpened: 1, tab: undefined });
+
+      await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
+      await click(buttonNamed('Changes'));
+      expect({ left, changesOpened }).toEqual({ left: 2, changesOpened: 1 });
+      expect(panelTab()).toMatchObject({ diffScope: 'pr', targetDirectory: '/work/app/api' });
+      expect(usePullRequestSelectionStore.getState().diffRequests.get('/work/app/api')).toMatchObject({ kind: 'pr', number: 12 });
+    } finally {
+      useUIStore.setState({ contextPanelByDirectory: {}, hybridTabletUIEnabled: false });
+      delete browser.__OPENCHAMBER_SURFACE__;
+      browser.happyDOM.setViewport({ width: innerWidth, height: innerHeight });
+      __ocResetTabletLayout();
+    }
   });
 });
