@@ -2679,6 +2679,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'Toggle separate tabs for each project, worktree and space',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'Each project, worktree and isolated space keeps its own tabs, and the header shows the tabs of the one you are in. The first time you open a worktree or a space, the sessions you started there open as tabs.',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': 'Show Esc, Ctrl, arrows in terminal view',
+  'settings.openchamber.visual.field.mobileBottomNavigation': 'Use bottom navigation',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'Keep the session header below the composer on mobile.',
   'settings.openchamber.visual.field.hybridTabletUI': 'Hybrid tablet layout',
   'settings.openchamber.visual.field.hybridTabletUIAria': 'Hybrid tablet layout',
   'settings.openchamber.visual.field.hybridTabletUITooltip': 'Use desktop-style workspace panel and chat rail on tablets.',

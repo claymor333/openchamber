@@ -40,7 +40,7 @@ import { ActiveEditorFileSuggestion } from '../../FileAttachment';
 import { withAttachmentChips } from '../../message/parts/attachmentCitationChips';
 import { withSharedPageTitles } from '../referenceLinks';
 import { cn } from '@/lib/utils';
-import { shouldPreserveDeferredEnterShift } from '../../composer/keyboardPolicy';
+import { plainEnterSubmits, shouldPreserveDeferredEnterShift } from '../../composer/keyboardPolicy';
 import { isIMECompositionEvent } from '@/lib/ime';
 import { Icon } from '@/components/icon/Icon';
 import { DraftPresetChips } from '../../DraftPresetChips';
@@ -58,6 +58,7 @@ import { FormDock } from '@/components/chat/FormDock';
 import { PermissionDock } from '@/components/chat/PermissionDock';
 import { MessageSelectionBar } from '@/components/chat/messageSelection/MessageSelectionBar';
 import { ComposerUnderMessageSelectionContext } from '@/lib/dictation/composerRecording';
+import { MobileBottomBarHost } from '../ui/MobileBottomBarHost';
 import type { ChatInputProps } from './chatInputProps';
 import { MAX_MOBILE_COMPOSER_LINES, MAX_VISIBLE_COMPOSER_LINES, MOBILE_COMPOSER_BOUND_GAP_PX } from './composerInputLimits';
 import { MemoComposerDictation, MemoModelControls } from './memoComposerControls';
@@ -81,7 +82,7 @@ type Dependencies = {
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'attachMobileCommentRef'>;
     sendActions: Pick<ReturnType<typeof useComposerSendActions>, 'handlePrimaryAction' | 'handlePresetChipSubmit' | 'localCommand' | 'queueableLocalCommand'>;
     expansion: Pick<ReturnType<typeof useComposerExpansion>, 'isDesktopExpanded' | 'isMobileExpanded' | 'isComposerExpanded'>;
-    preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile' | 'inputBarOffset' | 'currentTheme' | 'chatInputRadius' | 'hasHardwareKeyboard' | 'mobileReturnKeySends' | 'inputSpellcheckEnabled'>;
+    preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile' | 'inputBarOffset' | 'currentTheme' | 'chatInputRadius' | 'hasHardwareKeyboard' | 'enterToSend' | 'enterToSendConfigured' | 'mobileReturnKeySends' | 'inputSpellcheckEnabled'>;
     draftTarget: Pick<ReturnType<typeof useComposerDraftTarget>, 'showDesktopDraftPresentation' | 'draftPresentationClassName' | 'draftHeading' | 'showDraftTargetSelectors' | 'selectedDraftProject' | 'draftProjects' | 'selectedMachineId' | 'machineOptions' | 'handleDraftMachineChange' | 'selectedDraftDirectory' | 'selectedDraftBranchLabel' | 'selectedDraftBranchIsKnown' | 'selectedDraftDirectoryHasUncommittedChanges' | 'projectRootBranchOption' | 'worktreeBranchOptions' | 'spaceBranchOptions' | 'machineBranchOptions' | 'machineWorktreeOptions' | 'handleCreateMachineWorktree' | 'draftBranchItems' | 'shouldShowDraftBranchSelector' | 'handleDraftProjectChange' | 'handleDraftDirectoryChange' | 'refreshDraftTarget' | 'handleCreateSpace' | 'handleCreateCustomWorktree' | 'handleMobileDraftPickerChange' | 'unavailableDraftMachine'>;
     controls: Pick<ReturnType<typeof useComposerControls>, 'abortShortcutReaches' | 'pillText' | 'footerIconButtonClass' | 'iconSizeClass' | 'sendIconSizeClass' | 'stopIconSizeClass' | 'openMobileAttachSheet' | 'toggleDictation' | 'desktopDictating' | 'iconButtonBaseClass' | 'goalObjectiveLength' | 'footerPaddingClass' | 'shownPermissionMode' | 'permissionModesLock' | 'isPermissionAutoAcceptInteractive' | 'handlePermissionModeCycle' | 'setDesktopDictating' | 'waitingForOpenCode' | 'footerGapClass'>;
     props: Pick<ChatInputProps, 'draftPresentationExiting' | 'onOpenSettings'>;
@@ -138,7 +139,7 @@ export function renderComposerForm({
     const { isDesktopExpanded, isMobileExpanded, isComposerExpanded } = expansion;
     const {
         isMobile, inputBarOffset, currentTheme, chatInputRadius, hasHardwareKeyboard,
-        mobileReturnKeySends, inputSpellcheckEnabled,
+        enterToSend, enterToSendConfigured, mobileReturnKeySends, inputSpellcheckEnabled,
     } = preferences;
     const {
         showDesktopDraftPresentation, draftPresentationClassName, draftHeading,
@@ -477,7 +478,10 @@ export function renderComposerForm({
                                 autoCorrect={composerAutoCorrect({ isMobile })}
                                 autoCapitalize={isMobile ? 'sentences' : 'none'}
                                 preserveDeferredEnterShift={shouldPreserveDeferredEnterShift({ isMobile, hasHardwareKeyboard })}
-                                returnKeySends={isMobile && mobileReturnKeySends}
+                                returnKeySends={plainEnterSubmits({
+                                    isMobile, isDesktopExpanded, enterToSend, enterToSendConfigured,
+                                    returnKeySends: mobileReturnKeySends,
+                                })}
                                 spellCheck={isMobile || inputSpellcheckEnabled}
                                 fillContainer={isComposerExpanded}
                                 maxLines={isMobile ? MAX_MOBILE_COMPOSER_LINES : MAX_VISIBLE_COMPOSER_LINES}
@@ -504,6 +508,7 @@ export function renderComposerForm({
                         directory={currentSessionDirectoryForSync ?? currentDirectory}
                         newSessionDraftOpen={newSessionDraftOpen}
                         messageLength={goalObjectiveLength}
+                        isDesktopExpanded={isDesktopExpanded}
                         radius={chatInputRadius}
                         footerPaddingClass={footerPaddingClass}
                         footerGapClass={footerGapClass}
@@ -600,6 +605,7 @@ export function renderComposerForm({
                 hidden={newSessionDraftOpen || isBtwActive || isBtwPanelVisible || hasPendingPermission || isPromptHistorySearchOpen}
             />
             {currentSessionId ? <BtwPanel parentSessionId={currentSessionId} panel={btwPanel} hidden={!isBtwPanelVisible} onExit={handleExitBtw} /> : null}
+            <MobileBottomBarHost />
         </form>
     );
 }

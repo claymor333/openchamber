@@ -2742,6 +2742,8 @@ export const dict = {
   'chat.chatInput.actions.addAttachment': 'הוסף קובץ מצורף',
   'chat.chatInput.actions.modelAgentSettings': 'הגדרות מודל וסוכן',
   'chat.chatInput.actions.sendMessageAria': 'שלח הודעה',
+  'chat.chatInput.actions.enterToSend': 'Enter שולח',
+  'chat.chatInput.actions.modifierEnterToSend': 'Ctrl/Cmd+Enter שולח',
   'chat.chatInput.actions.queueMessageAria': 'הוסף הודעה לתור',
   'chat.chatInput.actions.stopGeneratingAria': 'עצור יצירה',
   'chat.chatInput.placeholder.shell': 'הזן פקודת מעטפת…',

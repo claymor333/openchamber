@@ -91,11 +91,13 @@ export const MobileSessionSwitcher: React.FC<{
   open: boolean;
   onClose: () => void;
   anchorRef: React.RefObject<HTMLElement | null>;
-}> = ({ open, onClose, anchorRef }) => {
+  placement?: 'top' | 'bottom';
+}> = ({ open, onClose, anchorRef, placement = 'top' }) => {
   const { t } = useI18n();
   const panelRef = React.useRef<HTMLDivElement>(null);
   const [shouldRender, setShouldRender] = React.useState(open);
   const [isExiting, setIsExiting] = React.useState(false);
+  const isBottom = placement === 'bottom';
   const { enabled: isTabletLayout } = useTabletLayout();
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const [anchorLeft, setAnchorLeft] = React.useState<number | null>(null);
@@ -178,14 +180,15 @@ export const MobileSessionSwitcher: React.FC<{
   if (!shouldRender) return null;
 
   return (
-    <div ref={wrapperRef} className="oc-side-safe-area fixed inset-x-0 bottom-0 top-[calc(var(--oc-safe-area-top,0px)+var(--oc-header-height,56px))] z-30 pointer-events-none">
+    <div ref={wrapperRef} className={isBottom ? 'oc-side-safe-area pointer-events-none absolute inset-x-0 bottom-full' : 'oc-side-safe-area fixed inset-x-0 bottom-0 top-[calc(var(--oc-safe-area-top,0px)+var(--oc-header-height,56px))] z-30 pointer-events-none'}>
       <div
         ref={panelRef}
         role="dialog"
         aria-label={t('sessions.switcher.openAria')}
         className={cn(
           'oc-surface-elevated flex flex-col overflow-hidden rounded-[calc(20px*var(--oc-corners,1))] border border-edge bg-surface-elevated p-2 shadow-[0_4px_12px_rgb(0_0_0_/_0.08)] will-change-transform',
-          isPopover ? 'absolute origin-top-left' : 'mx-3 mt-2',
+          isPopover ? cn('absolute', isBottom ? 'origin-bottom-left' : 'origin-top-left') : cn('mx-3', isBottom ? 'mb-2' : 'mt-2'),
+          isBottom ? '[--oc-panel-enter:8px]' : '[--oc-panel-enter:-8px]',
           isExiting ? 'pointer-events-none' : 'pointer-events-auto',
         )}
         style={{
@@ -193,7 +196,7 @@ export const MobileSessionSwitcher: React.FC<{
           maxHeight: 'min(72dvh, calc(100dvh - var(--oc-safe-area-top, 0px) - var(--oc-header-height, 56px) - 1rem))',
           ...(isPopover
             ? {
-                top: 8,
+                ...(isBottom ? { bottom: 8 } : { top: 8 }),
                 left: anchorLeft ?? 8,
                 width: `min(${TABLET_POPOVER_WIDTH}px, calc(100% - 16px))`,
               }
@@ -229,12 +232,12 @@ export const MobileSessionSwitcher: React.FC<{
       </div>
       <style>{`
         @keyframes session-switcher-in {
-          from { opacity: 0; transform: translateY(-8px) scale(0.985); }
+          from { opacity: 0; transform: translateY(var(--oc-panel-enter)) scale(0.985); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
         @keyframes session-switcher-out {
           from { opacity: 1; transform: translateY(0) scale(1); }
-          to { opacity: 0; transform: translateY(-6px) scale(0.985); }
+          to { opacity: 0; transform: translateY(calc(var(--oc-panel-enter) * 0.75)) scale(0.985); }
         }
       `}</style>
     </div>

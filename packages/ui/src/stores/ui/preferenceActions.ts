@@ -65,6 +65,7 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setSessionTabsEnabled'
   | 'setSessionTabsPerWorkspace'
   | 'setHybridTabletUIEnabled'
+  | 'setMobileUseBottomNavigation'
   | 'setAlwaysShowScrollbars'
   | 'setMobileKeepScreenAwake'
   | 'setQuestionsInChat'
@@ -361,6 +362,10 @@ export const createPreferenceActions: UIStoreSlice<
 
   setHybridTabletUIEnabled: (value) => {
     set({ hybridTabletUIEnabled: value });
+  },
+
+  setMobileUseBottomNavigation: (value) => {
+    set({ mobileUseBottomNavigation: value });
   },
 
   setAlwaysShowScrollbars: (value) => {

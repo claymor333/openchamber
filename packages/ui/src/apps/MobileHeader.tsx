@@ -22,13 +22,20 @@ import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
 const selectSessionTitle = (session: Session | undefined) => session?.title?.trim() || null;
 const selectLiveSessionTitle = (session: Session | undefined) => (session ? session.title?.trim() ?? '' : null);
 
+const keepTextFocus = (event: React.MouseEvent) => event.preventDefault();
+const releaseTextFocus = () => {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+};
+
 export const MobileHeader: React.FC<{
   onOpenSessions: () => void;
   onOpenWorkspace: () => void;
   workspaceIsOpen?: boolean;
   compactTitle?: boolean;
-}> = ({ onOpenSessions, onOpenWorkspace, workspaceIsOpen = false, compactTitle = false }) => {
+  placement?: 'top' | 'bottom';
+}> = ({ onOpenSessions, onOpenWorkspace, workspaceIsOpen = false, compactTitle = false, placement = 'top' }) => {
   const { t } = useI18n();
+  const isBottom = placement === 'bottom';
   const [metadataOpen, setMetadataOpen] = React.useState(false);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
   const titleRef = React.useRef<HTMLButtonElement>(null);
@@ -66,7 +73,7 @@ export const MobileHeader: React.FC<{
     return state.worktreeMetadata.get(currentSessionId)?.branch?.trim() ?? null;
   });
   const currentBranchLabel = gitBranchForDirectory || sessionWorktreeBranch;
-  const showBranchLine = Boolean(isHybridTablet && currentBranchLabel && currentSessionId && !runOverviewKey);
+  const showBranchLine = Boolean((isHybridTablet || isBottom) && currentBranchLabel && currentSessionId && !runOverviewKey);
 
   React.useEffect(() => {
     setMetadataOpen(false);
@@ -76,33 +83,40 @@ export const MobileHeader: React.FC<{
   const handleOpenSessions = React.useCallback(() => {
     setMetadataOpen(false);
     setSwitcherOpen(false);
+    if (isBottom) releaseTextFocus();
     onOpenSessions();
-  }, [onOpenSessions]);
+  }, [isBottom, onOpenSessions]);
 
   const handleMetadataOpenChange = React.useCallback((value: boolean | ((open: boolean) => boolean)) => {
+    if (isBottom) releaseTextFocus();
     setMetadataOpen((current) => {
       const next = typeof value === 'function' ? value(current) : value;
       if (next) setSwitcherOpen(false);
       return next;
     });
-  }, []);
+  }, [isBottom]);
 
   const toggleSwitcher = React.useCallback(() => {
+    if (isBottom) releaseTextFocus();
     setSwitcherOpen((current) => {
       const next = !current;
       if (next) setMetadataOpen(false);
       return next;
     });
-  }, []);
+  }, [isBottom]);
 
   return (
     <>
       <header
         data-theme-part="header"
-        className="oc-mobile-header relative z-30 flex shrink-0 items-center gap-1 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
-        style={{ paddingTop: 'var(--oc-safe-area-top, 0px)' }}
+        data-placement={placement}
+        className={cn(
+          'oc-mobile-header relative z-30 flex shrink-0 items-center gap-1',
+          isBottom ? 'bg-background' : 'bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80',
+        )}
+        style={isBottom ? undefined : { paddingTop: 'var(--oc-safe-area-top, 0px)' }}
       >
-        <div className="oc-header-row flex h-[var(--oc-header-height,56px)] w-full items-center gap-1">
+        <div onMouseDown={isBottom ? keepTextFocus : undefined} className="oc-header-row flex h-[var(--oc-header-height,56px)] w-full items-center gap-1">
           <button
             type="button"
             className={MOBILE_HEADER_BUTTON_CLASS}
@@ -155,6 +169,7 @@ export const MobileHeader: React.FC<{
               currentSessionId={currentSessionId}
               effectiveDirectory={effectiveDirectory}
               isNewSessionDraftOpen={isNewSessionDraftOpen}
+              placement={placement}
             />
           )}
 
@@ -189,6 +204,7 @@ export const MobileHeader: React.FC<{
             onClick={() => {
               setMetadataOpen(false);
               setSwitcherOpen(false);
+              if (isBottom) releaseTextFocus();
               onOpenWorkspace();
             }}
             style={{ touchAction: 'manipulation' }}
@@ -207,6 +223,7 @@ export const MobileHeader: React.FC<{
         open={switcherOpen}
         onClose={() => setSwitcherOpen(false)}
         anchorRef={titleRef}
+        placement={placement}
       />
     </>
   );

@@ -2589,6 +2589,8 @@ export const dict: LocaleDictionary = {
   'chat.chatInput.actions.addAttachment': 'Ajouter une pièce jointe',
   'chat.chatInput.actions.modelAgentSettings': 'Paramètres du modèle et de l\'agent',
   'chat.chatInput.actions.sendMessageAria': 'Envoyer un message',
+  'chat.chatInput.actions.enterToSend': 'Entrée envoie',
+  'chat.chatInput.actions.modifierEnterToSend': 'Ctrl/Cmd+Entrée envoie',
   'chat.chatInput.actions.queueMessageAria': 'Mettre le message en file d\'attente',
   'chat.chatInput.actions.stopGeneratingAria': 'Arrêter de générer',
   'chat.chatInput.placeholder.shell': 'Entrez la commande shell...',

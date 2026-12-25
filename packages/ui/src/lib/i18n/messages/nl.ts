@@ -2888,6 +2888,8 @@ export const dict: LocaleDictionary = {
   'chat.chatInput.actions.addAttachment': 'Bijlage toevoegen',
   'chat.chatInput.actions.modelAgentSettings': 'Model- en agentinstellingen',
   'chat.chatInput.actions.sendMessageAria': 'Bericht verzenden',
+  'chat.chatInput.actions.enterToSend': 'Enter verstuurt',
+  'chat.chatInput.actions.modifierEnterToSend': 'Ctrl/Cmd+Enter verstuurt',
   'chat.chatInput.actions.queueMessageAria': 'Bericht in wachtrij plaatsen',
   'chat.chatInput.actions.stopGeneratingAria': 'Genereren stoppen',
   'chat.chatInput.placeholder.shell': 'Voer een shell-opdracht in...',

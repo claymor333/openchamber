@@ -2860,6 +2860,8 @@ export const dict: LocaleDictionary = {
   "chat.chatInput.actions.addAttachment": "Engadir anexo",
   "chat.chatInput.actions.modelAgentSettings": "Configuración do modelo e do axente",
   "chat.chatInput.actions.sendMessageAria": "Enviar a mensaxe",
+  "chat.chatInput.actions.enterToSend": "Intro envía",
+  "chat.chatInput.actions.modifierEnterToSend": "Ctrl/Cmd+Intro envía",
   "chat.chatInput.actions.queueMessageAria": "Poñer a mensaxe na cola",
   "chat.chatInput.actions.stopGeneratingAria": "Deter a xeración",
   "chat.chatInput.placeholder.shell": "Escribe unha orde de shell...",

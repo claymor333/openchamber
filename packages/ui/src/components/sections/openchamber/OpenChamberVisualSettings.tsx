@@ -33,7 +33,7 @@ import { useFontPreferences } from '@/hooks/useFontPreferences';
 import { SpacingAndLineHeightFields } from './ChatLineHeightSetting';
 import { normalizeMobileKeyboardMode, supportsMobileKeyboardResizeContent, type MobileKeyboardMode } from '@/lib/mobileKeyboardMode';
 import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
-import { HybridTabletSettingRow } from './HybridTabletSettingRow';
+import { MobileLayoutSettingRows } from './MobileLayoutSettingRows';
 import {
     SettingsSection,
     SettingsTwoColumn,
@@ -129,7 +129,7 @@ const WEEK_START_OPTIONS: Option<'auto' | 'monday' | 'sunday'>[] = [
     },
 ];
 
-type VisibleSetting = 'theme' | 'windowControlsPosition' | 'pwaInstallName' | 'pwaOrientation' | 'mobileKeyboardMode' | 'timeFormat' | 'weekStart' | 'fontSize' | 'terminalFontSize' | 'editorFontSize' | 'spacing' | 'scrollbars' | 'inputBarOffset' | 'animatedActivityIndicators' | 'hybridTabletUI';
+type VisibleSetting = 'theme' | 'windowControlsPosition' | 'pwaInstallName' | 'pwaOrientation' | 'mobileKeyboardMode' | 'timeFormat' | 'weekStart' | 'fontSize' | 'terminalFontSize' | 'editorFontSize' | 'spacing' | 'scrollbars' | 'inputBarOffset' | 'animatedActivityIndicators' | 'mobileLayout';
 
 const UI_FONT_WEIGHT_LABEL_KEYS = {
     regular: 'settings.openchamber.visual.option.uiFontWeight.regular',
@@ -202,10 +202,10 @@ export const OpenChamberVisualSettings: React.FC<OpenChamberVisualSettingsProps>
 
     const isVSCode = isVSCodeRuntime();
     const hasThemeSettings = shouldShow('theme') && !isVSCode;
-    const showHybridTabletUISetting = shouldShow('hybridTabletUI') && isMobileSurfaceRuntime() && !isVSCode;
+    const showMobileLayoutSettings = shouldShow('mobileLayout') && isMobileSurfaceRuntime() && !isVSCode;
     const showWindowControlsPositionSetting = shouldShow('windowControlsPosition') && showWindowControlsPosition;
     const hasLocalizationSettings = shouldShow('theme') || shouldShow('timeFormat') || shouldShow('weekStart');
-    const hasLayoutSettings = shouldShow('fontSize') || shouldShow('terminalFontSize') || shouldShow('editorFontSize') || shouldShow('spacing') || (shouldShow('scrollbars') && !hasThemeSettings) || (shouldShow('inputBarOffset') && isMobile) || showHybridTabletUISetting;
+    const hasLayoutSettings = shouldShow('fontSize') || shouldShow('terminalFontSize') || shouldShow('editorFontSize') || shouldShow('spacing') || (shouldShow('scrollbars') && !hasThemeSettings) || (shouldShow('inputBarOffset') && isMobile) || showMobileLayoutSettings;
     const showPwaInstallNameSetting = shouldShow('pwaInstallName') && isWebRuntime() && browserTab && !isDesktopShell() && !isVSCode;
     const showPwaOrientationSetting = shouldShow('pwaOrientation') && isWebRuntime() && !isDesktopShell() && !isVSCode;
     const showMobileKeyboardModeSetting = shouldShow('mobileKeyboardMode') && isWebRuntime() && !isDesktopShell() && !isVSCode && supportsMobileKeyboardResizeContent();
@@ -621,7 +621,7 @@ export const OpenChamberVisualSettings: React.FC<OpenChamberVisualSettingsProps>
                                 )}
                             </SettingsTwoColumn>
                         ) : null}
-                        {showHybridTabletUISetting && <HybridTabletSettingRow />}
+                        {showMobileLayoutSettings && <MobileLayoutSettingRows />}
                         {scrollbarSetting}
                     </SettingsSection>
                 )}

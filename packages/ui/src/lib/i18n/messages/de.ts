@@ -2597,6 +2597,8 @@ export const dict = {
   'chat.chatInput.actions.addAttachment': 'Anhang hinzufügen',
   'chat.chatInput.actions.modelAgentSettings': 'Modell- und Agenteneinstellungen',
   'chat.chatInput.actions.sendMessageAria': 'Nachricht senden',
+  'chat.chatInput.actions.enterToSend': 'Enter sendet',
+  'chat.chatInput.actions.modifierEnterToSend': 'Strg/Cmd+Enter sendet',
   'chat.chatInput.actions.queueMessageAria': 'Nachricht in die Warteschlange stellen',
   'chat.chatInput.actions.stopGeneratingAria': 'Generierung stoppen',
   'chat.chatInput.placeholder.shell': 'Shell-Befehl eingeben...',

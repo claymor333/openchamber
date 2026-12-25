@@ -2853,6 +2853,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.actions.addAttachment': '添加附件',
   'chat.chatInput.actions.modelAgentSettings': '模型与智能体设置',
   'chat.chatInput.actions.sendMessageAria': '发送消息',
+  'chat.chatInput.actions.enterToSend': 'Enter 发送',
+  'chat.chatInput.actions.modifierEnterToSend': 'Ctrl/Cmd+Enter 发送',
   'chat.chatInput.actions.queueMessageAria': '将消息加入队列',
   'chat.chatInput.actions.stopGeneratingAria': '停止生成',
   'chat.chatInput.placeholder.shell': '输入 shell 命令...',

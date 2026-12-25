@@ -42,6 +42,7 @@ import { MobileChangesSurface } from './MobileChangesSurface';
 import type { MobileChangesCommitRequest } from './mobileChangesCommitRequest';
 import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigation';
 import { MobileFilesSurface } from './MobileFilesSurface';
+import { useMobileBottomNavigation } from '@/hooks/useMobileBottomNavigation';
 import { MobileStatusPane } from './MobileStatusPane';
 import { useEdgeSwipe } from './useEdgeSwipe';
 import { isVimEditorEventTarget } from '@/lib/editorFocus';
@@ -83,6 +84,7 @@ export const MobileWorkspaceDrawer: React.FC<{
   React.useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+  const bottomNavigation = useMobileBottomNavigation();
   const tabOrder = useUIStore((state) => state.mobileWorkspaceTabOrder);
   const hiddenTabs = useUIStore((state) => state.mobileWorkspaceHiddenTabs);
   const setTabOrder = useUIStore((state) => state.setMobileWorkspaceTabOrder);
@@ -245,6 +247,24 @@ export const MobileWorkspaceDrawer: React.FC<{
     setTabOrder(arrayMove(all, from, to));
   };
 
+  const tabsAtBottom = bottomNavigation && !soleTab;
+  const tabStrip = visible ? (
+    <SortableTabsStrip
+      items={tabItems}
+      activeId={tab}
+      onSelect={(id) => {
+        const next = stripTabs.find((entry) => entry === id);
+        if (next) onTabChange(next);
+      }}
+      onReorder={reorderTabs}
+      layoutMode={tabItems.length > 5 ? 'scrollable' : 'fit'}
+      variant="active-pill"
+      nonCompositedIndicator
+      inactiveTabsIconOnly={tabItems.length > 3}
+      className="h-full"
+    />
+  ) : null;
+
   const body = (
     <>
       <div className={MOBILE_HEADER_CLASS}>
@@ -254,22 +274,7 @@ export const MobileWorkspaceDrawer: React.FC<{
               <span className="flex shrink-0 text-muted-foreground">{soleTab.icon}</span>
               <span className="truncate">{soleTab.label}</span>
             </h2>
-          ) : visible ? (
-            <SortableTabsStrip
-              items={tabItems}
-              activeId={tab}
-              onSelect={(id) => {
-                const next = stripTabs.find((entry) => entry === id);
-                if (next) onTabChange(next);
-              }}
-              onReorder={reorderTabs}
-              layoutMode={tabItems.length > 5 ? 'scrollable' : 'fit'}
-              variant="active-pill"
-              nonCompositedIndicator
-              inactiveTabsIconOnly={tabItems.length > 3}
-              className="h-full"
-            />
-          ) : null}
+          ) : tabsAtBottom ? null : tabStrip}
         </div>
         {tab === 'status' ? (
           <button
@@ -402,6 +407,18 @@ export const MobileWorkspaceDrawer: React.FC<{
           );
         })}
       </div>
+      {tabsAtBottom ? (
+        <nav
+          data-mobile-bottom-nav=""
+          data-keyboard-rider={variant === 'drawer' ? '' : undefined}
+          className={cn('shrink-0 border-t border-edge bg-background', variant === 'drawer' && 'oc-mobile-bottom-bar')}
+          aria-label={t('mobile.header.openWorkspaceAria')}
+        >
+          <div className="flex h-[var(--oc-header-height,56px)] items-center px-3">
+            <div className="flex h-9 min-w-0 flex-1 items-center">{tabStrip}</div>
+          </div>
+        </nav>
+      ) : null}
     </>
   );
 

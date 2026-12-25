@@ -1,4 +1,4 @@
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { OpenCodeCompatibilityGate } from '@/components/update/OpenCodeCompatibilityGate';
 import React from 'react';
 
@@ -83,6 +83,8 @@ import { MobileAccountSheets } from './MobileAccountSheets';
 import type { MobileConnectionNotice } from './MobileConnectionWelcome';
 import { MobileDisconnectedHome } from './MobileOfflinePages';
 import { MobileHeader } from './MobileHeader';
+import { MobileBottomBarHostContext } from '@/lib/mobileBottomBar';
+import { useMobileBottomNavigation } from '@/hooks/useMobileBottomNavigation';
 import { MobileInstancesSurface } from './MobileInstancesSurface';
 import { MobileSessionsSheet } from './MobileSessionsSheet';
 import { TabletSessionsColumn } from './TabletSessionsColumn';
@@ -293,6 +295,17 @@ const MobileShell: React.FC<{
     openSharedPage: (route, title) => setOpenReceivedPage({ route, title }),
   }), [showChat, openChangesSurface, openFilesSurface, openSurface]);
 
+  const bottomNavigation = useMobileBottomNavigation();
+  const [bottomBarHost, setBottomBarHost] = React.useState<HTMLElement | null>(null);
+  const renderMobileHeader = (placement: 'top' | 'bottom') => (
+    <MobileHeader
+      placement={placement}
+      onOpenSessions={() => (isTabletLayout ? toggleSidebar() : setSessionsSheetOpen(true))}
+      onOpenWorkspace={toggleWorkspace} workspaceIsOpen={dockedPanelIsOpen}
+      compactTitle={isTabletLayout}
+    />
+  );
+
   const chatMainRef = React.useRef<HTMLElement>(null);
   const openSessionsFromEdge = () => {
     if (isTabletLayout) setSidebarOpen(true);
@@ -390,6 +403,7 @@ const MobileShell: React.FC<{
   return (
     <MobileAppScope actions={mobileActions}>
       <div
+        data-mobile-bottom-bar={bottomBarHost ? '' : undefined}
         className="oc-mobile-app-shell main-content-safe-area oc-side-safe-area flex h-[100dvh] flex-row bg-background text-foreground"
         data-page-scroll-lock="true" data-theme-part="backdrop"
       >
@@ -427,19 +441,22 @@ const MobileShell: React.FC<{
         <MobileHybridWorkspaceShell isHybridTablet={isHybridTablet} railDock={railDock}>
         <div ref={chatAreaRef} className="flex h-full min-w-0 flex-1" data-chat-area="true">
         <div className={cn('flex h-full min-w-0 flex-1 flex-col', panelCoversChat && 'isolate')} inert={panelCoversChat || undefined} data-page-scroll-lock="true" data-workspace-chat="true">
-          <div className={cn(columns.header, leftPanelIsOpen && 'oc-window-top-no-start')}>
-            <MobileHeader
-              onOpenSessions={() => (isTabletLayout ? toggleSidebar() : setSessionsSheetOpen(true))}
-              onOpenWorkspace={toggleWorkspace} workspaceIsOpen={dockedPanelIsOpen}
-              compactTitle={isTabletLayout}
-            />
-          </div>
+          {bottomBarHost ? (
+            <>
+              <div aria-hidden="true" className="shrink-0" style={{ height: 'var(--oc-safe-area-top, 0px)' }} />
+              {createPortal(renderMobileHeader('bottom'), bottomBarHost)}
+            </>
+          ) : (
+            <div className={cn(columns.header, leftPanelIsOpen && 'oc-window-top-no-start')}>{renderMobileHeader('top')}</div>
+          )}
           <div className="flex min-h-0 flex-1">
           <main ref={chatMainRef} className="relative min-h-0 min-w-0 flex-1 overflow-hidden" data-page-scroll-lock="true">
             <div className="h-full w-full">
               <ErrorBoundary>
                 <MobileWorkspaceContext.Provider value={workspaceOpen ? workspaceTab : null}>
-                  <ChatView registerParentSessionBack={registerParentSessionBack} />
+                  <MobileBottomBarHostContext.Provider value={bottomNavigation && !runOverviewOpen ? setBottomBarHost : null}>
+                    <ChatView registerParentSessionBack={registerParentSessionBack} />
+                  </MobileBottomBarHostContext.Provider>
                 </MobileWorkspaceContext.Provider>
               </ErrorBoundary>
             </div>

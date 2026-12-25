@@ -666,6 +666,7 @@ export const LOCAL_DEVICE_KEYS = [
   'dockBadgeEnabled',
   'alwaysShowScrollbars',
   'hybridTabletUIEnabled',
+  'mobileUseBottomNavigation',
   'mobileKeepScreenAwake',
   'questionsInChat',
   'agentMemoryViewedAt',

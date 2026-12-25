@@ -2629,6 +2629,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'Activar pestañas separadas para cada proyecto, worktree y espacio',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'Cada proyecto, worktree y espacio aislado conserva sus propias pestañas, y la cabecera muestra las del lugar donde estás. La primera vez que abres un worktree o un espacio, las sesiones que empezaste allí se abren como pestañas.',
   "settings.openchamber.visual.field.terminalQuickKeysTooltip": "Mostrar Esc, Ctrl y flechas en la vista del terminal",
+  "settings.openchamber.visual.field.mobileBottomNavigation": "Usar navegación inferior",
+  "settings.openchamber.visual.field.mobileBottomNavigationHint": "Mantén el encabezado de sesión debajo del compositor en el móvil.",
   "settings.openchamber.visual.field.hybridTabletUI": "Diseño híbrido de tablet",
   "settings.openchamber.visual.field.hybridTabletUIAria": "Diseño híbrido de tablet",
   "settings.openchamber.visual.field.hybridTabletUITooltip": "Usar el panel de espacio de trabajo y la barra de chat de escritorio en tablets.",

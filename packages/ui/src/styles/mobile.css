@@ -970,8 +970,35 @@
 /* Mobile-browser fullscreen composer (visual-viewport pinned form in
    ChatInput): the header would otherwise paint above it — the form can't
    out-stack it from inside the composer wrapper's z-10 context. */
-:root.oc-browser-kb-fullscreen .oc-mobile-header {
+:root.oc-browser-kb-fullscreen .oc-mobile-header[data-placement='top'] {
   visibility: hidden;
+}
+
+/* Bottom navigation: the bar ends the composer form (or a drawer), so the room
+   under the composer moves below the bar, where the bar's own background covers
+   it and the transcript never shows through. The native shell and the Android
+   surfaces already reserve that room themselves. `html:root:root:root` outranks
+   the installed app's own !important padding below. */
+html:root:root:root .oc-mobile-app-shell[data-mobile-bottom-bar] .oc-mobile-composer {
+  padding-bottom: 0 !important;
+}
+
+:root:not(.oc-capacitor-app) .oc-mobile-bottom-bar {
+  padding-bottom: var(--oc-safe-area-bottom-visual, 0px);
+}
+
+:root.oc-capacitor-app:not(.oc-platform-android) .oc-keyboard-inset-surface .oc-mobile-bottom-bar {
+  padding-bottom: var(--oc-app-bottom-safe, 0px);
+}
+
+:root.oc-capacitor-app.oc-keyboard-open .oc-keyboard-inset-surface .oc-mobile-bottom-bar {
+  padding-bottom: 0;
+}
+
+@media (display-mode: standalone) {
+  :root:not(.oc-capacitor-app):not(.oc-browser-keyboard-open) .oc-mobile-bottom-bar {
+    padding-bottom: max(16px, var(--oc-safe-area-bottom, env(safe-area-inset-bottom, 0px)));
+  }
 }
 
 /* Installed PWA (standalone) safe areas. In the in-browser page Safari's own

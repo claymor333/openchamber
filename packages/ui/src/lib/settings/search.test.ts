@@ -522,6 +522,18 @@ describe('settings search', () => {
     expect(vscode.some((result) => result.id === 'appearance.hybrid-tablet-ui')).toBe(false);
   });
 
+  test('finds mobile bottom navigation only on mobile', () => {
+    const search = (ctx: typeof runtimeCtx) => buildSettingsSearchResults({
+      query: 'bottom navigation',
+      runtimeCtx: ctx,
+      t,
+      getPageTitle: (page) => page,
+    }).find((result) => result.id === 'appearance.mobile-bottom-navigation');
+    expect(search({ ...runtimeCtx, isMobile: true })?.page).toBe('appearance');
+    expect(search(runtimeCtx)).toBeUndefined();
+    expect(search({ ...runtimeCtx, isMobile: true, isVSCode: true })).toBeUndefined();
+  });
+
   test('finds session recap and next-message suggestion outside VS Code while keeping new-session starters on every surface', () => {
     for (const [context, assistAvailable] of [
       [runtimeCtx, true],

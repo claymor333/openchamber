@@ -1287,6 +1287,10 @@
       "scope": "device",
       "local": true
     },
+    "mobileUseBottomNavigation": {
+      "scope": "device",
+      "local": true
+    },
     "mobileKeepScreenAwake": {
       "scope": "device",
       "local": true

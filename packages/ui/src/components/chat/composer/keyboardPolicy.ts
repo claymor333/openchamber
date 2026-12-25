@@ -12,7 +12,7 @@ export interface EnterKeyPolicyInput {
     returnKeySends?: boolean;
 }
 
-const plainEnterSubmits = (
+export const plainEnterSubmits = (
     input: Pick<EnterKeyPolicyInput, 'isMobile' | 'isDesktopExpanded' | 'enterToSend' | 'enterToSendConfigured' | 'returnKeySends'>,
 ): boolean => {
     if (input.isMobile) return input.returnKeySends === true;

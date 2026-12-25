@@ -2629,6 +2629,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'Ativar abas separadas para cada projeto, worktree e espaço',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'Cada projeto, worktree e espaço isolado mantém suas próprias abas, e o cabeçalho mostra as do lugar em que você está. Na primeira vez que você abre um worktree ou um espaço, as sessões que você começou ali abrem como abas.',
   "settings.openchamber.visual.field.terminalQuickKeysTooltip": "Mostrar Esc, Ctrl e flechas na vista do terminal",
+  "settings.openchamber.visual.field.mobileBottomNavigation": "Usar navegação inferior",
+  "settings.openchamber.visual.field.mobileBottomNavigationHint": "Mantenha o cabeçalho da sessão abaixo do compositor no celular.",
   "settings.openchamber.visual.field.hybridTabletUI": "Layout híbrido de tablet",
   "settings.openchamber.visual.field.hybridTabletUIAria": "Layout híbrido de tablet",
   "settings.openchamber.visual.field.hybridTabletUITooltip": "Usar painel de espaço de trabalho e trilho de chat de desktop em tablets.",
