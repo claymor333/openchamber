@@ -21,7 +21,7 @@ import { isVSCodeWithoutWorkspace } from '@/lib/vscodeBootstrap';
 import { nodeIdOfLocation, upstreamKeyOf } from '@/lib/locations/location';
 import { useCheckedFolders, useFolderPresenceStore } from '@/lib/locations/folderPresence';
 import { useNodesStore } from '@/lib/locations/nodes-store';
-import { useGoneFolderArchivedIds, useGoneFolderProbe, useSameFolderList } from './goneFolderArchive';
+import { unlistedSessionFolders, useGoneFolderArchivedIds, useGoneFolderProbe, useSameFolderList } from './goneFolderArchive';
 import { isBtwSession } from '@/lib/sessionBtwMetadata';
 import { isSessionlessWorkflowAgent } from '@/lib/sessionWorkflowMetadata';
 import { isSubagentSession, resolveSessionNestingParentId } from '@/lib/sessionWorkLineage';
@@ -360,32 +360,25 @@ const useStableHierarchy = (structure: GlobalSessionStructure): GlobalSessionStr
   }, [structure]);
 };
 
-const underAny = (directory: string, roots: readonly string[]): boolean => roots.some((root) => directory === root || directory.startsWith(`${root}/`));
+export const unknownSessionFolders = (
+  sessions: readonly Session[],
+  knownDirectories: ReadonlySet<string>,
+  reportedCheckouts: ReadonlyMap<string, readonly string[]>,
+): string[] => unlistedSessionFolders(sessions, reportedCheckouts, knownActiveSessionDirectory(knownDirectories, false));
+
+export const withGoneFolders = (knownDirectories: Set<string>, unknownFolders: readonly string[], gone: ReadonlySet<string>): Set<string> => {
+  const goneFolders = unknownFolders.filter((directory) => gone.has(directory));
+  return goneFolders.length === 0 ? knownDirectories : new Set([...knownDirectories, ...goneFolders]);
+};
 
 const useKnownOrGoneDirectories = (knownDirectories: Set<string>, active: readonly Session[], archived: readonly Session[], isVSCode: boolean): Set<string> => {
   const reportedCheckouts = useNodesStore((state) => state.reportedCheckouts);
-  const machineRoots = React.useMemo(() => [...reportedCheckouts.values()].flat().flatMap((path) => normalizePath(path) ?? []), [reportedCheckouts]);
-  const candidates = useSameFolderList(React.useMemo(() => {
-    if (isVSCode || knownDirectories.size === 0) return [];
-    const isKnownDirectory = knownActiveSessionDirectory(knownDirectories, false);
-    const unknown = new Set<string>();
-    const checked = new Set<string>();
-    for (const session of [...active, ...archived]) {
-      if ((session.parentID && !session.time?.archived) || isChatDirectoryPath(session.directory)) continue;
-      const directory = normalizePath(resolveGlobalSessionDirectory(session));
-      if (!directory || checked.has(directory)) continue;
-      checked.add(directory);
-      const upstream = upstreamKeyOf(directory);
-      if (upstream === 'host' ? !isKnownDirectory(session) : upstream.startsWith('node:') && !underAny(directory, machineRoots)) unknown.add(directory);
-    }
-    return [...unknown].sort();
-  }, [active, archived, isVSCode, knownDirectories, machineRoots]));
+  const candidates = useSameFolderList(React.useMemo(() => (
+    isVSCode || knownDirectories.size === 0 ? [] : unknownSessionFolders([...active, ...archived], knownDirectories, reportedCheckouts)
+  ), [active, archived, isVSCode, knownDirectories, reportedCheckouts]));
   useCheckedFolders(candidates, active);
   const gone = useFolderPresenceStore((state) => state.missing);
-  return React.useMemo(() => {
-    const goneCandidates = candidates.filter((directory) => gone.has(directory));
-    return goneCandidates.length === 0 ? knownDirectories : new Set([...knownDirectories, ...goneCandidates]);
-  }, [candidates, gone, knownDirectories]);
+  return React.useMemo(() => withGoneFolders(knownDirectories, candidates, gone), [candidates, gone, knownDirectories]);
 };
 
 const useVisibleSessions = (sessions: Session[], showOtherMachines: boolean) => {

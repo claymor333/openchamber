@@ -1,8 +1,11 @@
-import { partitionSidebarSessions } from '@/components/session/sidebar/list/sessionCollection';
+import { filedSessionIds, goneFolderArchivedIds, goneFolderCandidates } from '@/components/session/sidebar/list/goneFolderArchive';
+import { partitionSidebarSessions, projectSidebarActiveSessions, unknownSessionFolders, withGoneFolders } from '@/components/session/sidebar/list/sessionCollection';
+import { buildKnownSessionDirectories } from '@/components/session/sidebar/list/sessionListDirectories';
 import { machineWorksOf } from '@/components/session/sidebar/list/machineProjects';
 import { rankByLatestActivity, sortProjectsByOrder } from '@/components/session/sidebar/list/projectSort';
 import { createSessionOwnershipIndex } from '@/components/session/sidebar/sessions/sessionOwnership';
 import { getChatsRootFromDirectory } from '@/lib/chatDirectories';
+import { useFolderPresenceStore } from '@/lib/locations/folderPresence';
 import { useNodesStore } from '@/lib/locations/nodes-store';
 import type { Session } from '@/lib/opencode/model';
 import { normalizePath } from '@/lib/pathNormalization';
@@ -16,6 +19,7 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useSessionFoldersStore } from '@/stores/useSessionFoldersStore';
 import { useSessionPinnedStore } from '@/stores/useSessionPinnedStore';
+import { useGlobalSessionStatusStore } from '@/sync/global-session-status';
 import { useGlobalSyncStore } from '@/sync/global-sync-store';
 import { usePendingSessionRemovalStore, withoutPendingRemovals } from '@/sync/session-optimistic-edits';
 import { getSessionLifecycleOrderValue, useSessionOrderingStore } from '@/sync/session-ordering';
@@ -38,8 +42,26 @@ export const readSwipeTargets = (limit: number): SwipeTargets => {
     const normalizedPath = normalizePath(project.path);
     return normalizedPath ? [{ id: project.id, normalizedPath }] : [];
   });
+  const { nodes, reportedCheckouts } = useNodesStore.getState();
+  const { missing } = useFolderPresenceStore.getState();
+  const { foldersMap } = useSessionFoldersStore.getState();
+  const pinnedIds = useSessionPinnedStore.getState().ids;
+  const registered = buildKnownSessionDirectories(projects, availableWorktreesByProject);
+  const projectSessions = projectSidebarActiveSessions({
+    globalActiveSessions: sessions,
+    liveSessions: [],
+    knownDirectories: withGoneFolders(registered, unknownSessionFolders([...sessions, ...archivedSessions], registered, reportedCheckouts), missing),
+    isVSCode: false,
+    nestedSessionOwners,
+  });
+  const goneFolders = goneFolderCandidates(sessions, reportedCheckouts, projects, availableWorktreesByProject).filter((directory) => missing.has(directory));
+  const shownAsArchived = goneFolderArchivedIds(sessions, new Set(goneFolders), {
+    pinnedIds,
+    filed: filedSessionIds(foldersMap),
+    busyIds: useGlobalSessionStatusStore.getState().activeSessionIds,
+  });
   const ownership = createSessionOwnershipIndex(
-    partitionSidebarSessions(sessions, false).projectSessions,
+    projectSessions,
     sortedProjects,
     availableWorktreesByProject,
     false,
@@ -47,14 +69,18 @@ export const readSwipeTargets = (limit: number): SwipeTargets => {
     useGlobalSyncStore.getState().projects,
     mergeSidebarSpaces(spaces, journey),
     nestedSessionOwners,
-    machineWorksOf(useNodesStore.getState().nodes, new Set(sortedProjects.map((project) => project.normalizedPath)), showOtherMachines).ownership,
+    machineWorksOf(nodes, new Set(sortedProjects.map((project) => project.normalizedPath)), showOtherMachines).ownership,
+    [...sessions, ...archivedSessions],
+    missing,
   );
-  const roots = orderVisibleRootSessions(sessions, useSessionPinnedStore.getState().ids, ranks).filter((session) => !isReviewSession(session));
+  const listed = [...projectSessions, ...partitionSidebarSessions(sessions, false).chatSessions]
+    .filter((session) => !shownAsArchived.has(session.id) && !isReviewSession(session));
+  const roots = orderVisibleRootSessions(listed, pinnedIds, ranks);
   const scopes = buildSwipeScopes({
     roots,
     owners: ownership.bySessionId,
     projectIds: rankByLatestActivity(sortedProjects, projectSortOrder, (project) => project.id, ownership.sessionsByProject).map((project) => project.id),
-    folders: useSessionFoldersStore.getState().foldersMap,
+    folders: foldersMap,
     chatsRootOf: (session) => getChatsRootFromDirectory(session.directory),
     activityOf: (session) => getSessionLifecycleOrderValue(session, ranks),
   });
