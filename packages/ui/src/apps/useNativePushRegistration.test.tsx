@@ -11,6 +11,8 @@ import { createRoot, type Root } from 'react-dom/client';
 const nativeCalls: string[] = [];
 let pushConfigured = true;
 let platform: 'android' | 'ios' = 'android';
+let refused = Promise.withResolvers<void>();
+let registered = Promise.withResolvers<void>();
 
 const promise = (name: string) => ({ name, rtype: 'promise' });
 const capacitor = {
@@ -23,7 +25,11 @@ const capacitor = {
   ],
   nativePromise: async (plugin: string, method: string) => {
     nativeCalls.push(`${plugin}.${method}`);
-    if (method === 'available') return { available: pushConfigured };
+    if (method === 'available') {
+      if (!pushConfigured) refused.resolve();
+      return { available: pushConfigured };
+    }
+    if (method === 'register') registered.resolve();
     if (method.endsWith('Permissions')) return { receive: 'granted' };
   },
   nativeCallback: async () => 'callback-id',
@@ -61,13 +67,15 @@ let root: Root;
 
 const mountRegistration = async () => {
   await act(async () => root.render(<Registration />));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  await act(async () => Promise.race([refused.promise, registered.promise]));
 };
 
 beforeEach(() => {
   nativeCalls.length = 0;
   pushConfigured = true;
   platform = 'android';
+  refused = Promise.withResolvers();
+  registered = Promise.withResolvers();
   useUIStore.setState({ nativeNotificationsEnabled: false });
   root = createRoot(document.body);
 });

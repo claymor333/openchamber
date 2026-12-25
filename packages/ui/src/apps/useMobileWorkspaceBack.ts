@@ -14,7 +14,7 @@ export const useMobileWorkspaceBack = ({
   closeWorkspace: () => void;
   sessionsSheetOpen: boolean;
   setSessionsSheetOpen: (open: boolean) => void;
-}): { workspaceLayerOpen: boolean; closeWorkspaceLayer: () => boolean } => {
+}) => {
   const topmostZone = resolveTopmostOpenContextZone({ right, left, bottom });
   const intent = resolveMobileWorkspaceBackIntent({ panelIsOpen: topmostZone !== null, workspaceOpen, sessionsSheetOpen });
 

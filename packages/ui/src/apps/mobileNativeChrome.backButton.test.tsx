@@ -286,12 +286,12 @@ afterEach(async () => {
 type OpenZones = Parameters<typeof useMobileWorkspaceBack>[0]['openZones'];
 
 describe('Back on a hybrid tablet', () => {
-  const zones: { current: OpenZones } = { current: { right: false, left: false, bottom: false } };
+  let zones: OpenZones;
   const noop = () => {};
 
   const HybridShell: React.FC<{ initial: OpenZones }> = ({ initial }) => {
     const [openZones, setOpenZones] = React.useState(initial);
-    zones.current = openZones;
+    zones = openZones;
     const previewBackRef = React.useRef<(() => boolean) | null>(null);
     const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileWorkspaceBack({
       openZones,
@@ -313,7 +313,7 @@ describe('Back on a hybrid tablet', () => {
       await mountZones({ [zone]: true });
       await press('back');
       expect(inApp()).toBe(true);
-      expect(zones.current[zone]).toBe(false);
+      expect(zones[zone]).toBe(false);
       await press('back');
       expect(inApp()).toBe(false);
     });
@@ -322,11 +322,11 @@ describe('Back on a hybrid tablet', () => {
   test('closes one open panel per press', async () => {
     await mountZones({ right: true, left: true, bottom: true });
     await press('back');
-    expect(zones.current).toEqual({ right: false, left: true, bottom: true });
+    expect(zones).toEqual({ right: false, left: true, bottom: true });
     await press('back');
-    expect(zones.current).toEqual({ right: false, left: false, bottom: true });
+    expect(zones).toEqual({ right: false, left: false, bottom: true });
     await press('back');
-    expect(zones.current).toEqual({ right: false, left: false, bottom: false });
+    expect(zones).toEqual({ right: false, left: false, bottom: false });
     expect(inApp()).toBe(true);
   });
 });

@@ -22,7 +22,6 @@ export const useHostedContextPanelSpring = (
     wasHostResizingRef.current = hostResizing;
   }, [hostResizing, sizeFromDragRef]);
 
-  // The shell's ref attaches after this child's first layout effects, so the spring starts one pass later.
   const [hostAttached, setHostAttached] = React.useState(false);
   React.useLayoutEffect(() => setHostAttached(true), []);
 

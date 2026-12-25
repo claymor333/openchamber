@@ -189,7 +189,7 @@ It has the same protection as the v1 key next to it. On iOS the notification ser
 
 # Android builds without Firebase
 
-`google-services.json` has clients for some packages only, and `build.gradle` applies the Google Services plugin only when the build's applicationId is one of them. Other builds have no `FirebaseApp`, and `PushNotifications.register()` throws there on Capacitor's plugin thread, which ends the app. `PushSettingsPlugin.available` reports whether a `FirebaseApp` exists. The web layer asks it (`isNativePushAvailable`) before it asks for the permission or registers, also when the notifications setting arrives switched on from another device, and Settings shows notifications as unsupported.
+`google-services.json` has clients for some packages only, and `build.gradle` applies the Google Services plugin only when the build's applicationId is one of them. Other builds have no `FirebaseApp`, and `PushNotifications.register()` throws there on Capacitor's plugin thread, which ends the app. `PushSettingsPlugin.available` reports whether a `FirebaseApp` exists. The web layer asks it (`isNativePushAvailable`, which takes no answer as no) before it asks for the permission or registers, also when the notifications setting arrives switched on from another device, and Settings shows notifications as unsupported.
 
 # Android notification settings
 
