@@ -12,20 +12,16 @@ let keyboardOpen = false;
 let nativeShell = false;
 let focusedInput = false;
 
-const setViewport = (width: number, height: number, nativeScreen?: { width: number; height: number }) => {
-  const windowStub = {
+const setViewport = (width: number, height: number, screen?: { width: number; height: number }) => {
+  (globalThis as { window?: unknown }).window = {
     innerWidth: width,
     innerHeight: height,
+    screen,
     // isIPadApp() reaches for the Capacitor markers; a plain web location
-    // keeps it on its `false` path without mocking the module. A native screen
-    // uses the protocol marker so isCapacitorApp() reads its stable dimensions.
-    location: { protocol: nativeScreen ? 'capacitor:' : 'https:', search: '' },
+    // keeps it on its `false` path without mocking the module.
+    location: { protocol: 'https:', search: '' },
     Capacitor: { isNativePlatform: () => nativeShell },
   };
-  if (nativeScreen) {
-    Object.assign(windowStub, { screen: nativeScreen, __OPENCHAMBER_SURFACE__: 'mobile' });
-  }
-  (globalThis as { window?: unknown }).window = windowStub;
   // SAFETY: the test installs its own minimal DOM global; the shape is ours.
   (globalThis as { document?: unknown }).document = {
     documentElement: { classList: { contains: (name: string) => keyboardOpen && name === 'oc-keyboard-open' } },
@@ -133,13 +129,33 @@ describe('readTabletLayout', () => {
     expect(withViewport(932, 404).enabled).toBe(false);
   });
 
-  test('a native tablet keeps its layout while the OSK shrinks the viewport', () => {
+  test('a landscape iPad gets the panels although its screen keeps the portrait size', () => {
+    nativeShell = true;
+    setViewport(1194, 834, { width: 834, height: 1194 });
+    expect(readTabletLayout()).toEqual({ enabled: true, roomyForPanels: true, roomyForOnePanel: false });
+  });
+
+  test('a phone-sized split-screen window on a tablet keeps the phone layout', () => {
+    nativeShell = true;
+    setViewport(420, 800, { width: 1280, height: 800 });
+    expect(readTabletLayout()).toEqual({ enabled: false, roomyForPanels: false, roomyForOnePanel: false });
+  });
+
+  test('the Android soft keyboard keeps the panels of a landscape tablet', () => {
+    nativeShell = true;
+    setViewport(1280, 800, { width: 1280, height: 800 });
+    expect(readTabletLayout().roomyForPanels).toBe(true);
+    focusedInput = true;
     setViewport(1280, 350, { width: 1280, height: 800 });
     expect(readTabletLayout()).toEqual({ enabled: true, roomyForPanels: true, roomyForOnePanel: false });
   });
 
-  test('a portrait tablet with the OSK up does not become landscape-hybrid', () => {
-    setViewport(768, 470, { width: 768, height: 1024 });
+  test('the Android soft keyboard does not turn a portrait tablet into a landscape one', () => {
+    nativeShell = true;
+    setViewport(800, 1280, { width: 800, height: 1280 });
+    expect(readTabletLayout().enabled).toBe(true);
+    focusedInput = true;
+    setViewport(800, 700, { width: 800, height: 1280 });
     expect(readTabletLayout()).toEqual({ enabled: true, roomyForPanels: false, roomyForOnePanel: false });
   });
 });

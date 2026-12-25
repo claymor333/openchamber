@@ -380,12 +380,8 @@ export const readTabletLayout = (): TabletLayout => {
   const width = window.innerWidth;
   const height = window.innerHeight;
   keyboardFreeHeight = height;
-  const usesPhysicalScreen = isCapacitorApp();
-  const stableWidth = usesPhysicalScreen ? (window.screen?.width ?? width) : width;
-  const stableHeight = usesPhysicalScreen ? (window.screen?.height ?? height) : height;
-  const stableIsLandscape = stableWidth > stableHeight;
-  const enabled = isIPadApp() || Math.min(stableWidth, stableHeight) >= TABLET_LAYOUT_MIN_SHORT_SIDE_PX;
-  const roomyForPanels = enabled && stableIsLandscape && width >= WORKSPACE_PANEL_MIN_WIDTH_PX;
+  const enabled = isIPadApp() || Math.min(width, height) >= TABLET_LAYOUT_MIN_SHORT_SIDE_PX;
+  const roomyForPanels = enabled && width > height && width >= WORKSPACE_PANEL_MIN_WIDTH_PX;
   keyboardFreeLayout = {
     enabled,
     roomyForPanels,
