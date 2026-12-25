@@ -25,6 +25,7 @@ export type SessionSwipePreview = { direction: SessionSwipeDirection; ready: boo
 const isSwipeSurface = (event: React.PointerEvent<HTMLElement>): boolean => (
   event.isPrimary
   && event.button === 0
+  && !(event.target instanceof Element && event.target.closest('[role="dialog"]'))
   && !startsAtSwipeEdge(event.clientX, event.currentTarget.clientWidth)
   && document.getSelection()?.isCollapsed !== false
 );

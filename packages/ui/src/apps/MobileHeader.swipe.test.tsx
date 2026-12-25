@@ -66,8 +66,8 @@ describe('MobileHeader session swipe', () => {
     if (!button) throw new Error('Missing title button');
     return button;
   };
-  const point = (type: string, x: number, y = 20) => act(async () => {
-    title().dispatchEvent(new PointerEvent(type, {
+  const point = (type: string, x: number, y = 20, target: Element = title()) => act(async () => {
+    target.dispatchEvent(new PointerEvent(type, {
       bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: y,
     }));
   });
@@ -226,6 +226,19 @@ describe('MobileHeader session swipe', () => {
     await swipe(200, 100);
     await point('pointerup', 100);
     expect(opened).toEqual([]);
+  });
+
+  test('leaves a sideways drag in the open usage card alone', async () => {
+    await render();
+    await act(async () => document.querySelector<HTMLButtonElement>('header button[aria-label="Open session metadata"]')?.click());
+    const card = document.querySelector('header [role="dialog"]');
+    if (!card) throw new Error('Missing usage card');
+    await point('pointerdown', 200, -80, card);
+    await point('pointermove', 100, -80, card);
+    expect(preview()).toBeNull();
+    await point('pointerup', 100, -80, card);
+    expect(opened).toEqual([]);
+    expect(document.querySelector('header [role="dialog"]')).not.toBeNull();
   });
 
   test('drops the click a mouse swipe leaves on the title, but not a keyboard one', async () => {
