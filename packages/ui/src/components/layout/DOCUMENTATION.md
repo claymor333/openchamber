@@ -172,7 +172,9 @@ changes only what a finger needs; without it the strip is the desktop's:
   list, a panel or a rotation can narrow the strip while the session stays the
   same. The desktop strip does so only when the session changes.
 - The rename field widens its tab to 288 px, or to what the strip has, so the
-  text and both buttons fit.
+  text and both buttons fit. While it is open that tab neither drags nor opens
+  its menu, and the platform's own long-press menu is let through, so a hold in
+  the field selects and pastes text.
 - Menu rows are 40 px high (`touchContextSessionMenuSlots`) and leave out the
   Alt+click hint.
 

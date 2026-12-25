@@ -109,7 +109,8 @@ const SessionTabItem: React.FC<{
     ? formatShortcutForDisplay(`${tabPrefix}+${tabNumber}`)
     : undefined;
   const [contextMenuOpen, setContextMenuOpen] = React.useState(false);
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.id });
+  const renamedOnTouch = touch !== undefined && suppressControls;
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.id, disabled: renamedOnTouch });
 
   const title = tab.session.title?.trim() || t('sessions.sidebar.session.untitled');
 
@@ -181,6 +182,7 @@ const SessionTabItem: React.FC<{
     >
       <ContextMenuRoot
         open={contextMenuOpen}
+        disabled={renamedOnTouch}
         onOpenChange={setContextMenuOpen}
         onOpenChangeComplete={(open) => onMenuOpenChangeComplete?.(open)}
       >
@@ -189,7 +191,7 @@ const SessionTabItem: React.FC<{
         <ContextMenu.Trigger
               render={(triggerProps) => (
                 <div
-                  {...(touch ? touchTriggerProps(triggerProps) : triggerProps)}
+                  {...(touch ? touchTriggerProps(triggerProps, renamedOnTouch) : triggerProps)}
                   role="tab"
                   aria-selected={isActive}
                   {...(touch && isActive ? { 'aria-haspopup': 'dialog' as const, 'aria-expanded': touch.switcherOpen } : {})}
@@ -280,9 +282,10 @@ const SwitcherMark: React.FC<{ open: boolean }> = ({ open }) => (
   <Icon name="arrow-down-s" className={cn('size-4 shrink-0 transition-transform duration-150', open && 'rotate-180')} />
 );
 
-const touchTriggerProps = ({ onTouchStart: _longPressMenu, onContextMenu, ...props }: React.ComponentProps<'div'>): React.ComponentProps<'div'> => ({
+const touchTriggerProps = ({ onTouchStart: _longPressMenu, onContextMenu, ...props }: React.ComponentProps<'div'>, isRenaming: boolean): React.ComponentProps<'div'> => ({
   ...props,
   onContextMenu: (event) => {
+    if (isRenaming) return;
     if (isFingerMenuEvent(event.nativeEvent)) event.preventDefault();
     else onContextMenu?.(event);
   },

@@ -103,7 +103,7 @@ beforeEach(async () => {
                 <Sub><SubTrigger>Submenu</SubTrigger></Sub>
               </div>
             )} suppressActiveTabControls={renaming} touch={touch}>
-              <span>Active title</span>
+              {renaming ? <input aria-label="Rename" /> : <span>Active title</span>}
             </SessionTabsStrip>
           </SyncRuntimeContext.Provider>
         </ThemeSystemContext.Provider>
@@ -285,6 +285,34 @@ test('the platform long-press menu event of a finger is ignored, a mouse still g
   expect(openMenu()).toBeNull();
   await press('mouse');
   expect(openMenu()).toBe('waiting');
+});
+
+test('a hold in the rename field of a tab is left to the field: no drag, no tab menu, the platform menu stays', async () => {
+  await renderStrip(true, TOUCH);
+  placeTabs();
+  const field = tab('other').querySelector<HTMLInputElement>('input');
+  if (!field) throw new Error('Expected the rename field');
+
+  await touchAt(field, 'touchstart', 220);
+  await wait(900);
+  expect(tab('other').className).not.toContain('opacity-60');
+  const platformMenu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 220, clientY: 20 });
+  Object.defineProperty(platformMenu, 'pointerType', { value: 'touch' });
+  await act(async () => { field.dispatchEvent(platformMenu); });
+  expect(platformMenu.defaultPrevented).toBe(false);
+  await touchAt(field, 'touchend', 220);
+  await wait(900);
+
+  expect(openMenu()).toBeNull();
+  expect(shownIds()).toEqual(['waiting', 'other']);
+
+  await renderStrip(false, TOUCH);
+  placeTabs();
+  await touchAt(tabFace('other'), 'touchstart', 220);
+  await wait(400);
+  await touchAt(tabFace('other'), 'touchend', 220);
+  await wait(50);
+  expect(openMenu()).toBe('other');
 });
 
 test('on touch every tab shows its close button at rest, and the active tab opens the switcher', async () => {
