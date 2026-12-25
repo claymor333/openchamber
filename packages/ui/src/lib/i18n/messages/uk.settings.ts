@@ -2629,6 +2629,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'Перемкнути окремі вкладки для кожного проєкту, worktree і простору',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'Кожен проєкт, worktree та ізольований простір має свої вкладки, а заголовок показує вкладки того, де ви зараз. Коли ви вперше відкриваєте worktree чи простір, сесії, які ви там почали, відкриваються вкладками.',
   "settings.openchamber.visual.field.terminalQuickKeysTooltip": "Показати Esc, Ctrl, стрілки в поданні терміналу",
+  "settings.openchamber.visual.field.mobileBottomNavigation": "Використовувати нижню навігацію",
+  "settings.openchamber.visual.field.mobileBottomNavigationHint": "На мобільному розташовувати заголовок сесії під полем вводу.",
   "settings.openchamber.visual.field.hybridTabletUI": "Гібридний планшетний макет",
   "settings.openchamber.visual.field.hybridTabletUIAria": "Гібридний планшетний макет",
   "settings.openchamber.visual.field.hybridTabletUITooltip": "Використовувати робочу панель і панель чату в стилі десктопа на планшетах.",

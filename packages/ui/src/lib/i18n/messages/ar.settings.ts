@@ -2653,6 +2653,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'تبديل علامات التبويب المنفصلة لكل مشروع وworktree ومساحة',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'يحتفظ كل مشروع وworktree ومساحة معزولة بعلامات تبويب خاصة به، ويعرض الشريط العلوي علامات تبويب المكان الذي أنت فيه. عند فتح worktree أو مساحة لأول مرة، تُفتح الجلسات التي بدأتها هناك كعلامات تبويب.',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': 'إظهار Esc وCtrl والأسهم في عرض الطرفية',
+  'settings.openchamber.visual.field.mobileBottomNavigation': 'استخدام التنقل السفلي',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'إبقاء ترويسة الجلسة أسفل مربع الكتابة على الأجهزة المحمولة.',
   'settings.openchamber.visual.field.hybridTabletUI': 'تخطيط الجهاز اللوحي الهجين',
   'settings.openchamber.visual.field.hybridTabletUIAria': 'تخطيط الجهاز اللوحي الهجين',
   'settings.openchamber.visual.field.hybridTabletUITooltip': 'استخدام لوحة مساحة العمل وشريط المحادثة بنمط سطح المكتب على الأجهزة اللوحية.',

@@ -1623,6 +1623,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'Każdy projekt, worktree i izolowana przestrzeń ma własne karty, a nagłówek pokazuje karty miejsca, w którym jesteś. Gdy pierwszy raz otwierasz worktree lub przestrzeń, sesje, które tam rozpocząłeś, otwierają się jako karty.',
   'settings.openchamber.visual.field.terminalQuickKeysAria': 'Szybkie klawisze terminala',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': 'Pokaż Esc, Ctrl i strzałki w widoku terminala',
+  'settings.openchamber.visual.field.mobileBottomNavigation': 'Używaj dolnej nawigacji',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'Na urządzeniach mobilnych umieszczaj nagłówek sesji pod kompozytorem.',
   'settings.openchamber.visual.field.hybridTabletUI': 'Hybrydowy układ tabletu',
   'settings.openchamber.visual.field.hybridTabletUIAria': 'Hybrydowy układ tabletu',
   'settings.openchamber.visual.field.hybridTabletUITooltip': 'Używaj panelu obszaru roboczego i szyny czatu w stylu desktop na tabletach.',

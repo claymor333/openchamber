@@ -2526,6 +2526,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'Activer des onglets séparés pour chaque projet, worktree et espace',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'Chaque projet, worktree et espace isolé garde ses propres onglets, et l’en-tête affiche ceux de l’endroit où vous êtes. La première fois que vous ouvrez un worktree ou un espace, les sessions que vous y avez commencées s’ouvrent en onglets.',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': 'Afficher Esc, Ctrl, Flèches dans la vue du terminal',
+  'settings.openchamber.visual.field.mobileBottomNavigation': 'Utiliser la navigation inférieure',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'Gardez l’en-tête de session sous le composeur sur mobile.',
   'settings.openchamber.visual.field.hybridTabletUI': 'Disposition hybride tablette',
   'settings.openchamber.visual.field.hybridTabletUIAria': 'Disposition hybride tablette',
   'settings.openchamber.visual.field.hybridTabletUITooltip': 'Utiliser le panneau d\'espace de travail et le rail de chat de bureau sur tablettes.',

@@ -55,6 +55,7 @@ import { resolveSidebarGrouping, useSessionDisplayStore, type ProjectSortOrder }
 import { useUIStore } from '@/stores/useUIStore';
 import { GuestIcon } from '@/components/layout/GuestRailIcon';
 import { useGuestPages } from '@/hooks/useGuestSurfaces';
+import { useMobileBottomNavigation } from '@/hooks/useMobileBottomNavigation';
 import { useHasNativeSessionBanners } from '@/hooks/useHasNativeSessionBanners';
 import { guestPackageIconSrc, resolveGuestIconName } from '@/lib/guests/icon';
 import { getRuntimeUrlResolver } from '@/lib/runtime-url';
@@ -78,6 +79,7 @@ import { MobileSessionList } from './mobileSidebar/MobileSessionList';
 import { MobileRowDisplayItems } from './mobileSidebar/MobileRowDisplayItems';
 import { useMobileSessionsSearch } from './mobileSidebar/useMobileSessionsSearch';
 import { MobileSidebarActionsProvider, useMobileSidebarRowsStore, type MobileSidebarActions } from './mobileSidebar/mobileSidebarState';
+import { MobileSessionsActionBar } from './MobileSessionsActionBar';
 import { useEdgeSwipe } from './useEdgeSwipe';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { MOBILE_HEADER_BUTTON_CLASS, MOBILE_HEADER_CLASS } from '@/components/ui/mobileHeader';
@@ -170,6 +172,7 @@ const SortableProjectRow: React.FC<{ project: ReorderProject }> = ({ project }) 
 export const MobileSessionsSheet: React.FC<MobileSessionsSheetProps> = ({ open, onOpenChange, variant = 'drawer', footer }) => {
   const { t } = useI18n();
   const listActive = useActiveAfterSlideStarts(open);
+  const bottomNavigation = useMobileBottomNavigation();
   const liveSessions = useAllLiveSessions();
   const projects = useProjectsStore((state) => state.projects);
   const manualProjectOrder = useProjectsStore((state) => state.manualProjectOrder);
@@ -527,6 +530,10 @@ export const MobileSessionsSheet: React.FC<MobileSessionsSheetProps> = ({ open, 
           </MobileSidebarActionsProvider>
         </div>
 
+        {bottomNavigation ? (
+          <MobileSessionsActionBar isDrawer={variant === 'drawer'}>{trailingActions}</MobileSessionsActionBar>
+        ) : null}
+
         {footer ? (
           <div
             data-keyboard-rider={variant === 'drawer' ? '' : undefined}
@@ -625,7 +632,7 @@ export const MobileSessionsSheet: React.FC<MobileSessionsSheetProps> = ({ open, 
               <Icon name="search" className="size-4" />
             </Button>
           ) : null}
-          <div className="ms-auto flex shrink-0 items-center gap-2">{trailingActions}</div>
+          {bottomNavigation ? null : <div className="ms-auto flex shrink-0 items-center gap-2">{trailingActions}</div>}
         </div>
         {surfaceContent}
       </div>
@@ -656,7 +663,7 @@ export const MobileSessionsSheet: React.FC<MobileSessionsSheetProps> = ({ open, 
         >
           <Icon name="close" className="size-5" />
         </button>
-        <div className="ms-auto flex shrink-0 items-center gap-2">{trailingActions}</div>
+        {bottomNavigation ? null : <div className="ms-auto flex shrink-0 items-center gap-2">{trailingActions}</div>}
       </div>
       {surfaceContent}
     </MobileSessionsDrawerContainer>

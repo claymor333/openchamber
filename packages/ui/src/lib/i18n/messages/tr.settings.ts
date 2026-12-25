@@ -2518,6 +2518,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.terminalQuickKeysAria': 'Terminal hızlı tuşları',
   'settings.openchamber.visual.field.terminalQuickKeys': 'Terminal Hızlı Tuşları',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': 'Terminal görünümünde Esc, Ctrl ve Ok tuşlarını göster',
+  'settings.openchamber.visual.field.mobileBottomNavigation': 'Alt gezinmeyi kullan',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'Mobilde oturum başlığını yazma alanının altında tutar.',
   'settings.openchamber.visual.field.hybridTabletUI': 'Hibrit tablet düzeni',
   'settings.openchamber.visual.field.hybridTabletUIAria': 'Hibrit tablet düzeni',
   'settings.openchamber.visual.field.hybridTabletUITooltip': 'Tabletlerde masaüstü tarzı çalışma alanı paneli ve sohbet çubuğunu kullanın.',

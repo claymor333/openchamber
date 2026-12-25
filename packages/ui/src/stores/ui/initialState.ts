@@ -200,6 +200,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'sessionTabsEnabled'
   | 'sessionTabsPerWorkspace'
   | 'hybridTabletUIEnabled'
+  | 'mobileUseBottomNavigation'
   | 'showOpenCodeUpdateNotifications'
   | 'agentControlToolEnabled'
   | 'agentScheduleToolEnabled'
@@ -466,6 +467,7 @@ export const createInitialUIState = (): Pick<UIStore,
   sessionTabsEnabled: false,
   sessionTabsPerWorkspace: false,
   hybridTabletUIEnabled: false,
+  mobileUseBottomNavigation: true,
   showOpenCodeUpdateNotifications: true,
   agentControlToolEnabled: true,
   agentScheduleToolEnabled: true,
