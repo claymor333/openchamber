@@ -76,4 +76,11 @@ describe('sessions a header swipe can reach', () => {
     useSessionDisplayStore.setState({ showOtherMachines: false });
     expect(readSwipeTargets(5).previous).toBeNull();
   });
+
+  test('leaves out the chats while the list hides the chats section', () => {
+    pairMachine();
+    list('new', session('new', 3), session('machine-chat', 2, onMachine('/srv/chats/2026-01-01')));
+    useSessionDisplayStore.setState({ showChatsSection: false });
+    expect(readSwipeTargets(5).previous).toBeNull();
+  });
 });

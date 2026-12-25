@@ -34,7 +34,7 @@ export const readSwipeTargets = (limit: number): SwipeTargets => {
   if (!hasLoaded || !currentSessionId) return { next: null, previous: null, listLoaded: hasLoaded };
 
   const { projects, manualProjectOrder } = useProjectsStore.getState();
-  const { projectSortOrder, showOtherMachines } = useSessionDisplayStore.getState();
+  const { projectSortOrder, showChatsSection, showOtherMachines } = useSessionDisplayStore.getState();
   const { spaces, journey } = useSpacesStore.getState();
   const ranks = useSessionOrderingStore.getState().rankById;
   const sessions = withoutHiddenMachines(withoutPendingRemovals(activeSessions, usePendingSessionRemovalStore.getState().ids), showOtherMachines);
@@ -73,7 +73,7 @@ export const readSwipeTargets = (limit: number): SwipeTargets => {
     [...sessions, ...archivedSessions],
     missing,
   );
-  const listed = [...projectSessions, ...partitionSidebarSessions(sessions, false).chatSessions]
+  const listed = [...projectSessions, ...(showChatsSection ? partitionSidebarSessions(sessions, false).chatSessions : [])]
     .filter((session) => !shownAsArchived.has(session.id) && !isReviewSession(session));
   const roots = orderVisibleRootSessions(listed, pinnedIds, ranks);
   const scopes = buildSwipeScopes({
