@@ -358,7 +358,14 @@ export interface TabletLayout {
 }
 
 let keyboardFreeHeight: number | null = null;
+let keyboardFreeWidth: number | null = null;
+let framesHoldLayout = false;
 let keyboardFreeLayout: TabletLayout | null = null;
+
+export const holdTabletLayoutForFrames = (): (() => void) => {
+  framesHoldLayout = true;
+  return () => { framesHoldLayout = false; };
+};
 
 const keyboardIsUp = (): boolean => {
   const doc = globalThis.document;
@@ -366,8 +373,9 @@ const keyboardIsUp = (): boolean => {
   // SAFETY: activeElement is an Element, and every element that can hold the
   // soft keyboard here is an HTMLElement, which is where these flags live.
   const active = doc.activeElement as HTMLElement | null;
+  const frameMayEdit = framesHoldLayout && active?.tagName === 'IFRAME' && window.innerWidth === keyboardFreeWidth;
   const editing = active !== null
-    && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable);
+    && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable || frameMayEdit);
   if (!editing) return false;
   if (doc.documentElement.classList.contains('oc-keyboard-open')) return true;
   if (!isCapacitorApp()) return false;
@@ -380,6 +388,7 @@ export const readTabletLayout = (): TabletLayout => {
   const width = window.innerWidth;
   const height = window.innerHeight;
   keyboardFreeHeight = height;
+  keyboardFreeWidth = width;
   const enabled = isIPadApp() || Math.min(width, height) >= TABLET_LAYOUT_MIN_SHORT_SIDE_PX;
   const roomyForPanels = enabled && width > height && width >= WORKSPACE_PANEL_MIN_WIDTH_PX;
   keyboardFreeLayout = {

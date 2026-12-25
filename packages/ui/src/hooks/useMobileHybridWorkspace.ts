@@ -6,6 +6,7 @@ import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useOpenUntilSettled } from '@/hooks/useOpenUntilSettled';
 import { isCommentLocationFor } from '@/lib/commentLocation';
+import { holdTabletLayoutForFrames } from '@/lib/device';
 import { runAfterGuestPageLeave } from '@/lib/guests/page-dirty';
 import { useMobileChatInsets } from '@/lib/mobileChatInsets';
 import { connectMobileWorkspaceOpener, type MobileWorkspaceRequest, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
@@ -94,6 +95,7 @@ export function useMobileHybridWorkspace({
   setChangesRequest: React.Dispatch<React.SetStateAction<{ diff: MobileChangesInitialDiff } | { commit: MobileChangesCommitRequest } | null>>;
 }) {
   const { isHybridTablet } = useHybridTabletLayout();
+  React.useEffect(() => (isHybridTablet ? holdTabletLayoutForFrames() : undefined), [isHybridTablet]);
   React.useEffect(() => {
     setWorkspaceOpen((open) => normalizeWorkspaceDrawerOpen(open, isHybridTablet));
   }, [isHybridTablet, setWorkspaceOpen]);

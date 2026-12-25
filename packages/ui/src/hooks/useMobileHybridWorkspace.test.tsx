@@ -2,7 +2,7 @@
  * In the hybrid tablet layout the workspace drawer is gone, so everything the
  * drawer was told about a jump has to reach the desktop panels instead.
  */
-import { afterAll, afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { OpenCode } from '@opencode/client';
 import { Window } from 'happy-dom';
 import React, { act } from 'react';
@@ -33,6 +33,7 @@ const { useOpenTurnDiff } = await import('@/components/chat/message/useOpenTurnD
 const { useOpenCommentSource } = await import('@/components/comments/useOpenCommentSource');
 const { openMobileWorkspace } = await import('@/lib/mobileWorkspaceTabs');
 const { useMobileChatInsets } = await import('@/lib/mobileChatInsets');
+const { readTabletLayout } = await import('@/lib/device');
 const { getRuntimeKey } = await import('@/lib/runtime-switch');
 const { getZoneView, resolveZoneActiveTab } = await import('@/lib/workspace/zones');
 const { useDirectoryStore } = await import('@/stores/useDirectoryStore');
@@ -157,4 +158,59 @@ test('the chat insets keep the sidebar on the left with the setting off and foll
   expect(useMobileChatInsets.getState()).toEqual({ left: 300, right: 380 });
   await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
   expect(useMobileChatInsets.getState().right).toBe(300);
+});
+
+describe('the soft keyboard over a field inside a frame', () => {
+  const roomy = () => readTabletLayout().roomyForPanels;
+  const resizeWindow = (width: number, height: number) => act(async () => {
+    dom.happyDOM.setViewport({ width, height });
+    await new Promise((done) => dom.requestAnimationFrame(done));
+  });
+  const keyboard = (open: boolean) => document.documentElement.classList.toggle('oc-keyboard-open', open);
+  let frame: HTMLIFrameElement;
+
+  beforeEach(() => {
+    frame = document.body.appendChild(document.createElement('iframe'));
+  });
+  afterEach(() => {
+    frame.remove();
+    keyboard(false);
+    dom.happyDOM.setViewport({ width: 1280, height: 800 });
+  });
+
+  test('keeps the hybrid layout until the keyboard closes', async () => {
+    await mount(true);
+    frame.focus();
+    expect(document.activeElement).toBe(frame);
+    keyboard(true);
+    await resizeWindow(1280, 350);
+    expect(roomy()).toBe(true);
+    keyboard(false);
+    await resizeWindow(1280, 800);
+    expect(roomy()).toBe(true);
+    await resizeWindow(1280, 350);
+    expect(roomy()).toBe(false);
+  });
+
+  test('follows a rotation although the frame keeps the focus', async () => {
+    await mount(true);
+    frame.focus();
+    keyboard(true);
+    await resizeWindow(1280, 350);
+    await resizeWindow(800, 780);
+    expect(roomy()).toBe(false);
+    keyboard(false);
+    await resizeWindow(800, 1280);
+    expect(roomy()).toBe(false);
+    await resizeWindow(1280, 800);
+    expect(roomy()).toBe(true);
+  });
+
+  test('holds nothing with the setting off', async () => {
+    await mount(false);
+    frame.focus();
+    keyboard(true);
+    await resizeWindow(1280, 350);
+    expect(roomy()).toBe(false);
+  });
 });
