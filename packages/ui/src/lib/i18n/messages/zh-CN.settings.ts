@@ -2629,6 +2629,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': '切换每个项目、worktree 和空间的单独标签页',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': '每个项目、worktree 和隔离空间都保留自己的标签页，顶部显示你当前所在位置的标签页。第一次打开某个 worktree 或空间时，你在那里开始的会话会以标签页打开。',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': '在终端视图显示 Esc、Ctrl、方向键',
+  'settings.openchamber.visual.field.mobileBottomNavigation': '使用底部导航',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': '在移动设备上将会话标题栏放在输入框下方。',
   'settings.openchamber.visual.field.hybridTabletUI': '混合平板布局',
   'settings.openchamber.visual.field.hybridTabletUIAria': '混合平板布局',
   'settings.openchamber.visual.field.hybridTabletUITooltip': '在平板电脑上使用桌面风格的工作区面板和聊天轨道。',

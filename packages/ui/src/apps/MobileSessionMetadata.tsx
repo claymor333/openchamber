@@ -116,11 +116,13 @@ const SessionMetadataOverlay: React.FC<{
   isUsageLoading: boolean;
   isUsageStale: boolean;
   timeFormatPreference: TimeFormatPreference;
-}> = ({ open, onClose, anchorRef, contextDisplay, usageGroups, usageDisplayMode, isUsageLoading, isUsageStale, timeFormatPreference }) => {
+  placement: 'top' | 'bottom';
+}> = ({ open, onClose, anchorRef, placement, contextDisplay, usageGroups, usageDisplayMode, isUsageLoading, isUsageStale, timeFormatPreference }) => {
   const { t } = useI18n();
   const panelRef = React.useRef<HTMLDivElement>(null);
   const [shouldRender, setShouldRender] = React.useState(open);
   const [isExiting, setIsExiting] = React.useState(false);
+  const isBottom = placement === 'bottom';
   const { enabled: isTabletLayout } = useTabletLayout();
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const [anchorLeft, setIpadAnchorLeft] = React.useState<number | null>(null);
@@ -200,14 +202,15 @@ const SessionMetadataOverlay: React.FC<{
   if (!shouldRender) return null;
 
   return (
-    <div ref={wrapperRef} className="fixed inset-x-0 bottom-0 top-[calc(var(--oc-safe-area-top,0px)+var(--oc-header-height,56px))] z-20 pointer-events-none">
+    <div ref={wrapperRef} className={isBottom ? 'pointer-events-none absolute inset-x-0 bottom-full' : 'fixed inset-x-0 bottom-0 top-[calc(var(--oc-safe-area-top,0px)+var(--oc-header-height,56px))] z-20 pointer-events-none'}>
       <div
         ref={panelRef}
         role="dialog"
         aria-label={t('mobile.header.openMetadataAria')}
         className={cn(
           'oc-surface-elevated overflow-y-auto overscroll-contain rounded-[calc(20px*var(--oc-corners,1))] border border-edge bg-surface-elevated p-2 shadow-[0_4px_12px_rgb(0_0_0_/_0.08)] will-change-transform',
-          isPopover ? 'absolute origin-top-left' : 'mx-3 mt-2',
+          isPopover ? cn('absolute', isBottom ? 'origin-bottom-left' : 'origin-top-left') : cn('mx-3', isBottom ? 'mb-2' : 'mt-2'),
+          isBottom ? '[--oc-panel-enter:8px]' : '[--oc-panel-enter:-8px]',
           isExiting ? 'pointer-events-none' : 'pointer-events-auto',
         )}
         style={{
@@ -215,7 +218,7 @@ const SessionMetadataOverlay: React.FC<{
           maxHeight: 'min(72dvh, calc(100dvh - var(--oc-safe-area-top, 0px) - var(--oc-header-height, 56px) - 1rem))',
           ...(isPopover
             ? {
-                top: 8,
+                ...(isBottom ? { bottom: 8 } : { top: 8 }),
                 left: anchorLeft ?? 8,
                 width: `min(${TABLET_METADATA_POPOVER_WIDTH}px, calc(100% - 16px))`,
               }
@@ -255,12 +258,12 @@ const SessionMetadataOverlay: React.FC<{
       </div>
       <style>{`
         @keyframes session-metadata-in {
-          from { opacity: 0; transform: translateY(-8px) scale(0.985); }
+          from { opacity: 0; transform: translateY(var(--oc-panel-enter)) scale(0.985); }
           to { opacity: 1; transform: translateY(0) scale(1); }
         }
         @keyframes session-metadata-out {
           from { opacity: 1; transform: translateY(0) scale(1); }
-          to { opacity: 0; transform: translateY(-6px) scale(0.985); }
+          to { opacity: 0; transform: translateY(calc(var(--oc-panel-enter) * 0.75)) scale(0.985); }
         }
       `}</style>
     </div>
@@ -317,12 +320,14 @@ export const MobileSessionMetadataButton = React.memo(function MobileSessionMeta
   currentSessionId,
   effectiveDirectory,
   isNewSessionDraftOpen,
+  placement = 'top',
 }: {
   open: boolean;
   onOpenChange: (open: boolean | ((open: boolean) => boolean)) => void;
   currentSessionId: string | null;
   effectiveDirectory: string | null;
   isNewSessionDraftOpen: boolean;
+  placement?: 'top' | 'bottom';
 }) {
   const { t } = useI18n();
   const metadataTriggerRef = React.useRef<HTMLButtonElement>(null);
@@ -425,6 +430,7 @@ export const MobileSessionMetadataButton = React.memo(function MobileSessionMeta
           open={open}
           onClose={() => onOpenChange(false)}
           anchorRef={metadataTriggerRef}
+        placement={placement}
           contextDisplay={contextDisplay}
           usageGroups={usageGroups}
           usageDisplayMode={quotaDisplayMode}

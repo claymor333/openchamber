@@ -2629,6 +2629,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': '프로젝트, worktree, 공간마다 별도의 탭 켜기/끄기',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': '각 프로젝트, worktree, 격리 공간은 자기만의 탭을 유지하고, 헤더에는 지금 있는 곳의 탭이 표시됩니다. worktree나 공간을 처음 열면 그곳에서 시작한 세션이 탭으로 열립니다.',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': '터미널 보기에서 Esc, Ctrl, 화살표를 표시합니다',
+  'settings.openchamber.visual.field.mobileBottomNavigation': '하단 내비게이션 사용',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': '모바일에서 세션 헤더를 컴포저 아래에 표시합니다.',
   'settings.openchamber.visual.field.hybridTabletUI': '하이브리드 태블릿 레이아웃',
   'settings.openchamber.visual.field.hybridTabletUIAria': '하이브리드 태블릿 레이아웃',
   'settings.openchamber.visual.field.hybridTabletUITooltip': '태블릿에서 데스크톱 스타일 작업 영역 패널과 채팅 레일을 사용합니다.',

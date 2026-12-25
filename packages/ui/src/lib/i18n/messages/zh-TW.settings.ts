@@ -2496,6 +2496,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': '切換每個專案、worktree 和空間各自的分頁',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': '每個專案、worktree 和隔離空間都保有自己的分頁，頂部會顯示你目前所在位置的分頁。第一次開啟某個 worktree 或空間時，你在那裡開始的工作階段會以分頁開啟。',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': '在終端機檢視顯示 Esc、Ctrl、方向鍵',
+  'settings.openchamber.visual.field.mobileBottomNavigation': '使用底部導覽',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': '在行動裝置上將工作階段標題列放在輸入框下方。',
   'settings.openchamber.visual.field.hybridTabletUI': '混合平板電腦佈局',
   'settings.openchamber.visual.field.hybridTabletUIAria': '混合平板電腦佈局',
   'settings.openchamber.visual.field.hybridTabletUITooltip': '在平板電腦上使用桌面風格的工作區面板和聊天軌道。',

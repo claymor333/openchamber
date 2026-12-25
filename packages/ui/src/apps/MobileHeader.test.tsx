@@ -165,6 +165,36 @@ describe('MobileHeader session title', () => {
     expect(visibleTitle()).toBe('Untitled session');
   });
 
+  test('below the composer it opens its panels upwards and keeps the composer focused until an action runs', async () => {
+    useGlobalSessionsStore.getState().upsertSession(session('Title'));
+    useSessionUIStore.setState({
+      worktreeMetadata: new Map([[ID, { path: DIR, projectDirectory: DIR, branch: 'feature/login', label: 'feature/login' }]]),
+    });
+    let sessionsOpened = 0;
+    await act(async () => root.render(
+      <I18nProvider><SyncRuntimeContext.Provider value={runtime}>
+        <input />
+        <MobileHeader placement="bottom" onOpenSessions={() => { sessionsOpened += 1; }} onOpenWorkspace={() => {}} />
+      </SyncRuntimeContext.Provider></I18nProvider>,
+    ));
+    const header = document.querySelector<HTMLElement>('header[data-placement="bottom"]');
+    expect(header?.textContent).toContain('feature/login');
+    expect(header?.style.paddingTop).toBe('');
+
+    const composer = document.querySelector('input');
+    composer?.focus();
+    const list = document.querySelector<HTMLButtonElement>('header button[aria-label="Open sessions and projects"]');
+    const press = new Event('mousedown', { bubbles: true, cancelable: true });
+    list?.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    await act(async () => list?.click());
+    expect(sessionsOpened).toBe(1);
+    expect(document.activeElement).not.toBe(composer);
+
+    await act(async () => document.querySelector<HTMLButtonElement>('header button[aria-haspopup="dialog"]')?.click());
+    expect(document.querySelector('[role="dialog"]')?.parentElement?.className).toContain('bottom-full');
+  });
+
   test('leaves the existing title fallback alone when an open run is unavailable', async () => {
     useGlobalSessionsStore.getState().upsertSession(session('Global title'));
     await render();

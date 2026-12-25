@@ -2662,6 +2662,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'プロジェクト、worktree、スペースごとの別々のタブを切り替え',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'プロジェクト、worktree、隔離スペースはそれぞれ自分のタブを持ち、ヘッダーには今いる場所のタブが表示されます。worktree やスペースを初めて開くと、そこで始めたセッションがタブとして開きます。',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': 'ターミナルビューに Esc、Ctrl、矢印を表示',
+  'settings.openchamber.visual.field.mobileBottomNavigation': '下部ナビゲーションを使用',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'モバイルではセッションヘッダーをコンポーザーの下に表示します。',
   'settings.openchamber.visual.field.hybridTabletUI': 'ハイブリッドタブレットレイアウト',
   'settings.openchamber.visual.field.hybridTabletUIAria': 'ハイブリッドタブレットレイアウト',
   'settings.openchamber.visual.field.hybridTabletUITooltip': 'タブレットでデスクトップスタイルのワークスペースパネルとチャットレールを使用します。',

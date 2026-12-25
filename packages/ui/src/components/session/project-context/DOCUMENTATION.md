@@ -35,7 +35,8 @@ drawer.
 The section tabs are the context panel's header, with a search button at their
 end, beside the panel's own expand and close buttons. Under them the active
 section takes the whole panel. In the mobile drawer, which has no panel header,
-the same row sits at the top of the panel. The sections were a resizable column
+the same row sits at the top of the panel, or with mobile bottom navigation on,
+the tabs sit below the list and only the search button stays at the top. The sections were a resizable column
 on the right until four short entries were taking a quarter of the panel's
 width from the notes they navigate, then a strip under a search field, which
 cost two rows for what one header holds.

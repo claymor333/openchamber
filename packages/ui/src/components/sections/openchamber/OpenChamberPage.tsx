@@ -148,7 +148,7 @@ const VisualSectionContent: React.FC = () => {
         'spacing',
         'scrollbars',
         'inputBarOffset',
-        ...(isMobileSurfaceRuntime() && !isVSCode ? ['hybridTabletUI' as const] : []),
+        ...(isMobileSurfaceRuntime() && !isVSCode ? ['mobileLayout' as const] : []),
         'animatedActivityIndicators',
     ]} />;
 };

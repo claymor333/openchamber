@@ -2587,6 +2587,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'Eigene Tabs für jedes Projekt, jeden Worktree und jeden Space umschalten',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'Jedes Projekt, jeder Worktree und jeder isolierte Space behält eigene Tabs, und die Kopfzeile zeigt die Tabs des Ortes, an dem Sie gerade sind. Wenn Sie einen Worktree oder Space zum ersten Mal öffnen, öffnen sich die dort begonnenen Sitzungen als Tabs.',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': 'Esc, Strg, Pfeiltasten in der Terminalansicht anzeigen',
+  'settings.openchamber.visual.field.mobileBottomNavigation': 'Untere Navigation verwenden',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'Den Sitzungskopf auf Mobilgeräten unter dem Composer anzeigen.',
   'settings.openchamber.visual.field.hybridTabletUI': 'Hybrid-Tablet-Layout',
   'settings.openchamber.visual.field.hybridTabletUIAria': 'Hybrid-Tablet-Layout',
   'settings.openchamber.visual.field.hybridTabletUITooltip': 'Desktop-artiges Arbeitsbereich-Panel und Chat-Leiste auf Tablets verwenden.',

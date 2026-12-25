@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { selectProjectMemoryForPath, useAgentMemoryStore } from '@/stores/useAgentMemoryStore';
 import { countHighlightedMemories, memoryViewKey } from '@/lib/agentMemoryBadges';
 import { EMPTY_PROJECT_CONTEXT_ENTRY, useProjectContextStore } from '@/stores/useProjectContextStore';
+import { useMobileBottomNavigation } from '@/hooks/useMobileBottomNavigation';
 import { useUIStore } from '@/stores/useUIStore';
 import { TodoSendDialog } from '../TodoSendDialog';
 import { MemorySection } from './MemorySection';
@@ -105,6 +106,7 @@ export const ProjectNotesTodoPanel: React.FC<ProjectNotesTodoPanelProps> = ({
     observer.observe(root);
     return () => observer.disconnect();
   }, [rootNode]);
+  const sectionsAtBottom = useMobileBottomNavigation() && !inPanelHeader;
   const wide = !isMobile && panelWidth >= SPLIT_MIN_WIDTH;
   const [sectionsNode, setSectionsNode] = React.useState<HTMLElement | null>(null);
   const [allLabelsMeasureNode, setAllLabelsMeasureNode] = React.useState<HTMLDivElement | null>(null);
@@ -396,8 +398,8 @@ export const ProjectNotesTodoPanel: React.FC<ProjectNotesTodoPanelProps> = ({
     );
   };
 
-  const toolbar = (
-    <div className="relative flex min-w-0 flex-1 items-center gap-1 pe-1">
+  const sectionTabs = (
+    <>
       <nav
         ref={setSectionsNode}
         className="scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
@@ -419,6 +421,12 @@ export const ProjectNotesTodoPanel: React.FC<ProjectNotesTodoPanelProps> = ({
           {sections.map((section) => renderSectionTab(section, activeTab === section.id, false))}
         </div>
       </div>
+    </>
+  );
+
+  const toolbar = (
+    <div className={cn('relative flex min-w-0 flex-1 items-center gap-1 pe-1', sectionsAtBottom && 'justify-end')}>
+      {sectionsAtBottom ? null : sectionTabs}
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
@@ -553,6 +561,10 @@ export const ProjectNotesTodoPanel: React.FC<ProjectNotesTodoPanelProps> = ({
         ) : null}
       </ScrollableOverlay>
       </div>
+
+      {sectionsAtBottom ? (
+        <div className="relative flex shrink-0 border-t border-edge bg-background px-3 py-2">{sectionTabs}</div>
+      ) : null}
 
       <DelegatedTooltip containerRef={rootRef} className={ROW_TOOLTIP_CLASS} />
 

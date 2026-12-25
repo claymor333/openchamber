@@ -2587,6 +2587,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': "Attiva o disattiva le schede separate per ogni progetto, worktree e spazio",
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': "Ogni progetto, worktree e spazio isolato mantiene le proprie schede, e l'intestazione mostra quelle del contesto in cui ti trovi. La prima volta che apri un worktree o uno spazio, le sessioni avviate lì si aprono come schede.",
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': "Mostra Esc, Ctrl e frecce nella vista terminale",
+  'settings.openchamber.visual.field.mobileBottomNavigation': 'Usa la navigazione in basso',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'Mantiene l\'intestazione della sessione sotto il composer sui dispositivi mobili.',
   'settings.openchamber.visual.field.hybridTabletUI': "Layout tablet ibrido",
   'settings.openchamber.visual.field.hybridTabletUIAria': "Layout tablet ibrido",
   'settings.openchamber.visual.field.hybridTabletUITooltip': "Usa sui tablet il pannello dell'area di lavoro e la barra della chat in stile desktop.",

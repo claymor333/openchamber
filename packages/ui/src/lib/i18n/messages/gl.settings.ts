@@ -2619,6 +2619,8 @@ export const settingsDict = {
   "settings.openchamber.visual.field.sessionTabsPerWorkspaceAria": "Activar lapelas separadas para cada proxecto, worktree e espazo",
   "settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo": "Cada proxecto, worktree e espazo illado conserva as súas propias lapelas, e a cabeceira amosa as do lugar onde estás. A primeira vez que abres un worktree ou un espazo, as sesións que comezaches alí ábrense como lapelas.",
   "settings.openchamber.visual.field.terminalQuickKeysTooltip": "Amosar Esc, Ctrl e frechas na vista do terminal",
+  "settings.openchamber.visual.field.mobileBottomNavigation": "Usar navegación inferior",
+  "settings.openchamber.visual.field.mobileBottomNavigationHint": "Mantén a cabeceira da sesión debaixo do compositor no móbil.",
   "settings.openchamber.visual.field.hybridTabletUI": "Deseño híbrido de tableta",
   "settings.openchamber.visual.field.hybridTabletUIAria": "Deseño híbrido de tableta",
   "settings.openchamber.visual.field.hybridTabletUITooltip": "Usar nas tabletas o panel do espazo de traballo e a barra do chat ao estilo do escritorio.",

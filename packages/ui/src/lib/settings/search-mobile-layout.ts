@@ -10,6 +10,14 @@ export const MOBILE_LAYOUT_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     isAvailable: (ctx) => ctx.isMobile && !ctx.isVSCode,
   },
   {
+    id: 'appearance.mobile-bottom-navigation',
+    page: 'appearance',
+    titleKey: 'settings.openchamber.visual.field.mobileBottomNavigation',
+    descriptionKey: 'settings.openchamber.visual.field.mobileBottomNavigationHint',
+    keywords: ['mobile', 'session', 'bottom navigation', 'header', 'navigation'],
+    isAvailable: (ctx) => ctx.isMobile && !ctx.isVSCode,
+  },
+  {
     id: 'layout.mobile-workspace-tabs',
     page: 'general',
     titleKey: 'settings.layout.general.mobileTabs.title',

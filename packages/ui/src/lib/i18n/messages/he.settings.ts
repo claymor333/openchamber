@@ -2653,6 +2653,8 @@ export const settingsDict = {
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceAria': 'הפעלה או כיבוי של לשוניות נפרדות לכל פרויקט, worktree ומרחב',
   'settings.openchamber.visual.field.sessionTabsPerWorkspaceInfo': 'כל פרויקט, worktree ומרחב מבודד שומרים על הלשוניות שלהם, והכותרת מציגה את הלשוניות של המקום שבו אתה נמצא. כשפותחים worktree או מרחב בפעם הראשונה, ההפעלות שהתחלת שם נפתחות כלשוניות.',
   'settings.openchamber.visual.field.terminalQuickKeysTooltip': 'הצגת Esc, Ctrl וחיצים בתצוגת המסוף',
+  'settings.openchamber.visual.field.mobileBottomNavigation': 'שימוש בניווט תחתון',
+  'settings.openchamber.visual.field.mobileBottomNavigationHint': 'כותרת השיחה נשארת מתחת לתיבת הכתיבה בנייד.',
   'settings.openchamber.visual.field.hybridTabletUI': 'פריסת טאבלט היברידית',
   'settings.openchamber.visual.field.hybridTabletUIAria': 'פריסת טאבלט היברידית',
   'settings.openchamber.visual.field.hybridTabletUITooltip': 'שימוש בלוח סביבת עבודה ובסרגל צ\'אט בסגנון שולחן עבודה בטאבלטים.',
