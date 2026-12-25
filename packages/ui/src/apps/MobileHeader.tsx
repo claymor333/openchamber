@@ -65,7 +65,7 @@ export const MobileHeader: React.FC<{
     return state.worktreeMetadata.get(currentSessionId)?.branch?.trim() ?? null;
   });
   const currentBranchLabel = gitBranchForDirectory || sessionWorktreeBranch;
-  const showBranchLine = Boolean(currentBranchLabel && currentSessionId && !runOverviewKey);
+  const showBranchLine = Boolean(isHybridTablet && currentBranchLabel && currentSessionId && !runOverviewKey);
 
   React.useEffect(() => {
     setMetadataOpen(false);

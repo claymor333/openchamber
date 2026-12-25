@@ -32,6 +32,7 @@ const { DedicatedMobileAppProvider } = await import('@/apps/mobileAppContext');
 const { useOpenTurnDiff } = await import('@/components/chat/message/useOpenTurnDiff');
 const { useOpenCommentSource } = await import('@/components/comments/useOpenCommentSource');
 const { openMobileWorkspace } = await import('@/lib/mobileWorkspaceTabs');
+const { useMobileChatInsets } = await import('@/lib/mobileChatInsets');
 const { getRuntimeKey } = await import('@/lib/runtime-switch');
 const { getZoneView, resolveZoneActiveTab } = await import('@/lib/workspace/zones');
 const { useDirectoryStore } = await import('@/stores/useDirectoryStore');
@@ -57,13 +58,13 @@ const Callers: React.FC = () => {
   return null;
 };
 
-const Shell: React.FC = () => {
+const Shell: React.FC<{ direction: 'ltr' | 'rtl' }> = ({ direction }) => {
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState<MobileWorkspaceTab>('status');
   const [changes, setChanges] = React.useState<ChangesRequest>(null);
   drawer = { changes, tab, open };
   const { openChangesSurface } = useMobileHybridWorkspace({
-    direction: 'ltr', sidebarWidth: 0, resizeWidth: 400, legacyWorkspacePanelWidth: 0, runOverviewOpen: false,
+    direction, sidebarWidth: 300, resizeWidth: 400, legacyWorkspacePanelWidth: 380, runOverviewOpen: false,
     openDrawer: ignore, closeGuestPage: ignore, closeSurface: ignore,
     setWorkspaceOpen: setOpen, setWorkspaceTab: setTab, setChangesRequest: setChanges,
   });
@@ -76,11 +77,11 @@ const Shell: React.FC = () => {
   return <DedicatedMobileAppProvider actions={actions}><Callers /></DedicatedMobileAppProvider>;
 };
 
-const mount = async (hybrid: boolean) => {
+const mount = async (hybrid: boolean, direction: 'ltr' | 'rtl' = 'ltr') => {
   useUIStore.setState({ hybridTabletUIEnabled: hybrid });
   root = createRoot(document.body.appendChild(document.createElement('div')));
   await act(async () => root.render(
-    <SyncProvider sdk={sdk} directory={DIRECTORY}><I18nProvider><Shell /></I18nProvider></SyncProvider>,
+    <SyncProvider sdk={sdk} directory={DIRECTORY}><I18nProvider><Shell direction={direction} /></I18nProvider></SyncProvider>,
   ));
   await act(async () => useSessionUIStore.setState({ currentSessionId: 'ses_1', currentSessionDirectory: DIRECTORY }));
 };
@@ -148,4 +149,11 @@ test('with the setting off the same requests go to the drawer and leave the pane
   expect(drawer.changes).toEqual({ commit: { scope: 'commit', directory: DIRECTORY } });
   expect(shownTab()).toBeNull();
   expect(useUIStore.getState().pendingTurnDiffFile).toBeNull();
+});
+
+test('the chat insets keep the sidebar on the left with the setting off and follow the layout in the hybrid', async () => {
+  await mount(false, 'rtl');
+  expect(useMobileChatInsets.getState()).toEqual({ left: 300, right: 380 });
+  await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
+  expect(useMobileChatInsets.getState().right).toBe(300);
 });

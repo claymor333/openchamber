@@ -32,6 +32,7 @@ import { BranchComparisonSelector } from '@/components/views/git/BranchCompariso
 import { useGitBaseBranchStore } from '@/stores/useGitBaseBranchStore';
 import { gitPushScopeKey, subscribeGitPush } from '@/lib/gitPushEvents';
 import { useGitBranches, useGitStatus, useGitStore, useIsGitRepo } from '@/stores/useGitStore';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import { useNestedGitDirectory } from '@/hooks/useNestedGitDirectory';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
@@ -105,6 +106,7 @@ export const WalkthroughView = ({ directory: rootDirectory, visible = true }: Wa
   const storedTocWidth = useUIStore((state) => state.walkthroughTocWidth);
   const setStoredTocWidth = useUIStore((state) => state.setWalkthroughTocWidth);
   const [draggingToc, setDraggingToc] = useState(false);
+  const { isHybridTablet } = useHybridTabletLayout();
 
   const showToc = panelWidth === 0 || panelWidth >= TOC_MIN_PANEL_WIDTH;
   const tocWidth = Math.min(
@@ -115,11 +117,7 @@ export const WalkthroughView = ({ directory: rootDirectory, visible = true }: Wa
   const handleTocResizeStart = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       event.preventDefault();
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        void 0;
-      }
+      if (isHybridTablet) event.currentTarget.setPointerCapture(event.pointerId);
       const startX = event.clientX;
       const startWidth = tocWidth;
       const sign = isRightToLeft(event.currentTarget) ? -1 : 1;
@@ -141,7 +139,7 @@ export const WalkthroughView = ({ directory: rootDirectory, visible = true }: Wa
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [setStoredTocWidth, tocWidth]
+    [isHybridTablet, setStoredTocWidth, tocWidth]
   );
 
   const handleTocResizeKey = useCallback(
@@ -659,8 +657,9 @@ export const WalkthroughView = ({ directory: rootDirectory, visible = true }: Wa
                   onPointerDown={handleTocResizeStart}
                   onKeyDown={handleTocResizeKey}
                   className={cn(
-                    'group relative w-1 shrink-0 cursor-col-resize touch-none',
-                    'before:absolute before:inset-y-0 before:-inset-s-3 before:-inset-e-3 before:content-[\'\']',
+                    'group relative w-1 shrink-0 cursor-col-resize',
+                    'before:absolute before:inset-y-0 before:content-[\'\']',
+                    isHybridTablet ? 'touch-none before:-inset-s-3 before:-inset-e-3' : 'before:-inset-s-1 before:-inset-e-1',
                     'hover:bg-interactive-selection focus-visible:bg-interactive-selection focus-visible:outline-none',
                     draggingToc && 'bg-interactive-selection'
                   )}

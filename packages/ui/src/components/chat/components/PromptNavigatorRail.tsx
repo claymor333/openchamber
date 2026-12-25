@@ -494,7 +494,6 @@ export function PromptNavigatorRail({
                     style={isHybridTablet ? { touchAction: 'manipulation' } : undefined}
                     onMouseEnter={handleIndicatorEnter}
                     onClick={() => {
-                        suppressHoverRef.current = false;
                         clearTimers();
                         setIsHoverOpen(true);
                     }}

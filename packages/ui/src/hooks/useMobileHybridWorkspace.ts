@@ -136,12 +136,13 @@ export function useMobileHybridWorkspace({
   });
 
   React.useEffect(() => {
+    const mirrored = isHybridTablet && direction === 'rtl';
     useMobileChatInsets.setState({
-      left: direction === 'rtl' ? chatInsetEnd : sidebarWidth,
-      right: direction === 'rtl' ? sidebarWidth : chatInsetEnd,
+      left: mirrored ? chatInsetEnd : sidebarWidth,
+      right: mirrored ? sidebarWidth : chatInsetEnd,
     });
     return () => useMobileChatInsets.setState({ left: 0, right: 0 });
-  }, [chatInsetEnd, direction, sidebarWidth]);
+  }, [chatInsetEnd, direction, isHybridTablet, sidebarWidth]);
 
   const expandedWidthBesideSidebar = React.useCallback((liveSidebarWidth: number): number | null => (
     isExpandedHybridPanel ? Math.max(0, readViewportWidth() - liveSidebarWidth - railWidth) : null

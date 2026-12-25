@@ -13,6 +13,7 @@ import { SyncRuntimeContext, type SyncRuntime } from '@/sync/sync-runtime-contex
 import { useDirectoryStore as useAppDirectoryStore } from '@/stores/useDirectoryStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { forgetDirCache } from '@/sync/persist-cache';
+import { __ocResetTabletLayout } from '@/lib/tabletLayoutStore';
 import { MobileHeader } from './MobileHeader';
 import { OpenCode } from '@opencode/client';
 
@@ -97,6 +98,26 @@ describe('MobileHeader session title', () => {
     for (const [name, descriptor] of globals) {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);
       else Reflect.deleteProperty(globalThis, name);
+    }
+  });
+
+  test('names the branch under the title only in the hybrid tablet layout', async () => {
+    const branchLine = () => dom.document.querySelector('header')?.textContent?.includes('feature/login') ?? false;
+    useGlobalSessionsStore.getState().upsertSession(session('Title'));
+    Reflect.set(dom, '__OPENCHAMBER_SURFACE__', 'mobile');
+    dom.happyDOM.setViewport({ width: 1280, height: 800 });
+    __ocResetTabletLayout();
+    useSessionUIStore.setState({
+      worktreeMetadata: new Map([[ID, { path: DIR, projectDirectory: DIR, branch: 'feature/login', label: 'feature/login' }]]),
+    });
+    useUIStore.setState({ hybridTabletUIEnabled: false });
+    try {
+      await render();
+      expect(branchLine()).toBe(false);
+      await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
+      expect(branchLine()).toBe(true);
+    } finally {
+      __ocResetTabletLayout();
     }
   });
 

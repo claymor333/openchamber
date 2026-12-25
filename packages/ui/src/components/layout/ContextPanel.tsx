@@ -54,6 +54,7 @@ import { isPluginContextPanelMode } from '@/lib/surfaces/modes';
 import { CONTEXT_SURFACES } from '@/lib/surfaces/registry';
 import { cancelWhenLayoutSettled, holdLayoutAnimation, runWhenLayoutSettled } from '@/lib/layoutAnimation';
 import { useHostedContextPanelSpring, type EmbeddedContextPanelHost } from '@/hooks/useHostedContextPanelSpring';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useLayoutAnimationMs } from '@/hooks/useLayoutAnimationMs';
 import { WORK_STATUS_COLUMN_WIDTH } from '@/components/chat/work-status/useWorkStatusVisibility';
 import { isZoneCoveredByPage, useRightSlotStore } from './rightSlot';
@@ -317,13 +318,13 @@ const ZONE_GEOMETRY = {
     axis: 'x',
     gutter: 'mb-2 ms-[var(--oc-sidebar-gap,0.375rem)] me-2',
     gutterSize: 'calc(0.5rem + var(--oc-sidebar-gap, 0.375rem))',
-    handle: 'absolute bottom-2 inset-e-1 top-0 z-50 w-2 cursor-col-resize touch-none',
+    handle: 'absolute bottom-2 inset-e-1 top-0 z-50 w-2 cursor-col-resize',
   },
   bottom: {
     axis: 'y',
     gutter: 'mb-2 mt-2',
     gutterSize: '1rem',
-    handle: 'absolute inset-x-0 top-1 z-50 h-2 cursor-row-resize touch-none',
+    handle: 'absolute inset-x-0 top-1 z-50 h-2 cursor-row-resize',
   },
 } as const;
 
@@ -342,6 +343,7 @@ const maxPanelHeight = (availableHeight: number | null): number => {
 
 export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | 'side'; embedded?: EmbeddedContextPanelHost }> = ({ zone = 'right', variant, embedded }) => {
   const geometry = ZONE_GEOMETRY[zone];
+  const { isHybridTablet } = useHybridTabletLayout();
   const layoutAnimationMs = useLayoutAnimationMs();
   const isVertical = geometry.axis === 'y';
   const { t, direction } = useI18n();
@@ -1004,7 +1006,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
       <div ref={focusSinkRef} tabIndex={-1} className="absolute size-0 overflow-hidden outline-none" />
       {isOpen && variant !== 'center' && !embedded && (
         <div
-          className={geometry.handle}
+          className={cn(geometry.handle, isHybridTablet && 'touch-none')}
           onPointerDown={handleResizeStart}
           role="separator"
           aria-orientation={isVertical ? 'horizontal' : 'vertical'}
