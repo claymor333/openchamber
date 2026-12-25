@@ -196,6 +196,7 @@ describe('settings registry', () => {
     try {
       expect(useUIStore.getInitialState().sidebarEdgePeekEnabled).toBe(true);
       expect(SETTINGS_REGISTRY.sidebarEdgePeekEnabled.scope).toBe('profile');
+      expect(SETTINGS_REGISTRY.sidebarEdgePeekEnabled.surfaces).toEqual(['web', 'desktop', 'mobile']);
       useUIStore.persist.setOptions({ storage: { getItem: () => saved, setItem: (_name, value) => { saved = value; }, removeItem: () => undefined } });
       for (const enabled of [false, true]) {
         const parsed = parseSettingsDocument(JSON.parse(JSON.stringify({ sidebarEdgePeekEnabled: enabled })));

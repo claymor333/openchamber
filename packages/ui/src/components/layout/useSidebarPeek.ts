@@ -13,6 +13,7 @@ export type SidebarPeekState = false | 'in' | 'out';
 export interface SidebarPeek {
   state: SidebarPeekState;
   animationMs: number;
+  hide: () => void;
   overlayRef: React.RefObject<HTMLElement | null>;
   overlayHandlers: {
     onPointerEnter: () => void;
@@ -155,5 +156,5 @@ export const useSidebarPeek = ({ enabled, layoutAnimationMs }: { enabled: boolea
     },
   }), [cancelHide, scheduleHide, state]);
 
-  return { state: enabled ? state : false, animationMs, overlayRef, overlayHandlers };
+  return { state: enabled ? state : false, animationMs, hide, overlayRef, overlayHandlers };
 };

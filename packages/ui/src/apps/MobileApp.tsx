@@ -85,6 +85,7 @@ import { MobileDisconnectedHome } from './MobileOfflinePages';
 import { MobileHeader } from './MobileHeader';
 import { MobileInstancesSurface } from './MobileInstancesSurface';
 import { MobileSessionsSheet } from './MobileSessionsSheet';
+import { TabletSessionsColumn } from './TabletSessionsColumn';
 import { MobileFullscreenSurface } from './MobileFullscreenSurface';
 import { useMobileOpenRequests } from './useMobileOpenRequests';
 import { connectMobileSettingsNavigation, MOBILE_SETTINGS_PAGES } from './mobileSettingsNavigation';
@@ -250,7 +251,6 @@ const MobileShell: React.FC<{
   const sidebarDisplaced = roomyForOnePanel && workspaceOpen;
   const legacyWorkspacePanelWidth = workspaceAsPanel && workspaceSlide.placed && !workspaceDisplaced ? rightResize.width : 0;
   const sidebarWidth = isTabletLayout && leftSlide.placed && !sidebarDisplaced ? leftResize.width : 0;
-  const offStart = direction === 'rtl' ? '100%' : '-100%';
   const offEnd = direction === 'rtl' ? '-100%' : '100%';
 
   const {
@@ -394,45 +394,26 @@ const MobileShell: React.FC<{
         data-page-scroll-lock="true" data-theme-part="backdrop"
       >
         {isTabletLayout ? (
-          <aside
-            ref={leftResize.asideRef}
-            className={cn(
-              'oc-ipad-sidebar relative flex h-full shrink-0 flex-col overflow-hidden',
-            )}
-            style={{
-              width: sidebarWidth,
-              minWidth: sidebarWidth,
-              maxWidth: sidebarWidth,
-              ['--oc-ipad-sidebar-width' as string]: `${leftResize.width}px`,
-              overflowX: 'clip',
-            }}
-            aria-hidden={!sidebarOpen}
-            data-page-scroll-lock="true"
+          <TabletSessionsColumn
+            resize={leftResize}
+            slide={leftSlide}
+            width={sidebarWidth}
+            isOpen={sidebarOpen}
+            className={columns.sidebar}
+            isHybridTablet={isHybridTablet}
+            isCovered={Boolean(activeSurface || openPlan || openReceivedPage || guestPage)}
           >
-            <div
-              className={columns.sidebar}
-              style={{ width: 'var(--oc-ipad-sidebar-width)', overflowX: 'hidden', paddingTop: 'var(--oc-safe-area-top, 0px)', translate: leftSlide.inPlace ? undefined : offStart }}
-            >
-              <ErrorBoundary>
-                <MobileSessionsSheet
-                  open={leftSlide.placed}
-                  variant="sidebar"
-                  onOpenChange={(value) => {
-                    if (!value && !persistentSidebar) setSidebarOpen(false);
-                  }}
-                  footer={sessionsFooter}
-                />
-              </ErrorBoundary>
-            </div>
-            {sidebarOpen ? (
-              <IpadSidebarResizeHandle
-                side="left"
-                isResizing={leftResize.isResizing}
-                ariaLabel={t('sidebar.resize.leftPanelAria')}
-                handleProps={leftResize.handleProps}
+            {(isShown) => (
+              <MobileSessionsSheet
+                open={isShown}
+                variant="sidebar"
+                onOpenChange={(value) => {
+                  if (!value && !persistentSidebar) setSidebarOpen(false);
+                }}
+                footer={sessionsFooter}
               />
-            ) : null}
-          </aside>
+            )}
+          </TabletSessionsColumn>
         ) : null}
 
         {!isTabletLayout ? (

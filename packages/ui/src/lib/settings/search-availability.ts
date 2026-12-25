@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { routingStoreForMachine, useRoutingStore } from '@/stores/useRoutingStore';
 import { useUIStore } from '@/stores/useUIStore';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useOutboundProxyAvailability } from '@/hooks/useOutboundProxySetting';
 import { useMcpSkillsFlagAvailability } from '@/hooks/useExperimentalFlagSetting';
 import { isDesktopLocalOriginActive, isDesktopShell } from '@/lib/desktop';
@@ -11,6 +12,7 @@ import { useSettingsTarget } from './machine-target';
 import type { SettingsRuntimeContext } from './metadata';
 
 export interface SettingsSearchAvailabilityContext extends SettingsRuntimeContext {
+  isHybridTablet?: boolean;
   overviewFeatureAvailable?: boolean;
   voiceSettings?: Pick<ReturnType<typeof useConfigStore.getState>,
     'showMessageTTSButtons' | 'autoReadAloudEnabled' | 'voiceProvider' | 'dictationEnabled' | 'sttProvider'>;
@@ -35,6 +37,7 @@ const useGeminiModelAvailability = (open: boolean): boolean => {
 };
 
 export const useSettingsSearchAvailability = (runtime: SettingsRuntimeContext, open: boolean): SettingsSearchAvailabilityContext => {
+  const { isHybridTablet } = useHybridTabletLayout();
   const overviewFeatureAvailable = useUIStore((state) => state.overviewFeatureAvailable);
   const voiceSettings = useConfigStore(useShallow((state) => ({
     showMessageTTSButtons: state.showMessageTTSButtons,
@@ -50,11 +53,12 @@ export const useSettingsSearchAvailability = (runtime: SettingsRuntimeContext, o
     const platform = isDesktopShell() ? window.__OPENCHAMBER_PLATFORM__ : undefined;
     return {
       ...runtime,
+      isHybridTablet,
       isDesktopLocalOrigin: isDesktopShell() && isDesktopLocalOriginActive(),
       isMac: platform === 'darwin',
       isWindows: platform === 'win32',
       isLinux: platform === 'linux',
       voiceSettings, overviewFeatureAvailable, outboundProxySupported, mcpSkillsFlagSupported, geminiModelAvailable,
     };
-  }, [runtime, voiceSettings, overviewFeatureAvailable, outboundProxySupported, mcpSkillsFlagSupported, geminiModelAvailable]);
+  }, [runtime, isHybridTablet, voiceSettings, overviewFeatureAvailable, outboundProxySupported, mcpSkillsFlagSupported, geminiModelAvailable]);
 };

@@ -29,6 +29,6 @@ export const PANEL_SIDES_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     titleKey: 'settings.openchamber.visual.field.sidebarEdgePeek',
     descriptionKey: 'settings.openchamber.visual.field.sidebarEdgePeekInfo',
     keywords: ['sidebar', 'edge', 'hover', 'peek', 'reveal', 'mouse', 'collapsed'],
-    isAvailable: (ctx) => !ctx.isMobile && !ctx.isVSCode,
+    isAvailable: (ctx) => (!ctx.isMobile || ctx.isHybridTablet === true) && !ctx.isVSCode,
   },
 ];

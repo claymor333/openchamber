@@ -37,6 +37,7 @@ import { useConfigStore } from '@/stores/useConfigStore';
 import { useEnterpriseMode, useEnterprisePolicyStore } from '@/stores/useEnterprisePolicyStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { railDockOf } from '@/lib/workspace/zones';
 import { MobileWorkspaceTabsSettings } from './MobileWorkspaceTabsSettings';
 
@@ -327,6 +328,7 @@ const TerminalSection: React.FC = () => {
 const PanelsAndLinksSection: React.FC = () => {
   const { t } = useI18n();
   const { isMobile } = useDeviceInfo();
+  const { isHybridTablet } = useHybridTabletLayout();
   const sessionTabsEnabled = useUIStore((state) => state.sessionTabsEnabled);
   const setSessionTabsEnabled = useUIStore((state) => state.setSessionTabsEnabled);
   const sessionTabsPerWorkspace = useUIStore((state) => state.sessionTabsPerWorkspace);
@@ -388,7 +390,7 @@ const PanelsAndLinksSection: React.FC = () => {
           settingsItem="appearance.layout-animations"
         />
       ) : null}
-      {!isMobile ? (
+      {!isMobile || isHybridTablet ? (
         <SettingsCheckboxRow
           checked={sidebarEdgePeekEnabled}
           onChange={setSidebarEdgePeekEnabled}

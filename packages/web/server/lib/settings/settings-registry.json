@@ -644,7 +644,8 @@
       "scope": "profile",
       "surfaces": [
         "web",
-        "desktop"
+        "desktop",
+        "mobile"
       ]
     },
     "openLinksInBrowserPanel": {

@@ -44,6 +44,18 @@ describe('settings search', () => {
     }
   });
 
+  test('finds the sidebar edge reveal where a mouse can use it: the main window and the hybrid tablet layout', () => {
+    for (const [context, expected] of [
+      [runtimeCtx, true],
+      [{ ...runtimeCtx, isMobile: true }, false],
+      [{ ...runtimeCtx, isMobile: true, isHybridTablet: true }, true],
+      [{ ...runtimeCtx, isVSCode: true, isWeb: false }, false],
+    ] as const) {
+      const results = buildSettingsSearchResults({ query: 'sidebar hover', runtimeCtx: context, t, getPageTitle: (page) => page });
+      expect(results.some((result) => result.id === 'appearance.sidebar-edge-peek')).toBe(expected);
+    }
+  });
+
   test('finds line blame only where the Git page shows it', () => {
     for (const [context, expected] of [
       [runtimeCtx, true],
