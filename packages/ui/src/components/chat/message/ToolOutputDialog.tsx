@@ -5,7 +5,7 @@ import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
 import { PdfArtifact } from '@/components/views/files/previews/PdfArtifact';
 import { File as PierreFile, PatchDiff } from '@pierre/diffs/react';
 import { HighlightedCode } from '@/components/code/HighlightedCode';
-import { createPortal } from 'react-dom';
+import { OverlayPortal } from '@/components/ui/overlay-portal';
 
 import { cn } from '@/lib/utils';
 import { SimpleMarkdownRenderer } from '../MarkdownRenderer';
@@ -31,22 +31,23 @@ import { usePreviewDismissLayer } from '@/hooks/usePreviewDismissLayer';
 import { useToolDialogEntry, useToolPreviewOverlayState, type ToolPreviewLifecycle } from '@/hooks/useToolPreviewOverlayState';
 import { VirtualizedCodeBlock, type CodeLine } from './parts/VirtualizedCodeBlock';
 import { JsonTreeView } from '@/components/ui/JsonTreeView';
-import { StatusImage } from '@/components/ui/status-image';
 import { Icon } from "@/components/icon/Icon";
 import { getToolIcon } from './parts/toolPresentation';
 import { useGuestToolPresentation } from '@/lib/guests/tool-presentation';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useI18n, type I18nKey, type I18nParams } from '@/lib/i18n';
-import { fetchBypassingRuntimeBridge, runtimeFetch } from '@/lib/runtime-fetch';
-import { isVSCodeRuntime } from '@/lib/desktop';
-import { toast } from '@/components/ui';
-import { saveFile } from './parts/saveFile';
+import { runtimeFetch } from '@/lib/runtime-fetch';
 import { MermaidLoadFailure, getMermaidDataUrlSourcePromise, isCurrentMermaidLoadRequest, isMermaidLoadFailure, nextMermaidLoadRequestId } from './toolOutputDialogMermaid';
 import { PIERRE_DIFF_TINT_CSS, PIERRE_SEPARATOR_CSS } from '@/lib/shiki/pierreDiffTint';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
-import { getImagePreviewLayout } from './imagePreviewLayout';
+import { usePreviewViewport } from '@/hooks/usePreviewViewport';
+import { ImagePreview } from './ImagePreview';
+import { VideoPreviewCard, type VideoPreviewProps } from './VideoPreviewCard';
+import { VideoPreviewPhone } from './VideoPreviewPhone';
+import { useTabletLayout } from '@/lib/device';
+import { useImagePreviewGallery } from './useImagePreviewGallery';
 
 interface ToolOutputDialogProps extends ToolPreviewLifecycle {
+    videoFooter?: VideoPreviewProps['footer'];
     animateEntry?: boolean;
     popup: ToolPopupContent;
     onOpenChange: (open: boolean) => void;
@@ -112,13 +113,6 @@ const usePierreThemeConfig = (): PierreThemeConfig => {
         themeType: currentVariant === 'dark' ? 'dark' : 'light',
     };
 };
-
-type ViewportSize = { width: number; height: number };
-
-const getWindowViewport = (): ViewportSize => ({
-    width: typeof window !== 'undefined' ? window.innerWidth : 0,
-    height: typeof window !== 'undefined' ? window.innerHeight : 0,
-});
 
 const PREVIEW_VIEWPORT_LIMITS = {
     mobile: { widthRatio: 0.94, heightRatio: 0.86, padding: 10 },
@@ -190,270 +184,6 @@ const getSvgAspectRatio = (svg: SVGElement): number | null => {
     return null;
 };
 
-const usePreviewViewport = (open: boolean) => {
-    const [viewport, setViewport] = React.useState<ViewportSize>(getWindowViewport);
-
-    React.useEffect(() => {
-        if (!open || typeof window === 'undefined') {
-            return;
-        }
-
-        const onResize = () => {
-            setViewport(getWindowViewport());
-        };
-
-        onResize();
-        window.addEventListener('resize', onResize);
-        return () => {
-            window.removeEventListener('resize', onResize);
-        };
-    }, [open]);
-
-    return viewport;
-};
-
-type GalleryItem = NonNullable<NonNullable<ToolPopupContent['image']>['gallery']>[number];
-
-const imageLoader = (image: GalleryItem | undefined): (() => Promise<Blob>) | null => {
-    if (!image || isVSCodeRuntime()) return null;
-    if (image.load) return image.load;
-    const { url } = image;
-    if (/^(?:data|blob):/i.test(url)) return () => fetchBypassingRuntimeBridge(url).then((response) => response.blob());
-    return null;
-};
-
-const EXTENSION_BY_IMAGE_MIME = new Map([['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/gif', 'gif'], ['image/webp', 'webp'], ['image/svg+xml', 'svg']]);
-
-const savedImageName = (filename: string | undefined, blob: Blob): string => {
-    const name = filename?.split(/[\\/]/).pop()?.trim() || 'image';
-    if (/\.[A-Za-z0-9]{2,5}$/.test(name)) return name;
-    return `${name}.${EXTENSION_BY_IMAGE_MIME.get(blob.type) ?? 'png'}`;
-};
-
-const ImagePreviewDialog: React.FC<ToolPreviewLifecycle & {
-    popup: ToolPopupContent;
-    onOpenChange: (open: boolean) => void;
-    isMobile: boolean;
-}> = ({ popup, onOpenChange, isMobile, onOpenChangeComplete, returnFocus }) => {
-    const { t, direction } = useI18n();
-    const gallery = React.useMemo(() => {
-        const baseImage = popup.image;
-        if (!baseImage) return [] as GalleryItem[];
-        const fromPopup = Array.isArray(baseImage.gallery)
-            ? baseImage.gallery.filter((item): item is GalleryItem => Boolean(item?.url))
-            : [];
-
-        if (fromPopup.length > 0) {
-            return fromPopup;
-        }
-
-        return [{
-            url: baseImage.url,
-            mimeType: baseImage.mimeType,
-            filename: baseImage.filename,
-            size: baseImage.size,
-            load: baseImage.load,
-        }];
-    }, [popup.image]);
-
-    const [currentIndex, setCurrentIndex] = React.useState(0);
-    const [imageNaturalSize, setImageNaturalSize] = React.useState<{ url: string; width: number; height: number } | null>(null);
-    const { isRendered, isVisible, isTransitioning, rootRef } = useToolPreviewOverlayState(popup.open, { onOpenChangeComplete, returnFocus });
-    const viewport = usePreviewViewport(popup.open);
-
-    React.useEffect(() => {
-        if (!popup.open || gallery.length === 0) {
-            return;
-        }
-
-        const requestedIndex = typeof popup.image?.index === 'number' ? popup.image.index : -1;
-        if (requestedIndex >= 0 && requestedIndex < gallery.length) {
-            setCurrentIndex(requestedIndex);
-            return;
-        }
-
-        const matchingIndex = popup.image?.url
-            ? gallery.findIndex((item) => item.url === popup.image?.url)
-            : -1;
-        setCurrentIndex(matchingIndex >= 0 ? matchingIndex : 0);
-    }, [gallery, popup.image?.index, popup.image?.url, popup.open]);
-
-    const currentImage = gallery[currentIndex] ?? gallery[0] ?? popup.image;
-    const imageTitle = currentImage?.filename || popup.title || 'Image preview';
-    const loadCurrentImage = imageLoader(currentImage);
-    const currentFilename = currentImage?.filename;
-    const handleDownload = React.useCallback(async () => {
-        if (!loadCurrentImage) return;
-        try {
-            const blob = await loadCurrentImage();
-            await saveFile(new File([blob], savedImageName(currentFilename, blob), { type: blob.type }));
-        } catch {
-            toast.error(t('chat.image.downloadFailed'));
-        }
-    }, [currentFilename, loadCurrentImage, t]);
-    const hasMultipleImages = gallery.length > 1;
-
-    const showPrevious = React.useCallback(() => {
-        if (gallery.length <= 1) return;
-        setCurrentIndex((prev) => (prev - 1 + gallery.length) % gallery.length);
-    }, [gallery.length]);
-
-    const showNext = React.useCallback(() => {
-        if (gallery.length <= 1) return;
-        setCurrentIndex((prev) => (prev + 1) % gallery.length);
-    }, [gallery.length]);
-
-    React.useEffect(() => {
-        if (!popup.open) {
-            return;
-        }
-
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                onOpenChange(false);
-                return;
-            }
-
-            const previousKey = direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
-            const nextKey = direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
-            if (event.key === previousKey && hasMultipleImages) {
-                event.preventDefault();
-                showPrevious();
-                return;
-            }
-
-            if (event.key === nextKey && hasMultipleImages) {
-                event.preventDefault();
-                showNext();
-            }
-        };
-
-        window.addEventListener('keydown', onKeyDown);
-        return () => {
-            window.removeEventListener('keydown', onKeyDown);
-        };
-    }, [direction, hasMultipleImages, onOpenChange, popup.open, showNext, showPrevious]);
-
-    const currentImageUrl = currentImage?.url;
-    const currentNaturalSize = imageNaturalSize && imageNaturalSize.url === currentImageUrl
-        ? imageNaturalSize
-        : null;
-
-    const imageDisplaySize = React.useMemo(
-        () => getImagePreviewLayout(currentNaturalSize, viewport, isMobile),
-        [currentNaturalSize, isMobile, viewport],
-    );
-
-    if (!isRendered || !currentImage || typeof document === 'undefined') {
-        return null;
-    }
-
-    const content = (
-        <div ref={rootRef} className={cn('fixed inset-0 z-50', popup.open ? 'pointer-events-auto' : 'pointer-events-none')}>
-            <div
-                aria-hidden="true"
-                className={cn(
-                    'oc-glass-backdrop absolute inset-0 bg-surface-overlay/60',
-                    isTransitioning && 'transition-opacity duration-150 ease-out',
-                    isVisible ? 'opacity-100' : 'opacity-0'
-                )}
-                onMouseDown={() => onOpenChange(false)}
-            />
-
-            {hasMultipleImages && (
-                <>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <button
-                                type="button"
-                                onMouseDown={(event) => event.stopPropagation()}
-                                onClick={showPrevious}
-                                className="absolute inset-s-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 flex items-center justify-center rounded-full bg-surface-elevated/90 text-surface-elevated-foreground hover:bg-surface-elevated focus:outline-none focus:ring-2 focus:ring-ring"
-                                aria-label={t('chat.toolOutputDialog.image.previousAria')}
-                            >
-                                <Icon name="arrow-left-s" className="h-6 w-6" />
-                            </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" sideOffset={6}>{t('chat.toolOutputDialog.image.previousAria')}</TooltipContent>
-                    </Tooltip>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <button
-                                type="button"
-                                onMouseDown={(event) => event.stopPropagation()}
-                                onClick={showNext}
-                                className="absolute inset-e-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 flex items-center justify-center rounded-full bg-surface-elevated/90 text-surface-elevated-foreground hover:bg-surface-elevated focus:outline-none focus:ring-2 focus:ring-ring"
-                                aria-label={t('chat.toolOutputDialog.image.nextAria')}
-                            >
-                                <Icon name="arrow-right-s" className="h-6 w-6" />
-                            </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" sideOffset={6}>{t('chat.toolOutputDialog.image.nextAria')}</TooltipContent>
-                    </Tooltip>
-                </>
-            )}
-
-            <div
-                className={cn(
-                    'absolute inset-0 flex items-center justify-center pointer-events-none',
-                    isMobile ? 'p-2.5' : 'p-4'
-                )}
-            >
-                <div
-                    className={cn(
-                        'pointer-events-none flex flex-col',
-                        isTransitioning && 'transition-opacity duration-150 ease-out',
-                        isVisible ? 'opacity-100' : 'opacity-0'
-                    )}
-                    style={{ width: `${imageDisplaySize.columnWidth}px` }}
-                >
-                    <div className="pointer-events-auto flex items-center justify-between gap-2 pb-2">
-                        <div className="min-w-0 flex-1 text-foreground typography-ui-header font-semibold truncate" title={imageTitle}>
-                            {imageTitle}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                            {loadCurrentImage ? (
-                                <ToolbarTooltipButton label={t('chat.image.download')} icon="download" onClick={() => { void handleDownload(); }} />
-                            ) : null}
-                            <ToolbarTooltipButton
-                                label={t('chat.toolOutputDialog.image.closeAria')}
-                                icon="close"
-                                onClick={() => onOpenChange(false)}
-                            />
-                        </div>
-                    </div>
-
-                    <StatusImage
-                        src={currentImage.url}
-                        alt={imageTitle}
-                        variant="large"
-                        className="pointer-events-auto self-center"
-                        style={{ width: `${imageDisplaySize.width}px`, height: `${imageDisplaySize.height}px` }}
-                        imgClassName="block h-full w-full object-contain"
-                        lazy
-                        onLoad={(element) => {
-                            const width = element.naturalWidth;
-                            const height = element.naturalHeight;
-                            const url = element.getAttribute('src') ?? '';
-                            if (width > 0 && height > 0) {
-                                setImageNaturalSize((previous) => {
-                                    if (previous && previous.url === url && previous.width === width && previous.height === height) {
-                                        return previous;
-                                    }
-                                    return { url, width, height };
-                                });
-                            }
-                        }}
-                    />
-                </div>
-            </div>
-        </div>
-    );
-
-    return createPortal(content, document.body);
-};
-
-
 const DialogUnifiedDiff: React.FC<{
     popup: ToolPopupContent;
     diffViewMode: DiffViewMode;
@@ -470,7 +200,7 @@ const DialogUnifiedDiff: React.FC<{
                     diffStyle: diffViewMode === 'unified' ? 'unified' : 'split',
                     diffIndicators: 'none',
                     hunkSeparators: 'line-info-basic',
-                    lineDiffType: 'none',
+                    lineDiffType: 'word-line',
                     disableFileHeader: true,
                     maxLineDiffLength: 1000,
                     expansionLineCount: 20,
@@ -902,7 +632,7 @@ const MermaidPreviewDialog: React.FC<ToolPreviewLifecycle & {
         </div>
     );
 
-    return createPortal(content, document.body);
+    return <OverlayPortal>{content}</OverlayPortal>;
 };
 
 const dataUrlBytes = (url: string): Uint8Array<ArrayBuffer> | null => {
@@ -956,8 +686,11 @@ const DocumentPreviewDialog: React.FC<ToolPreviewLifecycle & {
     );
 };
 
-const ToolOutputDialog: React.FC<ToolOutputDialogProps> = ({ popup, onOpenChange, isMobile, onOpenChangeComplete, returnFocus, animateEntry = false }) => {
+const ToolOutputDialog: React.FC<ToolOutputDialogProps> = ({ popup, onOpenChange, isMobile, onOpenChangeComplete, returnFocus, animateEntry = false, videoFooter }) => {
     const dialogOpen = useToolDialogEntry(popup.open, animateEntry);
+    const { enabled: tabletLayout } = useTabletLayout();
+    const phoneLayout = isMobile && !tabletLayout;
+    const imageGallery = useImagePreviewGallery(popup.image, popup.open, phoneLayout);
     const { t } = useI18n();
     const defaultDiffViewMode = useDefaultDiffViewMode();
     const [diffViewMode, setDiffViewMode] = React.useState<DiffViewMode>(defaultDiffViewMode);
@@ -974,17 +707,13 @@ const ToolOutputDialog: React.FC<ToolOutputDialogProps> = ({ popup, onOpenChange
         popup: popup.open === dialogOpen ? popup : { ...popup, open: dialogOpen },
         onOpenChange, isMobile, onOpenChangeComplete, returnFocus,
     };
-    if (popup.image) {
-        return <ImagePreviewDialog {...previewProps} />;
+    if (popup.video) {
+        const Viewer = phoneLayout ? VideoPreviewPhone : VideoPreviewCard;
+        return <Viewer {...previewProps} open={dialogOpen} video={popup.video} size={popup.videoSize} title={popup.title} footer={videoFooter} />;
     }
-
-    if (popup.mermaid) {
-        return <MermaidPreviewDialog {...previewProps} />;
-    }
-
-    if (popup.document) {
-        return <DocumentPreviewDialog {...previewProps} />;
-    }
+    if (popup.image) return imageGallery && <ImagePreview {...previewProps} phone={phoneLayout} gallery={imageGallery} />;
+    if (popup.mermaid) return <MermaidPreviewDialog {...previewProps} />;
+    if (popup.document) return <DocumentPreviewDialog {...previewProps} />;
 
     return (
         <Dialog open={dialogOpen} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>

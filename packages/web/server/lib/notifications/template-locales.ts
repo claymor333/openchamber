@@ -17,6 +17,9 @@ const en = {
   reviewLimitTitle: 'Review stopped after five rounds',
   reviewLimitBody: 'Findings are still open',
   reviewFailedTitle: 'Review failed',
+  goalCompleteTitle: 'Goal complete',
+  goalBudgetTitle: 'Goal budget reached',
+  goalBlockedTitle: 'Goal blocked',
   shareAnswerTitle: '{label} answered “{title}”',
   shareAnswersTitle: '{count} answers to shared pages',
 };
@@ -39,6 +42,9 @@ const de = {
   reviewLimitTitle: 'Review nach fünf Runden beendet',
   reviewLimitBody: 'Es sind noch Befunde offen',
   reviewFailedTitle: 'Review fehlgeschlagen',
+  goalCompleteTitle: 'Ziel abgeschlossen',
+  goalBudgetTitle: 'Budget des Ziels erreicht',
+  goalBlockedTitle: 'Ziel blockiert',
   shareAnswerTitle: '{label} hat auf „{title}“ geantwortet',
   shareAnswersTitle: '{count} Antworten auf geteilte Seiten',
 };
@@ -61,6 +67,9 @@ const fr = {
   reviewLimitTitle: 'Revue arrêtée après cinq tours',
   reviewLimitBody: 'Des points restent ouverts',
   reviewFailedTitle: 'La revue a échoué',
+  goalCompleteTitle: 'Objectif terminé',
+  goalBudgetTitle: "Budget de l'objectif atteint",
+  goalBlockedTitle: 'Objectif bloqué',
   shareAnswerTitle: '{label} a répondu à « {title} »',
   shareAnswersTitle: '{count} réponses aux pages partagées',
 };
@@ -83,6 +92,9 @@ const nl = {
   reviewLimitTitle: 'Review gestopt na vijf rondes',
   reviewLimitBody: 'Er staan nog bevindingen open',
   reviewFailedTitle: 'Review mislukt',
+  goalCompleteTitle: 'Goal voltooid',
+  goalBudgetTitle: 'Budget van goal bereikt',
+  goalBlockedTitle: 'Goal geblokkeerd',
   shareAnswerTitle: '{label} heeft “{title}” beantwoord',
   shareAnswersTitle: '{count} antwoorden op gedeelde pagina’s',
 };
@@ -105,6 +117,9 @@ const zhCN = {
   reviewLimitTitle: '审查在五轮后停止',
   reviewLimitBody: '仍有未解决的问题',
   reviewFailedTitle: '审查失败',
+  goalCompleteTitle: '目标已完成',
+  goalBudgetTitle: '目标已达预算',
+  goalBlockedTitle: '目标已阻塞',
   shareAnswerTitle: '{label} 回复了“{title}”',
   shareAnswersTitle: '共享页面收到 {count} 条回复',
 };
@@ -127,6 +142,9 @@ const zhTW = {
   reviewLimitTitle: '審查在五輪後停止',
   reviewLimitBody: '仍有未解決的問題',
   reviewFailedTitle: '審查失敗',
+  goalCompleteTitle: '目標已完成',
+  goalBudgetTitle: '目標已達預算',
+  goalBlockedTitle: '目標已受阻',
   shareAnswerTitle: '{label} 回覆了「{title}」',
   shareAnswersTitle: '分享頁面收到 {count} 則回覆',
 };
@@ -149,6 +167,9 @@ const uk = {
   reviewLimitTitle: 'Ревʼю зупинено після пʼяти кіл',
   reviewLimitBody: 'Зауваження ще відкриті',
   reviewFailedTitle: 'Ревʼю не вдалося',
+  goalCompleteTitle: 'Ціль завершена',
+  goalBudgetTitle: 'Бюджет цілі вичерпано',
+  goalBlockedTitle: 'Ціль заблокована',
   shareAnswerTitle: '{label} відповідає на «{title}»',
   shareAnswersTitle: 'Відповідей на поширені сторінки: {count}',
 };
@@ -171,6 +192,9 @@ const es = {
   reviewLimitTitle: 'Revisión detenida tras cinco rondas',
   reviewLimitBody: 'Todavía hay hallazgos abiertos',
   reviewFailedTitle: 'La revisión falló',
+  goalCompleteTitle: 'Objetivo completado',
+  goalBudgetTitle: 'Presupuesto del objetivo alcanzado',
+  goalBlockedTitle: 'Objetivo bloqueado',
   shareAnswerTitle: '{label} respondió a «{title}»',
   shareAnswersTitle: '{count} respuestas a páginas compartidas',
 };
@@ -193,6 +217,9 @@ const ptBR = {
   reviewLimitTitle: 'Revisão parada após cinco rodadas',
   reviewLimitBody: 'Ainda há apontamentos em aberto',
   reviewFailedTitle: 'A revisão falhou',
+  goalCompleteTitle: 'Objetivo concluído',
+  goalBudgetTitle: 'Orçamento do objetivo atingido',
+  goalBlockedTitle: 'Objetivo bloqueado',
   shareAnswerTitle: '{label} respondeu a “{title}”',
   shareAnswersTitle: '{count} respostas a páginas compartilhadas',
 };
@@ -215,6 +242,9 @@ const ko = {
   reviewLimitTitle: '5회 반복 후 리뷰 중단',
   reviewLimitBody: '아직 열린 지적 사항이 있습니다',
   reviewFailedTitle: '리뷰 실패',
+  goalCompleteTitle: '목표 완료됨',
+  goalBudgetTitle: '목표 예산 도달',
+  goalBlockedTitle: '목표 차단됨',
   shareAnswerTitle: '{label}님이 “{title}”에 답했습니다',
   shareAnswersTitle: '공유한 페이지에 답변 {count}개',
 };
@@ -237,6 +267,9 @@ const pl = {
   reviewLimitTitle: 'Przegląd zatrzymany po pięciu rundach',
   reviewLimitBody: 'Nadal są otwarte uwagi',
   reviewFailedTitle: 'Przegląd się nie powiódł',
+  goalCompleteTitle: 'Cel ukończony',
+  goalBudgetTitle: 'Budżet celu wyczerpany',
+  goalBlockedTitle: 'Cel zablokowany',
   shareAnswerTitle: '{label} odpowiada na „{title}”',
   shareAnswersTitle: 'Odpowiedzi na udostępnione strony: {count}',
 };
@@ -259,6 +292,9 @@ const ja = {
   reviewLimitTitle: '5 回でレビューを停止しました',
   reviewLimitBody: '未解決の指摘があります',
   reviewFailedTitle: 'レビューに失敗しました',
+  goalCompleteTitle: 'ゴール完了',
+  goalBudgetTitle: 'ゴールの予算上限に到達',
+  goalBlockedTitle: 'ゴールがブロック中',
   shareAnswerTitle: '{label} さんが「{title}」に回答しました',
   shareAnswersTitle: '共有ページへの回答 {count} 件',
 };
@@ -281,6 +317,9 @@ const tr = {
   reviewLimitTitle: 'İnceleme beş turdan sonra durdu',
   reviewLimitBody: 'Hâlâ açık bulgular var',
   reviewFailedTitle: 'İnceleme başarısız oldu',
+  goalCompleteTitle: 'Hedef tamamlandı',
+  goalBudgetTitle: 'Hedef bütçesine ulaşıldı',
+  goalBlockedTitle: 'Hedef engellendi',
   shareAnswerTitle: '{label}, “{title}” sayfasını yanıtladı',
   shareAnswersTitle: 'Paylaşılan sayfalara {count} yanıt',
 };
@@ -303,6 +342,9 @@ const ar = {
   reviewLimitTitle: 'توقفت المراجعة بعد خمس جولات',
   reviewLimitBody: 'ما زالت هناك ملاحظات مفتوحة',
   reviewFailedTitle: 'فشلت المراجعة',
+  goalCompleteTitle: 'الهدف مكتمل',
+  goalBudgetTitle: 'بلغ الهدف ميزانيته',
+  goalBlockedTitle: 'الهدف محظور',
   shareAnswerTitle: 'أجاب {label} على «{title}»',
   shareAnswersTitle: '{count} إجابات على الصفحات المشتركة',
 };
@@ -325,8 +367,61 @@ const he = {
   reviewLimitTitle: 'הסקירה נעצרה אחרי חמישה סבבים',
   reviewLimitBody: 'עדיין יש ממצאים פתוחים',
   reviewFailedTitle: 'הסקירה נכשלה',
+  goalCompleteTitle: 'היעד הושלם',
+  goalBudgetTitle: 'תקציב היעד נוצל',
+  goalBlockedTitle: 'היעד חסום',
   shareAnswerTitle: '{label} ענה/תה על „{title}”',
   shareAnswersTitle: '{count} תשובות לדפים ששותפו',
+};
+
+const it = {
+  readyTitle: '{agent_name} è pronto',
+  readyMessage: "{model_name} ha completato l'attività",
+  errorTitle: 'Errore dello strumento',
+  errorBody: 'Si è verificato un errore',
+  questionTitle: 'Input richiesto',
+  questionBody: 'L’agente attende la tua risposta',
+  permissionTitle: 'Serve un’autorizzazione',
+  permissionBody: 'L’agente attende la tua approvazione',
+  planModeTitle: 'Passa alla modalità piano',
+  buildModeTitle: 'Passa alla modalità build',
+  reviewCleanTitle: 'Revisione completata',
+  reviewCleanBody: 'Nessun rilievo rimasto',
+  reviewDisputedTitle: 'La revisione richiede una tua decisione',
+  reviewDisputedBody: 'Alcuni rilievi sono ancora contestati',
+  reviewLimitTitle: 'Revisione interrotta dopo cinque cicli',
+  reviewLimitBody: 'Ci sono ancora rilievi aperti',
+  reviewFailedTitle: 'Revisione non riuscita',
+  goalCompleteTitle: 'Obiettivo completato',
+  goalBudgetTitle: "Budget dell'obiettivo raggiunto",
+  goalBlockedTitle: 'Obiettivo bloccato',
+  shareAnswerTitle: '{label} ha risposto a “{title}”',
+  shareAnswersTitle: '{count} risposte alle pagine condivise',
+};
+
+const gl = {
+  readyTitle: '{agent_name} está preparado',
+  readyMessage: '{model_name} completou a tarefa',
+  errorTitle: 'Erro da ferramenta',
+  errorBody: 'Produciuse un erro',
+  questionTitle: 'Necesítase unha resposta',
+  questionBody: 'O axente agarda a túa resposta',
+  permissionTitle: 'Necesítase permiso',
+  permissionBody: 'O axente agarda a túa aprobación',
+  planModeTitle: 'Cambiar ao modo plan',
+  buildModeTitle: 'Cambiar ao modo build',
+  reviewCleanTitle: 'Revisión rematada',
+  reviewCleanBody: 'Non queda ningún achado',
+  reviewDisputedTitle: 'A revisión precisa da túa decisión',
+  reviewDisputedBody: 'Algúns achados seguen en disputa',
+  reviewLimitTitle: 'Revisión detida tras cinco roldas',
+  reviewLimitBody: 'Aínda hai achados abertos',
+  reviewFailedTitle: 'A revisión fallou',
+  goalCompleteTitle: 'Obxectivo completado',
+  goalBudgetTitle: 'Orzamento do obxectivo alcanzado',
+  goalBlockedTitle: 'Obxectivo bloqueado',
+  shareAnswerTitle: '{label} respondeu a «{title}»',
+  shareAnswersTitle: '{count} respostas a páxinas compartidas',
 };
 
 export const NOTIFICATION_TEXT_BY_LOCALE = {
@@ -345,9 +440,31 @@ export const NOTIFICATION_TEXT_BY_LOCALE = {
   tr,
   ar,
   he,
+  it,
+  gl,
 };
 
 const DEFAULT_NOTIFICATION_LOCALE = 'en';
+
+const TURN_NOTIFICATION_TITLES = {
+  en: { workDone: 'Work looks done', waitingOnYou: 'Waiting on you' },
+  de: { workDone: 'Die Arbeit scheint fertig', waitingOnYou: 'Der Agent wartet auf dich' },
+  fr: { workDone: 'Le travail semble terminé', waitingOnYou: 'L’agent attend votre réponse' },
+  nl: { workDone: 'Het werk lijkt klaar', waitingOnYou: 'De agent wacht op je' },
+  'zh-CN': { workDone: '工作似乎已完成', waitingOnYou: '智能体正在等你' },
+  'zh-TW': { workDone: '工作似乎已完成', waitingOnYou: '代理程式正在等你' },
+  uk: { workDone: 'Робота, схоже, завершена', waitingOnYou: 'Агент чекає на тебе' },
+  es: { workDone: 'El trabajo parece terminado', waitingOnYou: 'El agente espera tu respuesta' },
+  'pt-BR': { workDone: 'O trabalho parece concluído', waitingOnYou: 'O agente está esperando por você' },
+  ko: { workDone: '작업이 끝난 것 같아요', waitingOnYou: '에이전트가 응답을 기다려요' },
+  pl: { workDone: 'Praca wygląda na zakończoną', waitingOnYou: 'Agent czeka na Ciebie' },
+  ja: { workDone: '作業が完了したようです', waitingOnYou: 'エージェントがあなたの返答を待っています' },
+  tr: { workDone: 'İş tamamlanmış görünüyor', waitingOnYou: 'Ajan yanıtını bekliyor' },
+  ar: { workDone: 'يبدو أن العمل قد انتهى', waitingOnYou: 'الوكيل بانتظار ردّك' },
+  he: { workDone: 'נראה שהעבודה הסתיימה', waitingOnYou: 'הסוכן מחכה לתשובה שלך' },
+  it: { workDone: 'Il lavoro sembra finito', waitingOnYou: 'L’agente ti sta aspettando' },
+  gl: { workDone: 'O traballo parece rematado', waitingOnYou: 'O axente agarda a túa resposta' },
+} satisfies Record<keyof typeof NOTIFICATION_TEXT_BY_LOCALE, { workDone: string; waitingOnYou: string }>;
 
 const isNotificationLocale = (value: string): value is keyof typeof NOTIFICATION_TEXT_BY_LOCALE =>
   Object.hasOwn(NOTIFICATION_TEXT_BY_LOCALE, value);
@@ -373,11 +490,14 @@ export function notificationTexts(locale: string | null | undefined) {
 
 export function defaultNotificationTemplates(locale: string | null | undefined) {
   const texts = notificationTexts(locale);
+  const turnTitles = TURN_NOTIFICATION_TITLES[normalizeNotificationLocale(locale)];
   return {
     completion: { title: texts.readyTitle, message: texts.readyMessage },
     error: { title: texts.errorTitle, message: '{last_message}' },
     question: { title: texts.questionTitle, message: '{last_message}' },
     subtask: { title: texts.readyTitle, message: texts.readyMessage },
+    workDone: { title: turnTitles.workDone, message: '{last_message}' },
+    waitingOnYou: { title: turnTitles.waitingOnYou, message: '{last_message}' },
   };
 }
 

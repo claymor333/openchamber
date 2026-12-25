@@ -53,6 +53,10 @@
     "projects": {
       "scope": "instance"
     },
+    "projectMembershipRevision": {
+      "scope": "instance",
+      "computed": true
+    },
     "activeProjectId": {
       "scope": "instance",
       "adopt": "bootstrap-only"
@@ -224,6 +228,9 @@
     "agentWorkflowAutoApproveLeads": {
       "scope": "instance"
     },
+    "leadsAutoCompact": {
+      "scope": "instance"
+    },
     "isolatedSpacesEnabled": {
       "scope": "instance"
     },
@@ -258,6 +265,21 @@
     "autoDeleteAfterDays": {
       "scope": "instance"
     },
+    "nodeAgentSlots": {
+      "scope": "instance"
+    },
+    "nodeIcon": {
+      "scope": "instance"
+    },
+    "autoIncludesLocal": {
+      "scope": "instance"
+    },
+    "nodeProjectsRoot": {
+      "scope": "instance"
+    },
+    "machinePreviewDomain": {
+      "scope": "instance"
+    },
     "sessionRetentionOnlyArchived": {
       "scope": "instance"
     },
@@ -289,6 +311,9 @@
       "scope": "profile"
     },
     "sttProvider": {
+      "scope": "instance"
+    },
+    "sttOpencodeModel": {
       "scope": "instance"
     },
     "sttServerUrl": {
@@ -377,6 +402,10 @@
       "scope": "profile",
       "perSurface": true
     },
+    "sidebarSplitByComputer": {
+      "scope": "profile",
+      "perSurface": true
+    },
     "sessionWorkIncludesPinned": {
       "scope": "profile"
     },
@@ -403,6 +432,14 @@
       "perSurface": true
     },
     "sidebarShowSubagentSessions": {
+      "scope": "profile",
+      "perSurface": true
+    },
+    "sidebarShowOtherMachines": {
+      "scope": "profile",
+      "perSurface": true
+    },
+    "sidebarGroupWorktreeSessions": {
       "scope": "profile",
       "perSurface": true
     },
@@ -442,10 +479,6 @@
     },
     "showReasoningTraces": {
       "scope": "profile"
-    },
-    "streamingAutoFollowEnabled": {
-      "scope": "profile",
-      "perSurface": true
     },
     "collapsibleThinkingBlocks": {
       "scope": "profile"
@@ -493,7 +526,7 @@
     "showToolFileIcons": {
       "scope": "profile"
     },
-    "showLiveActivityPreview": {
+    "mcpSwitchRuntimeOnly": {
       "scope": "profile"
     },
     "codeBlockLineWrap": {
@@ -505,10 +538,22 @@
     "copyMessagesAsPlainText": {
       "scope": "profile"
     },
+    "imageExportTarget": {
+      "scope": "profile"
+    },
     "selectionApprovalText": {
       "scope": "profile"
     },
+    "selectionQuickReplies": {
+      "scope": "profile"
+    },
     "keepEarlierReplies": {
+      "scope": "profile"
+    },
+    "keepStepNotes": {
+      "scope": "profile"
+    },
+    "expandAllSteps": {
       "scope": "profile"
     },
     "showTurnChangedFiles": {
@@ -544,6 +589,9 @@
     "gitChangesViewMode": {
       "scope": "profile"
     },
+    "gitChangesViewModeExplicit": {
+      "scope": "profile"
+    },
     "gitmojiEnabled": {
       "scope": "profile"
     },
@@ -568,6 +616,13 @@
     "fileEditorWrapLines": {
       "scope": "profile"
     },
+    "fileEditorLineBlame": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop"
+      ]
+    },
     "confirmFileTreeMove": {
       "scope": "profile"
     },
@@ -579,6 +634,13 @@
       ]
     },
     "layoutAnimations": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop"
+      ]
+    },
+    "sidebarEdgePeekEnabled": {
       "scope": "profile",
       "surfaces": [
         "web",
@@ -665,7 +727,10 @@
     "documentAttachBehavior": {
       "scope": "profile"
     },
-    "savePastedImagesAsFiles": {
+    "attachmentSaveMode": {
+      "scope": "profile"
+    },
+    "snippetPickerEnabled": {
       "scope": "profile"
     },
     "keepModelOnAgentSwitch": {
@@ -700,6 +765,10 @@
       "perSurface": true
     },
     "chatFontSize": {
+      "scope": "profile",
+      "perSurface": true
+    },
+    "chatLineHeight": {
       "scope": "profile",
       "perSurface": true
     },
@@ -770,6 +839,12 @@
     "walkthroughModelVariant": {
       "scope": "profile"
     },
+    "titleModelOverride": {
+      "scope": "profile"
+    },
+    "titleModelVariant": {
+      "scope": "profile"
+    },
     "fallbackModel": {
       "scope": "profile"
     },
@@ -818,13 +893,34 @@
     "providerOrder": {
       "scope": "profile"
     },
+    "leadModelApprovalEnabled": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
     "sessionRecapEnabled": {
-      "scope": "profile"
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
     },
     "sessionSuggestionEnabled": {
-      "scope": "profile"
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
     },
     "sessionWorkEnabled": {
+      "scope": "profile"
+    },
+    "sessionDoneHintEnabled": {
       "scope": "profile"
     },
     "sessionWorkAutoDoneDays": {
@@ -850,6 +946,22 @@
       ]
     },
     "sessionGoalMaxAutoTurns": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    "sessionGoalAuditTimeout": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    "sessionGoalAuditTimeoutSeconds": {
       "scope": "profile",
       "surfaces": [
         "web",
@@ -893,6 +1005,14 @@
     "notificationMode": {
       "scope": "profile"
     },
+    "suppressMobilePushWhileDesktopActive": {
+      "scope": "instance",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
     "notifyOnSubtasks": {
       "scope": "profile"
     },
@@ -902,7 +1022,26 @@
     "notifyOnPullRequests": {
       "scope": "profile"
     },
+    "notifyOnWorkDone": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    "notifyOnWaitingOnYou": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
     "notifyOnError": {
+      "scope": "profile"
+    },
+    "notifyOnSubagentErrors": {
       "scope": "profile"
     },
     "notifyOnQuestion": {
@@ -918,6 +1057,9 @@
       "scope": "profile"
     },
     "usageDisplayMode": {
+      "scope": "profile"
+    },
+    "usageResetDisplay": {
       "scope": "profile"
     },
     "usageDropdownProviders": {
@@ -1036,6 +1178,10 @@
       "scope": "device",
       "local": true
     },
+    "sharedContextPanels": {
+      "scope": "device",
+      "local": true
+    },
     "contextEditorTreeVisible": {
       "scope": "device",
       "local": true
@@ -1049,6 +1195,14 @@
       "local": true
     },
     "gitSidebarWidth": {
+      "scope": "device",
+      "local": true
+    },
+    "gitShowAllRepositories": {
+      "scope": "device",
+      "local": true
+    },
+    "workflowsSidebarWidth": {
       "scope": "device",
       "local": true
     },
@@ -1144,6 +1298,10 @@
       "scope": "device",
       "local": true
     },
+    "lastSelectedModelOrigin": {
+      "scope": "device",
+      "local": true
+    },
     "desktopSplashColors": {
       "scope": "instance",
       "owner": "desktop-shell",
@@ -1172,6 +1330,20 @@
         "desktop"
       ]
     },
+    "desktopKeepAwakeMode": {
+      "scope": "instance",
+      "owner": "desktop-shell",
+      "surfaces": [
+        "desktop"
+      ]
+    },
+    "desktopKeepServerRunning": {
+      "scope": "instance",
+      "owner": "desktop-shell",
+      "surfaces": [
+        "desktop"
+      ]
+    },
     "desktopLocalPort": {
       "scope": "instance",
       "owner": "desktop-shell",
@@ -1187,6 +1359,13 @@
       ]
     },
     "desktopWindowState": {
+      "scope": "instance",
+      "owner": "desktop-shell",
+      "surfaces": [
+        "desktop"
+      ]
+    },
+    "desktopWindowTransparency": {
       "scope": "instance",
       "owner": "desktop-shell",
       "surfaces": [

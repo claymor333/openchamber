@@ -14,7 +14,7 @@ import { legacyChatQuoteAnchor } from '@/lib/chatQuoteAnchor';
 import { useChatQuoteHighlightApi } from '../../hooks/chatQuoteHighlightStore';
 import { fileWithDiffCommentOrigin } from '@/lib/diffCommentOrigin';
 import { isWholeFileComment } from '@/components/comments/wholeFileComment';
-import { ReceivedPageCard } from '../../sharePages/received/ReceivedPageCard';
+import { ReceivedPagePill } from '../../sharePages/received/ReceivedPagePill';
 import { readBrowserAnnotationPrompt } from '@/lib/browser/annotationPrompt';
 import { chatQuoteExcerpt, quoteDisplayText } from '@/lib/messages/quoteDisplayText';
 import { ChatQuoteBody } from '../../ChatQuoteBody';
@@ -277,9 +277,10 @@ const UserContextPart: React.FC<{
         case 'guest-pr':
         case 'session':
         case 'session-message':
+        case 'lead-return':
             return null;
         case 'shared-page':
-            return <ReceivedPageCard payload={payload} />;
+            return <ReceivedPagePill payload={payload} />;
     }
 };
 

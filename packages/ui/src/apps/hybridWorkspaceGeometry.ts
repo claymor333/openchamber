@@ -8,9 +8,8 @@ type HybridWorkspaceGeometryInput = {
   legacyWorkspacePanelWidth: number;
   viewportWidth: number;
   sidebarWidth: number;
-  workStatusReserved: boolean;
-  chatCovered: boolean;
-  workStatusColumnWidth: number;
+  railWidth: number;
+  workStatusWidth: number;
 };
 
 type HybridWorkspaceGeometry = {
@@ -18,27 +17,22 @@ type HybridWorkspaceGeometry = {
   chatInsetEnd: number;
 };
 
-export const resolveHybridWorkspaceGeometry = (input: HybridWorkspaceGeometryInput): HybridWorkspaceGeometry => {
-  const {
-    isHybridTablet,
-    panelIsOpen,
-    isExpanded,
-    resizeWidth,
-    legacyWorkspacePanelWidth,
-    viewportWidth,
-    sidebarWidth,
-    workStatusReserved,
-    chatCovered,
-    workStatusColumnWidth,
-  } = input;
+export const resolveHybridWorkspaceGeometry = ({
+  isHybridTablet,
+  panelIsOpen,
+  isExpanded,
+  resizeWidth,
+  legacyWorkspacePanelWidth,
+  viewportWidth,
+  sidebarWidth,
+  railWidth,
+  workStatusWidth,
+}: HybridWorkspaceGeometryInput): HybridWorkspaceGeometry => {
   if (!isHybridTablet) {
     return { workspacePanelWidth: legacyWorkspacePanelWidth, chatInsetEnd: legacyWorkspacePanelWidth };
   }
-  const workspacePanelWidth = panelIsOpen
-    ? (isExpanded ? Math.max(0, viewportWidth - sidebarWidth - RAIL_WIDTH_PX) : resizeWidth)
-    : workStatusReserved && !chatCovered
-      ? workStatusColumnWidth
-      : 0;
-  const chatInsetEnd = isExpanded ? RAIL_WIDTH_PX : workspacePanelWidth + RAIL_WIDTH_PX;
+  const openWidth = isExpanded ? Math.max(0, viewportWidth - sidebarWidth - railWidth) : resizeWidth;
+  const workspacePanelWidth = panelIsOpen ? openWidth : 0;
+  const chatInsetEnd = isExpanded ? railWidth : workspacePanelWidth + workStatusWidth + railWidth;
   return { workspacePanelWidth, chatInsetEnd };
 };

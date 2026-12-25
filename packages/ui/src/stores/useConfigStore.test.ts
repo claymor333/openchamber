@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { Agent, Config } from '@/lib/opencode/model';
 import type { ModelMetadata } from '@/types';
 import type { DesktopSettings } from '@/lib/desktop';
+import type { GitWorktreeBootstrapStatus } from '@/lib/api/types';
 import { getRuntimeKey, subscribeRuntimeEndpointChanged, switchRuntimeEndpoint } from '@/lib/runtime-switch';
 import { directoryEnvironment } from './test-support/directoryEnvironment';
 import { flushDeferredStorage } from './utils/safeStorage';
@@ -22,6 +23,8 @@ let getConfigCalls = 0;
 let configByDirectory = new Map<string, Config>();
 let listAgentsCalls = 0;
 let liveAgents: TestAgent[] = [];
+let agentBuiltInByName: Record<string, boolean> | null = null;
+let agentSourceDirectories: Array<string | null> = [];
 let listAgentsImpl: ((directory?: string | null) => Promise<TestAgent[]>) | null = null;
 let getProvidersForConfigImpl: ((directory?: string | null) => Promise<TestProviderResponse>) | null = null;
 let persistedOpenChamberSettings: DesktopSettings | null = {};
@@ -129,6 +132,7 @@ const deferred = <T,>() => {
 
 let directoryAvailability: 'available' | 'missing' | 'unknown' = 'available';
 let trustPendingDirectories = new Set<string>();
+let worktreeBootstrapStatuses = new Map<string, GitWorktreeBootstrapStatus>();
 const providerReads = new Map<string, { promise: Promise<TestProviderResponse>; remaining: number }>();
 environment.respondSettings(async (_url, init) => {
   if (init?.method === 'PUT' || init?.method === 'PATCH') {
@@ -162,6 +166,13 @@ environment.respond(async (url, init) => {
       if (!read.remaining && providerReads.get(providerKey) === read) providerReads.delete(providerKey);
     }
   }
+  if (url.pathname.startsWith('/api/config/agents/')) {
+    agentSourceDirectories.push(url.searchParams.get('directory'));
+    const flags = agentBuiltInByName;
+    if (!flags) return new Response('', { status: 500 });
+    const name = decodeURIComponent(url.pathname.slice('/api/config/agents/'.length));
+    return Response.json(name in flags ? { isBuiltIn: flags[name] === true } : {});
+  }
   if (url.pathname === '/api/agent') {
     listAgentsCalls += 1;
     try {
@@ -170,6 +181,7 @@ environment.respond(async (url, init) => {
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       if (error.cause instanceof Error && 'data' in error.cause) return Response.json({ name: error.cause.name, data: error.cause.data }, { status: 400 });
+      if ('status' in error && error.status === 503) return Response.json({ error: error.message }, { status: 503 });
       if ('status' in error && error.status === 403) {
         return Response.json(trustPendingDirectories.has(directory)
           ? { error: 'Folder is not trusted', code: 'opencode_trust_required', directory }
@@ -194,6 +206,7 @@ environment.respond(async (url, init) => {
     const { paths } = JSON.parse(String(init?.body));
     return Response.json({ results: paths.map((path: string) => ({ path, isDirectory: directoryAvailability === 'available', reason: directoryAvailability === 'missing' ? 'not-found' : 'unavailable' })) });
   }
+  if (url.pathname === '/api/git/worktrees/bootstrap-status') return Response.json(worktreeBootstrapStatuses.get(directory) ?? { status: 'ready', error: null, updatedAt: 1 });
   if (url.pathname === '/api/opencode/trust') return Response.json({ directory, trusted: !trustPendingDirectories.has(directory), fingerprint: null, items: [] });
   if (url.pathname === '/api/location' || url.pathname === '/api/session') return Response.json({}, { status: 401 });
   return Response.json({});
@@ -211,6 +224,8 @@ environment.cleanup(subscribeOpenCodeTrust(() => {
   trustPrompts.push(prompt.directory);
   void settleOpenCodeTrust('skip');
 }));
+const { clearWorktreeBootstrapState, getWorktreeBootstrapState, subscribeWorktreeBootstrapState } = await import('@/lib/worktrees/worktreeBootstrap');
+const { toast } = await import('@/components/ui');
 const { emitConfigChange } = await import('@/lib/configSync');
 const { invalidateSettingsCache, updateDesktopSettings } = await import('@/lib/persistence');
 
@@ -231,6 +246,7 @@ const { useSelectionStore } = await import('@/sync/selection-store');
 const { useSessionUIStore } = await import('@/sync/session-ui-store');
 const { useRoutingStore } = await import('@/stores/useRoutingStore');
 const { useUIStore } = await import('@/stores/useUIStore');
+const { applySettingsToStores } = await import('@/lib/settings/registry');
 let testRuntime = 0;
 
 test('configuration subscriptions stay singleton when setup is called again', async () => {
@@ -295,9 +311,13 @@ describe('useConfigStore provider persistence', () => {
     configByDirectory = new Map<string, Config>();
     listAgentsCalls = 0;
     liveAgents = [];
+    agentBuiltInByName = null;
+    agentSourceDirectories = [];
     listAgentsImpl = null;
     getProvidersForConfigImpl = null;
     trustPendingDirectories = new Set<string>();
+    worktreeBootstrapStatuses = new Map<string, GitWorktreeBootstrapStatus>();
+    clearWorktreeBootstrapState(DIRECTORY);
     trustPrompts.length = 0;
     opencodeClient.setDirectory(DIRECTORY);
     persistedOpenChamberSettings = {};
@@ -315,7 +335,7 @@ describe('useConfigStore provider persistence', () => {
       lastUsedProvider: null,
     });
     useSessionUIStore.setState({ currentSessionId: null, availableWorktreesByProject: new Map() });
-    useUIStore.setState({ hiddenModels: [], lastSelectedModel: undefined, lastUsedEfforts: {} });
+    useUIStore.setState({ hiddenModels: [], lastSelectedModel: undefined, lastSelectedModelOrigin: undefined, lastUsedEfforts: {} });
     useConfigStore.setState({
       activeDirectoryKey: DIRECTORY,
       directoryScoped: {},
@@ -364,6 +384,32 @@ describe('useConfigStore provider persistence', () => {
     expect(useConfigStore.getState().currentModelId).toBe('chosen-model');
     expect(useConfigStore.getState().currentVariant).toBe('high');
     expect(useConfigStore.getState().currentVariantSelection.override).toBe('high');
+  });
+
+  test('agent catalog marks user-configured built-in names as non-native', async () => {
+    liveAgents = [{ name: 'explore', mode: 'primary' }, { name: 'build', mode: 'primary' }];
+    agentBuiltInByName = { explore: false, build: true };
+    await useConfigStore.getState().loadAgents({ directory: DIRECTORY });
+    const agents = selectConfigAgentsForDirectory(useConfigStore.getState(), DIRECTORY);
+    expect(agents.find((agent) => agent.name === 'explore')?.native).toBe(false);
+    expect(agents.find((agent) => agent.name === 'build')?.native).toBe(true);
+  });
+
+  test('agent provenance is read for a Unicode folder and survives a failed source read', async () => {
+    const directory = '/workspace/проєкт';
+    const native = () => selectConfigAgentsForDirectory(useConfigStore.getState(), directory).map((agent) => agent.native);
+    liveAgents = [{ name: 'explore', mode: 'primary' }, { name: 'build', mode: 'primary' }];
+    await useConfigStore.getState().loadAgents({ directory });
+    expect(native()).toEqual([undefined, undefined]);
+
+    agentBuiltInByName = { explore: false, build: true };
+    await useConfigStore.getState().loadAgents({ directory, fresh: true });
+    expect(native()).toEqual([false, true]);
+    expect(new Set(agentSourceDirectories)).toEqual(new Set([directory]));
+
+    agentBuiltInByName = null;
+    await useConfigStore.getState().loadAgents({ directory, fresh: true });
+    expect(native()).toEqual([false, true]);
   });
 
   test('worktree catalog uses its own directory and retains its manual model across switches', async () => {
@@ -465,6 +511,58 @@ describe('useConfigStore provider persistence', () => {
       expect(state.currentVariantSelection).toEqual({ override, inherited: 'high' });
       expect(state.directoryScoped[worktree]?.currentVariant).toBe(override ?? undefined);
       expect(state.directoryScoped[worktree]?.currentVariantSelection).toEqual({ override, inherited: 'high' });
+    });
+  }
+
+  test('a model picked on this computer is not carried to a machine, and one picked on a machine stays on that machine', async () => {
+    const machine = '/nodes/a1b2c3d4e5f6/home/me/app';
+    const machineWorktree = '/nodes/a1b2c3d4e5f6/home/me/app-wt';
+    getProvidersForConfigImpl = async (directory) => (directory?.startsWith('/nodes/')
+      ? { providers: [providerInfo('remote')], models: [model('remote', 'R', ['low'])], default: { providerID: 'remote', id: 'R' } }
+      : { providers: [providerInfo('shared')], models: [model('shared', 'A', ['low']), model('shared', 'B', ['low'])], default: { providerID: 'shared', id: 'A' } });
+
+    await useConfigStore.getState().activateDirectory(DIRECTORY);
+    useConfigStore.getState().setModel('B');
+    expect(useConfigStore.getState().selectionSource).toBe('manual');
+
+    await useConfigStore.getState().activateDirectory(machine, { preserveManualModel: true });
+    expect(useConfigStore.getState()).toMatchObject({ currentProviderId: 'remote', currentModelId: 'R' });
+
+    useConfigStore.getState().setModel('R');
+    await useConfigStore.getState().activateDirectory(machineWorktree, { preserveManualModel: true });
+    expect(useConfigStore.getState()).toMatchObject({ currentProviderId: 'remote', currentModelId: 'R', selectionSource: 'manual' });
+  });
+
+  for (const picked of [true, false]) {
+    test(`[issue-7951] a moved session takes its ${picked ? 'picked' : 'default'} model and agent into a folder that resolves others`, async () => {
+      liveAgents = [testAgent('build'), testAgent('plan')];
+      getProvidersForConfigImpl = async () => ({
+        providers: [providerInfo('shared')],
+        models: [model('shared', 'A'), model('shared', 'B')],
+        default: { providerID: 'shared', id: 'A' },
+      });
+      projectsState.projects[1] = { ...projectsState.projects[1], defaultModel: 'shared/A', defaultAgent: 'plan' };
+      if (!picked) projectsState.projects[0] = { ...projectsState.projects[0], defaultModel: 'shared/B', defaultAgent: 'build' };
+      await useConfigStore.getState().activateDirectory(OTHER_DIRECTORY);
+      expect(useConfigStore.getState()).toMatchObject({ currentModelId: 'A', currentAgentName: 'plan' });
+
+      await useConfigStore.getState().activateDirectory(DIRECTORY);
+      if (picked) {
+        useConfigStore.getState().setModel('B');
+        useConfigStore.getState().setAgent('build', { keepModel: true });
+      }
+      const session = { currentModelId: 'B', currentAgentName: 'build' };
+      expect(useConfigStore.getState()).toMatchObject({ ...session, selectionSource: picked ? 'manual' : 'auto' });
+
+      await useConfigStore.getState().activateDirectory(OTHER_DIRECTORY, { keepSelection: true });
+      await useConfigStore.getState().loadProviders({ directory: OTHER_DIRECTORY, source: 'test:move', fresh: true });
+      await useConfigStore.getState().loadAgents({ directory: OTHER_DIRECTORY, source: 'test:move', fresh: true });
+
+      expect(useConfigStore.getState().activeDirectoryKey).toBe(OTHER_DIRECTORY);
+      expect(useConfigStore.getState()).toMatchObject({ currentProviderId: 'shared', ...session });
+      // A later plain activation of the same folder, as the directory store triggers, keeps them.
+      await useConfigStore.getState().activateDirectory(OTHER_DIRECTORY);
+      expect(useConfigStore.getState()).toMatchObject(session);
     });
   }
 
@@ -593,13 +691,11 @@ describe('useConfigStore provider persistence', () => {
     ]);
   });
 
-  test('Settings without a project reads the active catalog', () => {
-    // No project added: Settings has no directory, and the only catalog
-    // loaded is the one for the directory the app is on.
+  test('explicit Global excludes the active checkout catalog while ambient consumers keep it', () => {
     useConfigStore.setState({ providers: [provider('opencode-go')], directoryScoped: {}, activeDirectoryKey: '/home/user' });
     const state = useConfigStore.getState();
     const providers = state.providers;
-    expect(selectProvidersForDirectory(state, null)).toBe(providers);
+    expect(selectProvidersForDirectory(state, null)).toEqual([]);
     expect(selectProvidersForDirectory(state, undefined)).toBe(providers);
     expect(selectProvidersForDirectory(state, OTHER_DIRECTORY)).toEqual([]);
   });
@@ -2177,6 +2273,76 @@ describe('useConfigStore provider persistence', () => {
     expect(useConfigStore.getState().lastInitFailure?.step).toBe('loadAgents');
   }, 10_000);
 
+  test('a worktree whose setup failed does not block startup, and says why', async () => {
+    const refused = Object.assign(new Error('Worktree checkout hydration configuration is invalid'), { status: 503 });
+    listAgentsImpl = async () => {
+      throw refused;
+    };
+    worktreeBootstrapStatuses.set(DIRECTORY, {
+      status: 'failed',
+      phase: 'directory-created',
+      error: 'Worktree checkout hydration configuration is invalid',
+      errorCode: 'INVALID_REQUEST',
+      updatedAt: 1,
+    });
+    const toastsBefore = toast.getHistory().length;
+    await useConfigStore.getState().initializeApp();
+
+    expect(useConfigStore.getState().isInitialized).toBe(true);
+    expect(useConfigStore.getState().lastInitFailure).toBeNull();
+    expect(getWorktreeBootstrapState(DIRECTORY)?.status).toBe('failed');
+    expect(listAgentsCalls).toBe(1);
+    const shown = toast.getHistory().slice(toastsBefore);
+    expect(shown.map((entry) => ('title' in entry ? entry.title : undefined))).toEqual(['Worktree setup failed']);
+  }, 10_000);
+
+  test('a catalog that loads after a repair clears the remembered setup failure', async () => {
+    const failed: GitWorktreeBootstrapStatus = { status: 'failed', phase: 'directory-created', error: 'Download failed', errorCode: 'TRANSPORT_FAILED', updatedAt: 1 };
+    listAgentsImpl = async () => {
+      throw Object.assign(new Error('Download failed'), { status: 503 });
+    };
+    worktreeBootstrapStatuses.set(DIRECTORY, failed);
+    await useConfigStore.getState().loadAgents({ directory: DIRECTORY });
+    expect(getWorktreeBootstrapState(DIRECTORY)?.status).toBe('failed');
+
+    worktreeBootstrapStatuses.set(DIRECTORY, { status: 'ready', phase: 'setup-ready', error: null, updatedAt: 2 });
+    listAgentsImpl = null;
+    liveAgents = [testAgent('build')];
+    const changed = new Promise<void>((resolve) => {
+      const unsubscribe = subscribeWorktreeBootstrapState(() => {
+        unsubscribe();
+        resolve();
+      });
+    });
+    expect(await useConfigStore.getState().loadAgents({ directory: DIRECTORY })).toBe(true);
+    await changed;
+    expect(getWorktreeBootstrapState(DIRECTORY)?.status).toBe('ready');
+  }, 10_000);
+
+  test('a 503 from a folder whose setup did not fail still fails startup', async () => {
+    listAgentsImpl = async () => {
+      throw Object.assign(new Error('OpenCode is restarting'), { status: 503 });
+    };
+    await useConfigStore.getState().initializeApp();
+
+    expect(useConfigStore.getState().isInitialized).toBe(false);
+    expect(useConfigStore.getState().lastInitFailure?.step).toBe('loadAgents');
+    expect(getWorktreeBootstrapState(DIRECTORY)).toBeNull();
+  }, 10_000);
+
+  test('a worktree still being set up keeps retrying and is not reported as failed', async () => {
+    listAgentsImpl = async () => {
+      throw Object.assign(new Error('Timed out waiting for worktree checkout'), { status: 503 });
+    };
+    worktreeBootstrapStatuses.set(DIRECTORY, { status: 'pending', phase: 'directory-created', error: null, updatedAt: 1 });
+    const toastsBefore = toast.getHistory().length;
+    await useConfigStore.getState().loadAgents({ directory: DIRECTORY });
+
+    expect(listAgentsCalls).toBe(3);
+    expect(getWorktreeBootstrapState(DIRECTORY)).toBeNull();
+    expect(toast.getHistory().length).toBe(toastsBefore);
+  }, 10_000);
+
   test('a failed agent load records its error text, and a later success clears it', async () => {
     listAgentsImpl = async () => {
       throw new Error('agent.list failed (500): provider plugin crashed');
@@ -2862,7 +3028,7 @@ describe('useConfigStore provider persistence', () => {
     liveAgents = [testAgent('build')];
     projectsState.projects[0] = { ...projectsState.projects[0], defaultModel: 'removed/chosen' };
     persistedOpenChamberSettings = { defaultModel: 'removed/global' };
-    useUIStore.getState().setLastSelectedModel('removed', 'picked');
+    useUIStore.getState().setLastSelectedModel('removed', 'picked', DIRECTORY);
     getProvidersForConfigImpl = async () => providerResponse('opencode', 'big-pickle');
 
     await useConfigStore.getState().loadProviders({ directory: DIRECTORY });
@@ -2880,8 +3046,8 @@ describe('useConfigStore provider persistence', () => {
     liveAgents = [testAgent('build')];
     persistedOpenChamberSettings = settings;
     useConfigStore.setState({ opencodeDefaultModel });
-    if (lastPick === 'chosen') useUIStore.getState().setLastSelectedModel('perf', 'chosen');
-    if (lastPick === 'zen') useUIStore.getState().setLastSelectedModel('opencode', 'big-pickle');
+    if (lastPick === 'chosen') useUIStore.getState().setLastSelectedModel('perf', 'chosen', DIRECTORY);
+    if (lastPick === 'zen') useUIStore.getState().setLastSelectedModel('opencode', 'big-pickle', DIRECTORY);
     const full = {
       providers: [providerInfo('opencode'), providerInfo('perf')],
       models: [model('opencode', 'big-pickle'), model('perf', 'chosen')],
@@ -2995,7 +3161,7 @@ describe('useConfigStore provider persistence', () => {
   test('a new session starts on the model last picked in a chat when nothing is configured (#1801)', async () => {
     const providers = [provider('opencode', 'big-pickle'), provider('deepseek', 'v4-pro')];
     useConfigStore.setState({ providers, agents: [testAgent('build')] });
-    useUIStore.getState().setLastSelectedModel('deepseek', 'v4-pro');
+    useUIStore.getState().setLastSelectedModel('deepseek', 'v4-pro', DIRECTORY);
     useConfigStore.getState().applyDefaultModelAgentSelection();
     expect(useConfigStore.getState()).toMatchObject({ currentProviderId: 'deepseek', currentModelId: 'v4-pro', selectionSource: 'auto' });
 
@@ -3012,14 +3178,45 @@ describe('useConfigStore provider persistence', () => {
 
   test('the last chat pick survives a provider that has not registered yet', () => {
     useConfigStore.setState({ providers: [provider('opencode', 'big-pickle')], agents: [testAgent('build')] });
-    useUIStore.getState().setLastSelectedModel('claude-code', 'opus');
+    useUIStore.getState().setLastSelectedModel('claude-code', 'opus', DIRECTORY);
     useConfigStore.getState().applyDefaultModelAgentSelection();
     expect(useConfigStore.getState()).toMatchObject({ currentProviderId: 'claude-code', currentModelId: 'opus' });
   });
 
+  test('a last chat pick missing from a catalog stands only on the computer it was picked on', () => {
+    const MACHINE = '/nodes/0123456789ab/workspace/project';
+    const hub = [provider('opencode', 'big-pickle'), provider('hub', 'opus')];
+    const machine = [provider('opencode', 'big-pickle'), provider('studio', 'local')];
+    const newDraftModel = (directory: string, providers: ReturnType<typeof provider>[]) => {
+      useConfigStore.setState({
+        activeDirectoryKey: directory,
+        providers,
+        agents: [testAgent('build')],
+        directoryScoped: { [directory]: {
+          providers, agents: [testAgent('build')], providersLoaded: true, currentProviderId: '', currentModelId: '',
+          currentAgentName: undefined, selectedProviderId: '', agentModelSelections: {}, defaultProviders: {},
+        } },
+      });
+      useConfigStore.getState().applyDefaultModelAgentSelection();
+      return `${useConfigStore.getState().currentProviderId}/${useConfigStore.getState().currentModelId}`;
+    };
+
+    useUIStore.getState().setLastSelectedModel('hub', 'opus', DIRECTORY);
+    expect(newDraftModel(MACHINE, machine)).toBe('opencode/big-pickle');
+    expect(newDraftModel(DIRECTORY, [provider('opencode', 'big-pickle'), provider('other', 'model')])).toBe('hub/opus');
+
+    useUIStore.getState().setLastSelectedModel('studio', 'local', MACHINE);
+    expect(newDraftModel(MACHINE, machine)).toBe('studio/local');
+    expect(newDraftModel(DIRECTORY, hub)).toBe('opencode/big-pickle');
+
+    applySettingsToStores({ lastSelectedModel: 'hub/opus' });
+    applySettingsToStores({ lastSelectedModel: 'studio/local' });
+    expect(newDraftModel(DIRECTORY, hub)).toBe('studio/local');
+  });
+
   test('anything configured outranks the last chat pick, and a hidden pick is skipped', () => {
     const providers = [provider('opencode', 'big-pickle'), provider('deepseek', 'v4-pro'), provider('anthropic', 'claude')];
-    useUIStore.getState().setLastSelectedModel('deepseek', 'v4-pro');
+    useUIStore.getState().setLastSelectedModel('deepseek', 'v4-pro', DIRECTORY);
 
     useConfigStore.setState({ providers, agents: [testAgent('build')], settingsDefaultModel: 'anthropic/claude' });
     useConfigStore.getState().applyDefaultModelAgentSelection();

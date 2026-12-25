@@ -36,6 +36,7 @@ belong to `../DOCUMENTATION.md`.
 - Outbound proxy environment resolution accepts uppercase and lowercase names,
   appends loopback bypasses and writes both NO_PROXY spellings. Node's optional
   global proxy API and Bun's environment-based fetch retain their own behavior.
+  On Node, `withOutboundProxyFromEnv` applies that proxy around one call, then restores the previous globals; it never writes NO_PROXY. On Bun, fetch ignores it and applies the environment proxy to every request itself.
 - Only quota and usage queries, models.dev metadata, skill catalogs and server
   update checks use the saved outbound proxy. New requests check enterprise
   policy when selecting the proxy. The override never changes the launch
@@ -45,6 +46,11 @@ belong to `../DOCUMENTATION.md`.
   file that enables enterprise mode. Policy polling rewrites managed config
   when its effective value changes, including when the policy file first
   appears.
+- The policy's agent limits (`permissionModes`, `permissionDefaultMode`,
+  `workflows`) apply at every read through `withAgentPolicy`, over the stored
+  settings, which stay untouched so lifting the policy restores the user's
+  choices. They come from the file only, with or without enterprise mode; a
+  broken file allows Ask only, defaults to Ask and turns workflows off.
 - Provider-route matching retains case folding, duplicate separators, escapes,
   MCP OAuth exceptions and refusal of ambiguous paths. MCP integration ids
   contain 16 hexadecimal digits. Credential creation is refused in enterprise
@@ -78,7 +84,11 @@ Bun's per-request proxy keeps the override out of unrelated fetches and child
 processes. Node, the packaged desktop's embedded server included, has no public
 per-request fetch proxy. Its global proxy API (`http.setGlobalProxyFromEnv`)
 builds an `EnvHttpProxyAgent` and installs it under undici's
-`Symbol.for('undici.globalDispatcher.1')`. The server calls it, takes that
+`Symbol.for('undici.globalDispatcher.2')` (Node 26.14 and later, which also put
+a new compatibility wrapper under `.1` on every install) or
+`Symbol.for('undici.globalDispatcher.1')` (earlier). The server reads `.2`
+first, because the `.1` wrapper never matches the dispatcher it saved before.
+The server calls it, takes that
 dispatcher and restores the previous globals in one synchronous step, then
 passes the dispatcher to the supported requests only, so no other request of the
 process can run while the saved proxy is global. Installing the proxy around
@@ -159,6 +169,50 @@ accepts both formats.
 scripts in pnpm 10+. Update commands approve the existing `msgpackr-extract` and
 `node-pty` builds only from 10.4 onward, because earlier releases reject
 `--allow-build`.
+
+### Why Linux npm checks the containing directories
+
+npm moves aside the old package and its executable link before replacing
+them. Write and search access are needed on the scope directory and the
+global bin directory even when the package files themselves are readable.
+If npm has bin linking disabled and there is no old link, it can leave the
+bin directory alone.
+The CLI and web route check those directories before their update can stop
+the server. Unresolved directories are left to npm; only an access denial
+triggers the permission guidance.
+
+### Why npm updates derive a custom prefix from the installed package path
+
+SSH installation places `@openchamber/web` under `~/.openchamber/npm-global`
+with `npm install -g --prefix`, while the host's default global npm prefix
+often remains `/usr/local`. Setting `npm_config_prefix` on the server process
+was rejected because child terminals and agent shells inherit the server
+environment; `nvm` refuses to load when `npm_config_prefix` is set, and user
+`npm -g` commands in terminals would target OpenChamber's private prefix.
+`npm-install-prefix.ts` derives the prefix directly from the running package's
+global `node_modules` layout, rejecting pnpm, Yarn, Bun, Volta and local
+project trees. Linux permission checks inspect that prefix's `bin` and
+`@openchamber` directories directly. The `bin-links` read, version verification
+and update commands pass `--prefix` unless `npm prefix -g` confirms the same
+folder. A failed `npm prefix -g` keeps the running package's prefix: falling
+back to npm's default could update and verify a second copy. `--prefix` is left
+out for a matching folder because it can switch npm to another global config
+when that config is what sets the prefix.
+
+Windows keeps the plain global install. Its probes and updates go through
+`cmd.exe`, which expands percent signs in a prefix even inside double quotes.
+
+### Why package-manager detection does not hold up the server
+
+The probes run with `spawnSync`, and the server answers no request while one runs on its main thread. Every update check asks for the package manager: 3 s after each page load, then on a timer (hourly by default), and on each check the user starts. These checks take the package manager from the first detection. With npm each repeat took 0.75 to 0.95 s, long enough for a delete made then to be lost when the page reloaded.
+
+`POST /api/openchamber/update-install` asks `detectPackageManagerDetails()`, which returns a copy of the same first detection. The global root and the resolved executable in it are a snapshot for the update log. `getUpdateCommand()` resolves the executable again and `getNpmUpdatePermissionError()` checks the directories again at install time, so the install takes only the package manager name from the first detection.
+
+If the detection cache is empty, an update check runs the probes in a worker so the server can keep answering requests. Concurrent checks share that detection. The first result to enter the cache wins, even if it comes from the main thread while the worker is running.
+
+The worker uses the server's `process.argv[1]` to detect the install path. `SHARE_ENV` gives it startup environment changes and preserves case-insensitive environment lookup under Node on Windows.
+
+Detection runs on the main thread if the worker fails, exits without a result, or takes more than two minutes. Bun before 1.4 always detects on the main thread because it lacks `SHARE_ENV` support. The desktop runtime reports Electron directly.
 
 ### Why DO_NOT_TRACK drops the install ID and keeps the update check
 

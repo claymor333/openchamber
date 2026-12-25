@@ -1,9 +1,10 @@
 import type { Message, Part } from "@/lib/opencode/model"
 import { confirmedOptimisticIDs, isPendingInboxMessage, mergeMessages, type OptimisticItem } from "./optimistic"
 import type { SessionMaterializationReason } from "./event-reducer"
-import { isSameCompletedCompaction } from "./message-ordering"
+import { findSettledCompactionTwin } from "./message-ordering"
 import { toolContentShellChars } from "@/lib/opencode/toolContentShells"
 import { withoutCachedTranscript } from "./transcript-cache"
+import { adoptBackgroundShellTitlesFromParts } from "./background-shells"
 
 const STREAMING_PART_FIELDS = ["text", "output"] as const
 const ACTIVE_TOOL_STATUSES = new Set(["pending", "running"])
@@ -65,6 +66,7 @@ export function materializeFetchedSessionPage(
       parts: item.parts,
     })))
   }
+  adoptBackgroundShellTitlesFromParts(page.partsByMessageID.values())
   return materialized
 }
 
@@ -332,9 +334,9 @@ function mergeMaterializedParts(
   return [...mergedParts, ...missingLiveParts]
 }
 
-function settledCompactionTwin(existing: Message, incoming: readonly Message[], current: readonly Message[]): Message | undefined {
-  if (existing.role !== "compaction") return undefined
-  const twin = incoming.find((message) => isSameCompletedCompaction(message, existing))
+function settledCompactionTwin(existing: Message, incoming: readonly Message[], current: readonly Message[], olderPage: boolean): Message | undefined {
+  if (olderPage && existing.role === "compaction" && existing.status === "failed") return undefined
+  const twin = findSettledCompactionTwin(existing, incoming, current)
   return twin && !current.some((message) => message.id === twin.id) ? twin : undefined
 }
 
@@ -360,7 +362,7 @@ export function materializeSessionSnapshots(
   const movedIDs = new Set<string>()
   for (let index = 0; index < currentMessages.length; index += 1) {
     const existing = currentMessages[index]
-    const incoming = incomingByID.get(existing.id) ?? settledCompactionTwin(existing, nextMessages, currentMessages)
+    const incoming = incomingByID.get(existing.id) ?? settledCompactionTwin(existing, nextMessages, currentMessages, options.mode === "prepend")
     const delivered = incoming?.role === existing.role && isPendingInboxMessage(existing) && !isPendingInboxMessage(incoming)
     const completed = existing.role === "assistant"
       && incoming?.role === "assistant"

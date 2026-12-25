@@ -13,7 +13,7 @@
     # compiles, then exits on start with "Export named 'extension' not found
     # in module 'ws'" (its ws workaround, anomalyco/opencode#61518), so keep
     # nixpkgs on Bun 1.4.4 or newer.
-    opencode.url = "github:anomalyco/opencode/v2.4.3";
+    opencode.url = "github:anomalyco/opencode/v2.6.7";
   };
 
   outputs =
@@ -45,7 +45,7 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           # The desktop's Electron: the major is read from packages/electron
-          # devDependencies ("electron": "^45.0.0") at eval time, the same
+          # devDependencies ("electron": "^45.6.1") at eval time, the same
           # file that pins the bundled OpenCode, so an upstream bump fails
           # evaluation with the next step named instead of reaching the
           # runtime as a startup crash (2.4.0 shipped while the flake still
@@ -75,10 +75,10 @@
                     # so a nixpkgs update in flake.lock can change it.
                     hash =
                       {
-                        "v2.4.3" = {
-                          aarch64-darwin = "sha256-a+wFH4GWGfZ5Cf41dgDfXUevze4j5KrLWBWDBWdPkpU=";
-                          aarch64-linux = "sha256-+LjhxY054MMEG3lmkCk6riPk+x/uGV+j0ZOGEBj9KIQ=";
-                          x86_64-linux = "sha256-IQmeXlaBODwO8oIGeQuQYiSRRKqVwo2P8UpRsYfFhAg=";
+                        "v2.6.7" = {
+                          aarch64-darwin = "sha256-QGGy3GdzrT2s5ZjiMLWMZRwyxoDhfC3foXtwqhb5kcQ=";
+                          aarch64-linux = "sha256-g2bsH3xaUUNgqKTRsEZBaoGyFwaI4y/VxrCE25p6YQU=";
+                          x86_64-linux = "sha256-sEpEq1jjM71fbwWG5+zAj7if8V97k7hrPAZiTOAGBcA=";
                         };
                       }.${opencodeTag}.${system}
                         or (builtins.fromJSON (builtins.readFile "${opencode}/nix/hashes.json")).nodeModules.${system};
@@ -108,6 +108,8 @@
           };
           openchamber-desktop = pkgs.callPackage ./nix/gui.nix {
             inherit self version;
+            notifier = if pkgs.stdenv.hostPlatform.isLinux then pkgs.callPackage ./nix/notifier.nix { inherit self version; } else null;
+            windowBlur = if pkgs.stdenv.hostPlatform.isLinux then pkgs.callPackage ./nix/window-blur.nix { inherit self version; } else null;
             opencodeCli = opencode-cli;
             src = openchamber.passthru.src;
             openchamberCore = openchamber.passthru.core;
@@ -115,6 +117,10 @@
           };
           gui = openchamber-desktop;
           default = openchamber;
+        }
+        // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          openchamber-notifier = pkgs.callPackage ./nix/notifier.nix { inherit self version; };
+          openchamber-window-blur = pkgs.callPackage ./nix/window-blur.nix { inherit self version; };
         })
         // {
           # The pinned OpenCode CLI that OpenChamber's Nix packages run, exposed

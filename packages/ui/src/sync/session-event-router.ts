@@ -9,8 +9,9 @@ import {
   type GlobalSessionMutation,
 } from "@/stores/useGlobalSessionsStore"
 import { getRuntimeKey, subscribeRuntimeEndpointWillChange } from "@/lib/runtime-switch"
+import { applyRunOwnerEvents } from "@/lib/workflows/runOwners"
 import { streamPerfCount, streamPerfMark } from "@/stores/utils/streamDebug"
-import { applySessionPatch } from "./event-reducer"
+import { applySessionPatch, backfillSessionSelectionFromMessage } from "./event-reducer"
 import { stripSessionDiffSnapshots } from "./sanitize"
 import { shouldSkipStaleSessionEvent } from "./session-event-freshness"
 import { publishGlobalSessionMoves, type GlobalSessionMove } from "./session-moves"
@@ -18,7 +19,7 @@ import { noteLiveSessionCosts } from "./session-cost-alerts"
 import { readDirectorySession, withDirectorySessions } from "./session-cost-tree"
 import { getSyncSessionSlices } from "./sync-refs"
 import type { SessionTree } from "@/components/chat/work-status/subagentCost"
-import type { GlobalSessionStructure } from "@/stores/globalSessionStructure"
+import { viewedChildIdsOf, type GlobalSessionStructure } from "@/stores/globalSessionStructure"
 
 type DeferredGlobalSessionUpdate = {
   runtimeKey: string
@@ -55,7 +56,7 @@ export const readGlobalSessionTree = (
     const session = state.entityById.get(sessionId)
     return session && withDeferredGlobalUpdate(session, deferred.get(sessionId))
   },
-  childIdsOf: (sessionId) => state.structure.activeChildrenByParentId.get(sessionId),
+  childIdsOf: (sessionId) => viewedChildIdsOf(state, sessionId),
 })
 
 export const readSessionCostTree = (
@@ -125,6 +126,7 @@ subscribeRuntimeEndpointWillChange(clearPendingGlobalSessionUpdates)
 
 export const applySessionEventsToGlobalSessions = (payloads: readonly SyncEvent[]): void => {
   if (payloads.length === 0) return
+  applyRunOwnerEvents(payloads)
   const runtimeKey = getRuntimeKey()
   const store = useGlobalSessionsStore.getState()
   const changed = new Map<string, Session | null>()
@@ -175,6 +177,7 @@ export const applySessionEventsToGlobalSessions = (payloads: readonly SyncEvent[
       const { sessionID, patch } = payload.properties
       const currentSession = read(sessionID) ?? null
       if (!currentSession) {
+        if (patch.time?.archived) mutations.push({ type: "remove", sessionId: sessionID })
         if (patch.cost === undefined) continue
         const directorySession = readDirectorySession(sessionID, directorySlices ??= getSyncSessionSlices())
         if (!directorySession) continue
@@ -198,6 +201,15 @@ export const applySessionEventsToGlobalSessions = (payloads: readonly SyncEvent[
         appendUpsert(session)
         streamPerfCount("ui.global_sessions.event_update_immediate")
       }
+      continue
+    }
+
+    if (payload.type === "message.updated" && payload.properties.info.role === "assistant") {
+      const info = payload.properties.info
+      const currentSession = read(info.sessionID) ?? null
+      if (!currentSession) continue
+      const next = backfillSessionSelectionFromMessage(currentSession, info)
+      if (next !== currentSession) appendUpsert(next)
       continue
     }
 

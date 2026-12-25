@@ -5,6 +5,7 @@ import { readOpenCodeInfo } from './compatibility.js';
 import { waitForManagedPortRelease } from './network-runtime.js';
 import type { ManagedProcessCandidate, ManagedProcessRecovery, ManagedProcessRegistry } from './managed-process-registry.js';
 import type { ManagedOpenCodeLaunchSpec, OpenCodeLifecycleDependencies } from './lifecycle.js';
+import { MANAGED_PROXY_KEYS, sameProxyValue } from './managed-proxy-env.js';
 import type { ProcessEnvironment } from '../environment/variables.js';
 
 interface AdoptionTarget {
@@ -26,12 +27,13 @@ export const managedLaunchFingerprint = async (binary: string, args: string[]) =
     const stat = await fs.stat(mountedPath(file) && APPIMAGE ? APPIMAGE : file, { bigint: true });
     return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
   }));
-  return createHash('sha256').update(JSON.stringify([normalize(binary), args.map(normalize), files])).digest('hex');
+  const launchArgs = args.filter((arg) => !arg.startsWith('--title='));
+  return createHash('sha256').update(JSON.stringify([normalize(binary), launchArgs.map(normalize), files])).digest('hex');
 };
 
 export const managedUserEnvironmentKeyList = 'OPENCHAMBER_MANAGED_USER_ENV_KEYS';
 export const managedLaunchEnvironmentKeys = (env: ProcessEnvironment, userEnvironment: ProcessEnvironment) => [...new Set([
-  ...Object.keys(env).filter(name => /^(OPENCODE_|XDG_|HOME$|OPENCHAMBER_AGENT_TOOL_URL$|OPENCHAMBER_CHATS_DIR$|OPENCHAMBER_ENTERPRISE_MODE$)/.test(name)),
+  ...Object.keys(env).filter(name => /^(OPENCODE_|XDG_|HOME$|OPENCHAMBER_AGENT_TOOL_URL$|OPENCHAMBER_CHATS_DIR$|OPENCHAMBER_ENTERPRISE_MODE$|OPENCHAMBER_PLUGIN_KEY_FILE$)/.test(name)),
   ...Object.keys(userEnvironment),
 ])].sort().join(',');
 
@@ -56,7 +58,7 @@ const verifyManagedOpenCode = async (candidate: ManagedProcessCandidate, target:
 
   const expected = { ...target.env, ...target.launch.env };
   const launchKeys = [env[managedUserEnvironmentKeyList], expected[managedUserEnvironmentKeyList]].flatMap(value => value ? value.split(',') : []);
-  for (const name of new Set([...launchKeys, ...Object.keys(target.launch.env ?? {})])) {
+  for (const name of new Set([...launchKeys, ...Object.keys(target.launch.env ?? {}), ...MANAGED_PROXY_KEYS])) {
     if (name === 'OPENCODE_PASSWORD' || name === 'OPENCODE_SERVER_PASSWORD') continue;
     const oldValue = env[name];
     const previous = target.previousDirectory;
@@ -64,7 +66,7 @@ const verifyManagedOpenCode = async (candidate: ManagedProcessCandidate, target:
     const normalized = name === 'OPENCODE_CONFIG' || name === 'OPENCODE_CONFIG_CONTENT'
       ? oldValue?.replaceAll(`${previous}/`, `${current}/`)
       : oldValue;
-    if (normalized !== expected[name]) return null;
+    if (MANAGED_PROXY_KEYS.includes(name) ? !sameProxyValue(normalized, expected[name]) : normalized !== expected[name]) return null;
   }
   if (expected.OPENCHAMBER_AGENT_TOOL_URL && !/^[A-Za-z0-9_-]{43}$/.test(env.OPENCHAMBER_AGENT_TOOL_TOKEN ?? '')) return null;
 
@@ -82,19 +84,20 @@ type RecoveryDependencies = Pick<OpenCodeLifecycleDependencies, 'env' | 'state' 
   registry: ManagedProcessRegistry;
   adoption: ManagedOpenCodeAdoptionOptions | undefined;
   allowAdoption: boolean;
+  signal: AbortSignal;
   prepareTarget: () => Promise<Pick<AdoptionTarget, 'env' | 'version' | 'launch'>>;
   serveArgs: (hostname: string, port: number) => string[];
   publishEnvironment: (env: ProcessEnvironment) => void;
 };
 
 export const recoverManagedOpenCode = async ({
-  registry, adoption, allowAdoption, env, state, prepareTarget, serveArgs,
+  registry, adoption, allowAdoption, env, state, prepareTarget, serveArgs, signal,
   setOpenCodePort, setDetectedOpenCodeApiPrefix, syncToHmrState, diagnosticJournal, publishEnvironment,
 }: RecoveryDependencies) => {
   if (!registry.recovery) return false;
   const { readWorker } = registry.recovery;
   const hostname = env.ENV_CONFIGURED_OPENCODE_HOSTNAME;
-  const { adopted, portOwnedByAnotherListener, legacyPortPid } = await registry.recoverOrphanedProcess(async (candidate) => {
+  const { adopted, portOwnedByAnotherListener, legacyPortPid, timedOut } = await registry.recoverOrphanedProcess(async (candidate) => {
     if (!allowAdoption || !adoption || !candidate.instanceId || candidate.appVersion !== adoption.appVersion) return null;
     if (!['127.0.0.1', 'localhost', '0.0.0.0', '::', '[::]', '::1', '[::1]'].includes(hostname)) return null;
     if (env.ENV_CONFIGURED_OPENCODE_PORT && candidate.port !== env.ENV_CONFIGURED_OPENCODE_PORT) return null;
@@ -112,9 +115,10 @@ export const recoverManagedOpenCode = async ({
       password: adoption.configuredPassword,
     }, hostname, readWorker);
     if (state.isShuttingDown) throw new Error('OpenCode startup cancelled during shutdown');
-    return verified ? { ...verified, directory: previousDirectory, port: candidate.port } : null;
-  }, { log: console.log, callbackUrl: adoption?.callbackUrl?.(), requestedPort: env.ENV_CONFIGURED_OPENCODE_PORT });
+    return verified ? { ...verified, directory: previousDirectory, port: candidate.port, launch: target.launch, cwd: state.openCodeWorkingDirectory } : null;
+  }, { log: console.log, callbackUrl: adoption?.callbackUrl?.(), requestedPort: env.ENV_CONFIGURED_OPENCODE_PORT, signal });
   if (!adopted && !env.ENV_CONFIGURED_OPENCODE_HOST && !env.ENV_SKIP_OPENCODE_START) {
+    if (timedOut) throw new Error('OpenCode recovery did not finish before the startup deadline');
     if (portOwnedByAnotherListener) {
       throw new Error(`OpenCode port ${env.ENV_CONFIGURED_OPENCODE_PORT} is reserved by a different OpenChamber listener`);
     }
@@ -128,11 +132,13 @@ export const recoverManagedOpenCode = async ({
     return false;
   }
 
-  const { env: childEnv, password, origin, directory, port } = adopted.value;
+  const { env: childEnv, password, origin, directory, port, launch, cwd } = adopted.value;
   let closing: Promise<void> | null = null;
   let exited = false;
   const verifyAlive = adopted.verifyAlive;
+  const launchContext = { binary: launch.binary, args: launch.args, cwd, env: childEnv, wrapperType: launch.wrapperType ?? null };
   state.openCodeProcess = {
+    readLaunch: () => launchContext,
     pid: adopted.pid,
     url: origin,
     get exitCode() { return !exited && adopted.isAlive() ? null : 1; },

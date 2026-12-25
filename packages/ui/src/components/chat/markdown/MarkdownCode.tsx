@@ -14,7 +14,8 @@ import { useUIStore } from '@/stores/useUIStore';
 import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
 import { MarkdownSvgFailureContext, useMarkdownPresentation, type MarkdownPresentation } from './MarkdownPresentationContext';
-import { activateMarkdownFile, useOpenMarkdownFile } from './markdownFileReferences';
+import { useOpenTappedMarkdownFile } from '@/hooks/useMarkdownFileLink';
+import { activateMarkdownFile } from './markdownFileReferences';
 import type { MarkdownCodePlugin } from './streamdownCode';
 import { MarkdownDiff } from './MarkdownDiff';
 import { MarkdownSuggestionContext, isSuggestionLanguage, suggestionPatch } from './markdownSuggestion';
@@ -108,7 +109,7 @@ function MarkdownCodeBlock({ children, className, node, command, ...props }: Cod
   const { t } = useI18n();
   const wrap = useUIStore((state) => state.codeBlockLineWrap);
   const incomplete = useIsCodeFenceIncomplete();
-  const openFile = useOpenMarkdownFile();
+  const openTapped = useOpenTappedMarkdownFile();
   const [failedSvg, setFailedSvg] = React.useState<string | null>(null);
 
   const suggestionBase = React.useContext(MarkdownSuggestionContext);
@@ -145,7 +146,7 @@ function MarkdownCodeBlock({ children, className, node, command, ...props }: Cod
     const raw = target?.getAttribute('data-openchamber-file-ref');
     if (!raw) return;
     activateMarkdownFile(event, (external) => {
-      void openFile(raw, target?.getAttribute('data-openchamber-file-path') ?? undefined, external);
+      void openTapped(raw, undefined, 'path', external, target?.getAttribute('data-openchamber-file-path'));
     });
   };
   return (
@@ -189,7 +190,7 @@ function MarkdownCodeActions({ source, proposal, command }: {
   return (
     <div
       data-streamdown="code-block-actions"
-      className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-md border border-sidebar bg-sidebar/80 px-1.5 py-1 supports-[backdrop-filter]:bg-sidebar/70 supports-[backdrop-filter]:backdrop-blur"
+      className="pointer-events-auto flex shrink-0 items-center gap-2 px-1.5 py-1"
     >
       {command}
       {!proposal && <HoverTooltip label={wrapLabel}>

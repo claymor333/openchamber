@@ -1,11 +1,17 @@
+import path from 'node:path';
+import { installWindowBlurLog } from './linux-window-blur-start.mjs';
 import { createLoadFailureWarningFilter } from './load-failure-warnings.mjs';
 
 export const initializeMainProcessLog = ({ app, log, isDev }) => {
-  log.initialize();
+  log.initialize({ preload: false });
   log.transports.file.maxSize = 5 * 1024 * 1024;
   log.transports.file.level = 'info';
+  if (String(process.env.OPENCHAMBER_DESKTOP_USER_DATA_DIR || '').trim()) {
+    log.transports.file.resolvePathFn = (variables) => path.join(app.getPath('logs'), variables.fileName);
+  }
   log.transports.console.level = isDev ? 'debug' : 'warn';
   Object.assign(console, log.functions);
+  installWindowBlurLog(log);
 
   const printProcessWarning = process.listeners('warning').find((listener) => listener.name === 'onWarning');
   if (printProcessWarning) {

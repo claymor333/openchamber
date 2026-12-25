@@ -11,7 +11,7 @@ import { isSettingsAnchorAvailable, SETTINGS_ANCHOR_PAGES, type SettingsSearchAv
 const runtimeCtx: SettingsSearchAvailabilityContext = {
   isVSCode: false, isWeb: true, isDesktop: false, isMobile: false,
   isDesktopLocalOrigin: false, isMac: false, isWindows: false, isLinux: false,
-  routingAvailable: false, enterpriseMode: false, jevBlockedByEnterprise: false,
+  routingAvailable: false, enterpriseMode: false, jevBlockedByEnterprise: false, accountsAvailable: false,
 };
 const getNewSettingPages = () => getPages(runtimeCtx);
 const acknowledgeNewSettingPage = (page: Parameters<typeof acknowledgePage>[0]) => acknowledgePage(page, runtimeCtx);
@@ -121,18 +121,18 @@ describe('new settings badge', () => {
   });
 
   test('several releases of added controls are all new at once', () => {
-    startFromBaseline(baselineWithout('voice.playback', 'chat.activity-default'));
+    startFromBaseline(baselineWithout('voice.playback', 'chat.keep-earlier-replies'));
 
     expect(getNewSettingPages().sort()).toEqual(['chat', 'voice']);
   });
 
   test('opening a page acknowledges only that page', () => {
-    startFromBaseline(baselineWithout('voice.playback', 'chat.activity-default'));
+    startFromBaseline(baselineWithout('voice.playback', 'chat.keep-earlier-replies'));
 
     acknowledgeNewSettingPage('chat');
 
     expect(getNewSettingPages()).toEqual(['voice']);
-    expect(storedBaseline()).toContain('chat.activity-default');
+    expect(storedBaseline()).toContain('chat.keep-earlier-replies');
     expect(storedBaseline()).not.toContain('voice.playback');
 
     resetNewSettingsBadgeCacheForTests();

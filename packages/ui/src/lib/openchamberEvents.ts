@@ -1,6 +1,7 @@
 import { getRuntimeUrlResolver } from './runtime-url';
 import { notificationPropertiesSchema } from './notifications/notificationShapes';
 import { runtimeFetch } from './runtime-fetch';
+import { readControlEvents } from './readControlEvents';
 import { useAuthSessionStore, waitForAuthSession } from './runtime-auth-expiry';
 import { getRuntimeExtraHeadersSync } from './runtime-auth';
 import { isCapacitorApp } from './platform';
@@ -11,6 +12,7 @@ import { buildControlStreamQuery, controlStreamSilenceLimitMs } from './controlS
 import { canDriveBrowserPage } from './browser/hostCapability';
 import { parseBrowserControlEvent, type BrowserControlEvent } from './browser/controlEvents';
 import { messageQueueUpdatedEventSchema, type MessageQueueUpdatedEvent } from '@/stores/messageQueueStore';
+import { broadcastOwner } from '@/stores/messageQueueServer';
 import { autoReviewUpdatedEventSchema, type AutoReviewUpdatedEvent } from '@/stores/useAutoReviewStore';
 import { prWatchUpdatedEventSchema, type PrWatchUpdatedEvent } from '@/sync/pr-watch';
 import { extensionWaitsUpdatedEventSchema, type ExtensionWaitsUpdatedEvent } from '@/sync/extension-waits';
@@ -21,8 +23,12 @@ import { isJsonValue, type JsonValue } from '@openchamber/sdk';
 import { z } from 'zod';
 import { trackedItemRecordsSchema } from './trackedItems/model';
 import type { SyncEvent } from './opencode/events';
+import type { UpstreamKey } from './locations/location';
 import { classifyStreamPayload } from '@/sync/event-pipeline';
 import { dispatchAppearanceChangedEvent, type AppearanceChangedEvent } from './appearanceEvents';
+import { signalEventFor, type SignalEvent } from './openchamberSignalEvents';
+import { accountChangedPropertiesSchema, type AccountChanged } from './account/status';
+import { accountKeysListSchema, syncSnapshotSchema, type AccountKeys, type SyncSnapshot } from './account/storage';
 
 type ScheduledTaskRanEvent = {
   type: 'scheduled-task-ran';
@@ -57,6 +63,7 @@ const fileOpenRequestSchema = z.object({
 type FileOpenRequestEvent = { type: 'file-open-request' } & z.infer<typeof fileOpenRequestSchema>;
 
 const planOpenRequestSchema = z.object({
+  nodePlan: z.object({ raw: z.string().nullable() }).optional(),
   projectId: z.string().min(1),
   planId: z.string().min(1),
   title: z.string(),
@@ -71,7 +78,7 @@ type AgentMemoryChangedEvent = {
   projectId?: string;
 };
 
-const projectContextChangedSchema = z.object({ projectId: z.string().min(1) });
+const projectContextChangedSchema = z.object({ projectId: z.string().min(1), nodeId: z.string().regex(/^[0-9a-f]{12}$/).optional() });
 type ProjectContextChangedEvent = { type: 'project-context-changed' } & z.infer<typeof projectContextChangedSchema>;
 
 const sessionFoldersChangedSchema = z.object({ updatedAt: z.number().finite() });
@@ -86,18 +93,9 @@ const browserProviderResetSchema = z.object({
 });
 type BrowserProviderResetEvent = { type: 'browser-provider-reset' } & z.infer<typeof browserProviderResetSchema>;
 
-type SourceControlProvidersChangedEvent = { type: 'source-control-providers-changed' };
-
-type TrackerProvidersChangedEvent = { type: 'tracker-providers-changed' };
-
-type QuotaProvidersChangedEvent = { type: 'quota-providers-changed' };
-type QuotaCredentialsChangedEvent = { type: 'quota-credentials-changed' };
-
-type GuestsChangedEvent = { type: 'guests-changed' };
-
-type GuestMarksChangedEvent = { type: 'guest-marks-changed' };
-
 type GuestServiceEvent = { type: 'guest-service-event'; guestId: string; topic: string; data: JsonValue };
+type GuestPluginOptionsChangedEvent = { type: 'guest-plugin-options-changed'; guestId: string };
+type NodeGuestServiceEvent = Omit<GuestServiceEvent, 'type'> & { type: 'node-guest-service-event'; nodeId: string };
 
 const limitFailoverSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -106,6 +104,7 @@ const limitFailoverSchema = z.discriminatedUnion('kind', [
     providerId: z.string().min(1),
     fromAccount: z.string().nullable(),
     toAccount: z.string().min(1),
+    borrowed: z.boolean().default(false),
   }),
   z.object({
     kind: z.literal('model'),
@@ -139,16 +138,7 @@ const routingDecisionSchema = z.object({
   error: z.string().optional(),
 });
 
-const routingPermissionHeldSchema = z.object({
-  permissionId: z.string().min(1),
-  sessionId: z.string().min(1),
-  directory: z.string().nullable().default(null),
-  score: z.number(),
-  kind: z.string().nullable(),
-});
-
 const routingSafetySkippedSchema = z.object({
-  permissionId: z.string().min(1),
   sessionId: z.string().min(1),
   directory: z.string().nullable().default(null),
   error: z.string(),
@@ -156,11 +146,8 @@ const routingSafetySkippedSchema = z.object({
 
 type RoutingUpdatedEvent = { type: 'routing-updated' } & z.infer<typeof routingUpdatedSchema>;
 type RoutingDecisionEvent = { type: 'routing-decision'; decision: z.infer<typeof routingDecisionSchema> };
-type RoutingPermissionHeldEvent = { type: 'routing-permission-held' } & z.infer<typeof routingPermissionHeldSchema>;
 type RoutingSafetySkippedEvent = { type: 'routing-safety-skipped' } & z.infer<typeof routingSafetySkippedSchema>;
 
-export type PermissionPolicySyncEvent = Extract<SyncEvent, { type: 'openchamber.permission-auto-accept' | 'openchamber.permission-left-for-user' }>;
-type PermissionPolicyEvent = { type: 'permission-policy'; event: PermissionPolicySyncEvent };
 
 const CONTROL_STREAM_SYNC_TYPES = new Set([
   'openchamber:page-waiting',
@@ -191,31 +178,37 @@ type ReceivedPageChangedEvent = { type: 'received-page-changed' } & z.infer<type
 type TrackedItemsChangedEvent = { type: 'tracked-items-changed'; records: z.infer<typeof trackedItemRecordsSchema> };
 
 const eventStreamReadySchema = z.object({ connectionId: z.string().min(1).optional() });
+const sessionChangedSchema = z.object({ sessionId: z.string().min(1) });
 const sourceControlActivitySchema = z.object({ directory: z.string().min(1) });
-const spaceStreamConnectedSchema = z.object({ spaceId: z.string().regex(/^[0-9a-f]{12}$/), status: z.literal('connected') });
+const upstreamIdSchema = z.string().regex(/^[0-9a-f]{12}$/);
+const spaceStreamConnectedSchema = z.object({ spaceId: upstreamIdSchema, status: z.literal('connected') });
+const nodeQueueStreamConnectedSchema = z.object({ nodeId: upstreamIdSchema, status: z.literal('connected') });
+const terminalSessionsChangedSchema = z.object({
+  spaceId: upstreamIdSchema.optional(),
+  nodeId: upstreamIdSchema.optional(),
+}).refine(({ spaceId, nodeId }) => spaceId === undefined || nodeId === undefined);
 
 type OpenChamberEvent =
   | AppearanceChangedEvent
-  | { type: 'terminal-sessions-changed' }
+  | { type: 'terminal-sessions-changed'; upstream: UpstreamKey }
   | { type: 'notification'; payload: z.infer<typeof notificationPropertiesSchema> }
   | { type: 'event-stream-ready'; connectionId: string | null }
+  | { type: 'watch-changed' | 'lead-overview-changed' | 'lead-brief-changed'; sessionId: string }
   | TrackedItemsChangedEvent
   | { type: 'source-control-activity'; directory: string }
   | RoutingUpdatedEvent
   | RoutingDecisionEvent
-  | RoutingPermissionHeldEvent
   | RoutingSafetySkippedEvent
   | MessageQueueUpdatedEvent
   | AutoReviewUpdatedEvent
   | PrWatchUpdatedEvent
   | ExtensionWaitsUpdatedEvent
   | LaterPagesUpdatedEvent
-  | PermissionPolicyEvent
   | ControlStreamSyncEnvelope
   | { type: 'session-warming'; snapshot: SessionWarmingSnapshot }
   | { type: 'session-todos'; event: SessionTodosEvent }
   | { type: 'space-queue-stream'; spaceId: string }
-  | { type: 'space-permission-stream'; spaceId: string }
+  | { type: 'node-queue-stream'; nodeId: string }
   | ScheduledTaskRanEvent
   | SessionCreatedEvent
   | WorktreeChangedEvent
@@ -223,20 +216,21 @@ type OpenChamberEvent =
   | FileOpenRequestEvent
   | PlanOpenRequestEvent
   | BrowserProviderResetEvent
-  | SourceControlProvidersChangedEvent
-  | TrackerProvidersChangedEvent
-  | QuotaProvidersChangedEvent
-  | QuotaCredentialsChangedEvent
-  | GuestsChangedEvent
-  | GuestMarksChangedEvent
+  | SignalEvent
   | GuestServiceEvent
+  | GuestPluginOptionsChangedEvent
+  | NodeGuestServiceEvent
   | LimitFailoverEvent
   | ProjectContextChangedEvent
   | SharePageChangedEvent
   | ReceivedPageChangedEvent
   | SessionFoldersChangedEvent
   | SessionDraftsChangedEvent
-  | AgentMemoryChangedEvent;
+  | AgentMemoryChangedEvent
+  | ({ type: 'account-changed' } & AccountChanged)
+  | { type: 'account-keys-changed'; accounts: AccountKeys[] }
+  | { type: 'account-consent-changed' }
+  | { type: 'account-sync-changed'; status: SyncSnapshot };
 type Listener = (event: OpenChamberEvent) => void;
 
 const worktreeChangedPropertiesSchema = z.object({
@@ -322,37 +316,12 @@ const connectFetchStream = (canControlBrowser: boolean) => {
         await response.body?.cancel();
         throw new Error(`OpenChamber events returned ${response.status}`);
       }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let pending = '';
-      let data: string[] = [];
       resetHeartbeatTimer();
-      try {
-        while (!controller.signal.aborted) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          pending += decoder.decode(value, { stream: true });
-          let newline = pending.indexOf('\n');
-          while (newline !== -1) {
-            const line = pending.slice(0, newline).replace(/\r$/, '');
-            pending = pending.slice(newline + 1);
-            if (line === '') {
-              if (data.length && !controller.signal.aborted) {
-                resetHeartbeatTimer();
-                const envelope = parseEnvelope(data.join('\n'));
-                if (envelope) dispatchFromEnvelope(envelope);
-              }
-              data = [];
-            } else if (line === 'data' || line.startsWith('data:')) {
-              data.push(line === 'data' ? '' : line.slice(5).replace(/^ /, ''));
-            }
-            newline = pending.indexOf('\n');
-          }
-        }
-      } finally {
-        if (!controller.signal.aborted) await reader.cancel();
-        reader.releaseLock();
-      }
+      await readControlEvents(response.body, controller.signal, (data) => {
+        resetHeartbeatTimer();
+        const envelope = parseEnvelope(data);
+        if (envelope) dispatchFromEnvelope(envelope);
+      });
     } catch {
       // A failed or ended stream follows the same reconnect path as EventSource.
     }
@@ -399,19 +368,18 @@ const getEventProperties = (properties: unknown): Record<string, unknown> | null
 };
 
 const guestServiceEventSchema = z.object({ guestId: z.string().min(1), topic: z.string().min(1), data: z.json() });
+const guestPluginOptionsChangedSchema = z.object({ guestId: z.string().min(1) });
+const nodeGuestServiceEventSchema = guestServiceEventSchema.extend({ nodeId: z.string().min(1) });
 
-const signalEvents = new Map<string, OpenChamberEvent>([
-  ['openchamber:source-control-providers-changed', { type: 'source-control-providers-changed' }],
-  ['openchamber:tracker-providers-changed', { type: 'tracker-providers-changed' }],
-  ['openchamber:quota-providers-changed', { type: 'quota-providers-changed' }],
-  ['openchamber:quota-credentials-changed', { type: 'quota-credentials-changed' }],
-  ['openchamber:guests-changed', { type: 'guests-changed' }],
-  ['openchamber:guest-marks-changed', { type: 'guest-marks-changed' }],
-]);
+export const dispatchToolViewEvent = (envelope: { type: string; properties: unknown }) => dispatchFromEnvelope(envelope);
 
 const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) => {
   if (envelope.type === 'openchamber:terminal-sessions-changed') {
-    for (const listener of listeners) listener({ type: 'terminal-sessions-changed' });
+    const parsed = terminalSessionsChangedSchema.safeParse(envelope.properties ?? {});
+    if (!parsed.success) return;
+    const { spaceId, nodeId } = parsed.data;
+    const upstream = broadcastOwner(spaceId, nodeId);
+    for (const listener of listeners) listener({ type: 'terminal-sessions-changed', upstream });
     return;
   }
   if (envelope.type === 'openchamber:notification') {
@@ -438,6 +406,29 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
+  if (envelope.type === 'openchamber:account.changed') {
+    const parsed = accountChangedPropertiesSchema.safeParse(envelope.properties);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'account-changed', ...parsed.data });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:account-keys.changed') {
+    const parsed = accountKeysListSchema.safeParse(envelope.properties);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'account-keys-changed', accounts: parsed.data.accounts });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:account-consent.changed') {
+    for (const listener of listeners) listener({ type: 'account-consent-changed' });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:account-sync-changed') {
+    const parsed = syncSnapshotSchema.safeParse(getEventProperties(envelope.properties)?.status);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'account-sync-changed', status: parsed.data });
+    return;
+  }
+
   if (envelope.type === 'openchamber:tracked-items.changed') {
     const records = trackedItemRecordsSchema.parse(getEventProperties(envelope.properties)?.states);
     if (records.length > 0) for (const listener of listeners) listener({ type: 'tracked-items-changed', records });
@@ -460,7 +451,7 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
-  if (envelope.type === 'openchamber:extension-waits.updated') {
+  if (envelope.type === 'openchamber:extension-waits.updated' || envelope.type === 'openchamber:node-extension-waits.updated') {
     const parsed = extensionWaitsUpdatedEventSchema.safeParse(envelope);
     if (parsed.success) {
       for (const listener of listeners) listener(parsed.data);
@@ -480,16 +471,6 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     const parsed = autoReviewUpdatedEventSchema.safeParse(envelope);
     if (parsed.success) {
       for (const listener of listeners) listener(parsed.data);
-    }
-    return;
-  }
-
-  if (envelope.type === 'openchamber:permission-auto-accept.updated' || envelope.type === 'openchamber:permission-auto-accept.left-for-user') {
-    const classified = classifyStreamPayload(envelope, undefined);
-    if (classified.kind !== 'events') return;
-    for (const { event } of classified.events) {
-      if (event.type !== 'openchamber.permission-auto-accept' && event.type !== 'openchamber.permission-left-for-user') continue;
-      for (const listener of listeners) listener({ type: 'permission-policy', event });
     }
     return;
   }
@@ -522,9 +503,9 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
-  if (envelope.type === 'openchamber:space-permission-stream') {
-    const parsed = spaceStreamConnectedSchema.safeParse(envelope.properties);
-    if (parsed.success) for (const listener of listeners) listener({ type: 'space-permission-stream', spaceId: parsed.data.spaceId });
+  if (envelope.type === 'openchamber:node-queue-stream') {
+    const parsed = nodeQueueStreamConnectedSchema.safeParse(envelope.properties);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'node-queue-stream', nodeId: parsed.data.nodeId });
     return;
   }
 
@@ -541,12 +522,6 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
   if (envelope.type === 'openchamber:routing.decision') {
     const parsed = routingDecisionSchema.safeParse(envelope.properties);
     if (parsed.success) for (const listener of listeners) listener({ type: 'routing-decision', decision: parsed.data });
-    return;
-  }
-
-  if (envelope.type === 'openchamber:routing.permission-held') {
-    const parsed = routingPermissionHeldSchema.safeParse(envelope.properties);
-    if (parsed.success) for (const listener of listeners) listener({ type: 'routing-permission-held', ...parsed.data });
     return;
   }
 
@@ -574,7 +549,7 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
-  const signal = signalEvents.get(envelope.type);
+  const signal = signalEventFor(envelope.type, envelope.properties);
   if (signal) {
     for (const listener of listeners) listener(signal);
     return;
@@ -587,11 +562,32 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     return;
   }
 
+  if (envelope.type === 'openchamber:guest-plugin-options-changed') {
+    const parsed = guestPluginOptionsChangedSchema.safeParse(envelope.properties);
+    if (!parsed.success) return;
+    for (const listener of listeners) listener({ type: 'guest-plugin-options-changed', guestId: parsed.data.guestId });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:node-guest-service-event') {
+    const parsed = nodeGuestServiceEventSchema.safeParse(envelope.properties);
+    if (parsed.success) for (const listener of listeners) listener({ type: 'node-guest-service-event', ...parsed.data });
+    return;
+  }
+
   if (dispatchAppearanceChangedEvent(envelope, listeners)) return;
 
   if (envelope.type === 'openchamber:limit-failover') {
     const parsed = limitFailoverSchema.safeParse(envelope.properties);
     if (parsed.success) for (const listener of listeners) listener({ type: 'limit-failover', failover: parsed.data });
+    return;
+  }
+
+  if (envelope.type === 'openchamber:watch-changed' || envelope.type === 'openchamber:lead-overview-changed' || envelope.type === 'openchamber:lead-brief-changed') {
+    const parsed = sessionChangedSchema.safeParse(envelope.properties);
+    const type = envelope.type === 'openchamber:watch-changed' ? 'watch-changed'
+      : envelope.type === 'openchamber:lead-brief-changed' ? 'lead-brief-changed' : 'lead-overview-changed';
+    if (parsed.success) for (const listener of listeners) listener({ type, ...parsed.data });
     return;
   }
 

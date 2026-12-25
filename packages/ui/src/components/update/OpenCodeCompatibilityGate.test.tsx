@@ -6,6 +6,8 @@ import { I18nProvider } from '@/lib/i18n';
 import { OpenCodeCompatibilityGate } from './OpenCodeCompatibilityGate';
 import { prefetchOpenCodeCompatibility } from './openCodeCompatibilityCheck';
 import { recoverOpenCode } from '@/lib/opencode/compatibility';
+import { getRuntimeKey, MOBILE_DISCONNECTED_RUNTIME_KEY, subscribeRuntimeEndpointChanged, switchRuntimeEndpoint } from '@/lib/runtime-switch';
+import { isAutoConnectSuppressed } from '@/apps/mobileAutoConnectGate';
 
 let root: Root;
 let host: HTMLDivElement;
@@ -27,6 +29,7 @@ beforeEach(() => {
     window: dom,
     document: dom.document,
     HTMLElement: dom.HTMLElement,
+    CustomEvent: dom.CustomEvent,
     getComputedStyle: dom.getComputedStyle.bind(dom),
     requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
     cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
@@ -63,9 +66,15 @@ function Application() {
   return <main>Application mounted</main>;
 }
 
-const render = () => act(async () => {
-  root.render(<I18nProvider><OpenCodeCompatibilityGate><Application /></OpenCodeCompatibilityGate></I18nProvider>);
+const render = (subscribeForRecheck?: React.ComponentProps<typeof OpenCodeCompatibilityGate>['subscribeForRecheck']) => act(async () => {
+  root.render(<I18nProvider><OpenCodeCompatibilityGate subscribeForRecheck={subscribeForRecheck}><Application /></OpenCodeCompatibilityGate></I18nProvider>);
 });
+
+const subscribeToConnection = (recheck: () => void) => {
+  window.addEventListener('connectionChanged', recheck);
+  return () => window.removeEventListener('connectionChanged', recheck);
+};
+const changeConnection = () => act(async () => { window.dispatchEvent(new window.Event('connectionChanged')); });
 
 test('v1 recovery replaces the application once the check confirms an incompatible OpenCode', async () => {
   const splash = document.createElement('div');
@@ -125,11 +134,17 @@ test('turning the gate on checks the new server without remounting the applicati
   expect(host.textContent).toContain('Application mounted');
 });
 
-test('an unavailable compatibility endpoint leaves the existing connection recovery in charge', async () => {
+test('an unavailable endpoint leaves connection recovery in charge until it reports a new connection', async () => {
   respond = async () => new Response(null, { status: 503 });
-  await render();
+  await render(subscribeToConnection);
   expect(mounts).toBe(1);
   expect(host.textContent).not.toContain('OpenCode v2 required');
+  respond = async () => version('1.18.30');
+  await changeConnection();
+  expect(host.textContent).toContain('OpenCode v2 required');
+  respond = async () => version('2.4.5');
+  await changeConnection();
+  expect(host.textContent).toContain('Application mounted');
 });
 
 test('reconnect returns confirmed v1 without restarting, then uses the existing reload route after installation', async () => {
@@ -230,13 +245,14 @@ test('failed or unavailable checks preserve known v1; a successful v1 check clea
 test('checking again with v2 reloads only after the restart completes', async () => {
   let reloads = 0;
   Object.defineProperty(window.location, 'reload', { configurable: true, value: () => { reloads += 1; } });
-  await render();
+  await render(subscribeToConnection);
   let complete: (response: Response) => void = () => { throw new Error('Missing restart request'); };
   respond = async () => requests.at(-1)?.includes('/compatibility') ? version('2.0.14') : new Promise<Response>(resolve => { complete = resolve; });
   await checkAgain();
   expect(requests.at(-1)).toContain('/api/config/reload');
   expect(reloads).toBe(0);
   expect(host.textContent).not.toContain('Application mounted');
+  await changeConnection();
   await act(async () => complete(Response.json({ success: true })));
   expect(reloads).toBe(1);
 });
@@ -258,7 +274,7 @@ test('desktop recovery keeps the instance switcher reachable', async () => {
   Object.defineProperty(window, '__OPENCHAMBER_ELECTRON__', { configurable: true, value: { runtime: 'electron' } });
   await render();
   const button = host.querySelector<HTMLButtonElement>('[data-oc-host-switcher]');
-  expect(button?.textContent).toContain('Switch instance');
+  expect(button?.textContent).toContain('Switch machine');
   expect(button?.disabled).toBe(false);
   expect(button?.closest('.app-region-no-drag')).not.toBeNull();
   expect(host.textContent).not.toContain('Application mounted');
@@ -332,4 +348,33 @@ test('switching to a remote runtime cannot reuse an in-flight local readiness ve
   expect(host.textContent).not.toContain('Application mounted');
   expect(requests).toHaveLength(1);
   expect(host.textContent).toContain('OpenCode v2 required');
+});
+
+// These two stay last: each switches servers through the runtime module, which
+// keeps the switch for every later test.
+test('a reconnect check that answers after a server switch restarts nothing', async () => {
+  let complete: (response: Response) => void = () => { throw new Error('Missing check request'); };
+  const asked = new Promise<void>((resolveAsked) => {
+    respond = () => new Promise<Response>((resolve) => { complete = resolve; resolveAsked(); });
+  });
+  const recovery = recoverOpenCode();
+  await asked;
+  respond = async () => Response.json({ success: true });
+  switchRuntimeEndpoint({ apiBaseUrl: 'http://192.0.2.20:2606', clientToken: null, runtimeKey: 'next-server' });
+  complete(version('2.0.14'));
+  await expect(recovery).rejects.toThrow('The server changed before the request was sent.');
+  expect(requests.filter((url) => url.includes('/api/config/reload'))).toHaveLength(0);
+});
+
+test('phone recovery leaves the incompatible server for the server list', async () => {
+  Object.defineProperty(window, 'Capacitor', { configurable: true, value: { isNativePlatform: () => true } });
+  await render();
+  const button = Array.from(host.querySelectorAll('button')).find(item => item.textContent === 'Use another server');
+  if (!button) throw new Error('Missing server list action');
+  const switched = new Promise<void>((resolve) => {
+    const stop = subscribeRuntimeEndpointChanged(() => { stop(); resolve(); });
+  });
+  await act(async () => { button.click(); await switched; });
+  expect(getRuntimeKey()).toBe(MOBILE_DISCONNECTED_RUNTIME_KEY);
+  expect(isAutoConnectSuppressed()).toBe(true);
 });

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useSettingsRuntimeContext } from '@/hooks/useSettingsRuntimeContext';
 import {
   Command,
   CommandEmpty,
@@ -16,7 +17,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useUIStore } from '@/stores/useUIStore';
-import { useEnterpriseMode, useJevBlockedByEnterprise } from '@/stores/useEnterprisePolicyStore';
+import { guardGuestPageLeave } from '@/lib/guests/page-dirty';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useGlobalSessionsStore, resolveGlobalSessionDirectory } from '@/stores/useGlobalSessionsStore';
 import { orderVisibleRootSessions } from '@/lib/sessionListOrder';
@@ -34,7 +35,6 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import {
   addProject,
-  copyCurrentSessionId,
   openArchive,
   openMultiRun,
   openNotes,
@@ -47,14 +47,15 @@ import {
   showDiagnosticTimeline,
 } from '@/lib/paletteCommands';
 import { appearanceCommands } from './commandPaletteAppearance';
+import { activeSearchMetadata, usePaletteSessions } from './commandPaletteSessions';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import { toastContextFileOpenFailure, validateContextFileOpen } from '@/lib/contextFileOpenGuard';
 import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
 import type { Session } from '@/lib/opencode/model';
-import { createCommands, type CommandEntry } from './commandPaletteCreateCommands';
+import { createCommands, sessionCopyCommands, type CommandEntry } from './commandPaletteCreateCommands';
 import { formatShortcutForDisplay, getEffectiveShortcutCombo, shortcutRegistry, type ShortcutActionId } from '@/lib/shortcuts';
-import { canUseElectronDesktopIPC, getMiniChatRuntimeArgs, invokeDesktop, isDesktopShell, isVSCodeRuntime, isWebRuntime } from '@/lib/desktop';
-import { SETTINGS_PAGE_METADATA, type SettingsRuntimeContext } from '@/lib/settings/metadata';
+import { canUseElectronDesktopIPC, getMiniChatRuntimeArgs, invokeDesktop, isDesktopShell, isVSCodeRuntime } from '@/lib/desktop';
+import { SETTINGS_PAGE_METADATA } from '@/lib/settings/metadata';
 
 const EMPTY_PINNED_SESSION_IDS = new Set<string>();
 import { getSettingsNavIcon } from '@/lib/settings/metadata';
@@ -73,10 +74,13 @@ import { openSessionLink } from '@/lib/router/openSessionFromRoute';
 import { useMessageSearch } from '@/hooks/useMessageSearch';
 import { readMessageSearchStatus, type MessageSearchHit, type MessageSearchServerStatus } from '@/lib/messageSearch';
 import { MessageHitItem } from './commandPaletteMessages';
+import { messageIndexingText } from './commandPaletteMessageStatus';
 import { requestReasoningReveal } from '@/components/chat/search/reasoningReveal';
 import { useObserveProjectActionRuns, useProjectActions } from '@/components/layout/projectActionsRunnerContext';
 import { resolveProjectActionIconName } from '@/lib/projectActions';
+import { isContextWindow } from '@/lib/contextWindow/role';
 import { isSessionDirectoryAdmitted } from '@/sync/session-admission-rule';
+import { usePendingSessionRemovalStore } from '@/sync/session-optimistic-edits';
 import { useGuestActions, useGuestCommands } from '@/hooks/useGuestSurfaces';
 import { useGuestsStore } from '@/lib/guests/store';
 import { guestSessionActions, type GuestActionEntry } from '@/lib/guests/actions';
@@ -97,11 +101,11 @@ import { Button } from './button';
 
 
 type FileHit = { path: string; name: string; relativePath: string };
-const EMPTY_SESSIONS: Session[] = [];
 const NO_RANGES: MatchRange[] = [];
 const MESSAGE_PREVIEW_LIMIT = 3;
 const MESSAGE_PAGE_SIZE = 30;
 const ARCHIVED_SESSION_LIMIT = 3;
+const PANEL_WINDOW_COMMAND_IDS = new Set(['toggle-terminal', 'context-usage', 'open-notes', 'open-todos']);
 
 const WORD_SEPARATOR = /[^\p{L}\p{N}]+/u;
 const matchesWordStarts = (text: string, query: string): boolean => {
@@ -141,6 +145,7 @@ const normalizePath = (value: string): string => {
 export const CommandPalette: React.FC = () => {
   const { t } = useI18n();
 
+  const inPanelWindow = isContextWindow();
   const isCommandPaletteOpen = useUIStore((s) => s.isCommandPaletteOpen);
   const setCommandPaletteOpen = useUIStore((s) => s.setCommandPaletteOpen);
   const setSettingsDialogOpen = useUIStore((s) => s.setSettingsDialogOpen);
@@ -155,14 +160,7 @@ export const CommandPalette: React.FC = () => {
   const openNewSessionDraft = useSessionUIStore((s) => s.openNewSessionDraft);
   const setCurrentSession = useSessionUIStore((s) => s.setCurrentSession);
 
-  const activeSessions = useGlobalSessionsStore(React.useCallback(
-    (state) => isCommandPaletteOpen ? state.activeSessions : EMPTY_SESSIONS,
-    [isCommandPaletteOpen],
-  ));
-  const archivedSessions = useGlobalSessionsStore(React.useCallback(
-    (state) => isCommandPaletteOpen ? state.archivedSessions : EMPTY_SESSIONS,
-    [isCommandPaletteOpen],
-  ));
+  const { activeSessions, archivedSessions } = usePaletteSessions(isCommandPaletteOpen && !inPanelWindow);
   const pinnedSessionIds = useSessionPinnedStore(React.useCallback(
     (state) => isCommandPaletteOpen ? state.ids : EMPTY_PINNED_SESSION_IDS,
     [isCommandPaletteOpen],
@@ -231,10 +229,7 @@ export const CommandPalette: React.FC = () => {
   const overviewAvailable = useUIStore((state) => state.overviewFeatureAvailable);
   const commands = React.useMemo<CommandEntry[]>(() => {
     const list: CommandEntry[] = [
-      ...createCommands({ t, run, startSession: () => {
-        setSessionSwitcherOpen(false);
-        openNewSessionDraft();
-      } }),
+      ...createCommands({ t, run, startSession: () => guardGuestPageLeave(() => { setSessionSwitcherOpen(false); openNewSessionDraft(); }) }),
       {
         id: 'add-project',
         title: t('commandPalette.item.addProject'),
@@ -364,15 +359,7 @@ export const CommandPalette: React.FC = () => {
         searchText: t('commandPalette.item.pinSession'),
         onSelect: run(pinCurrentSession(t)),
       },
-      {
-        id: 'copy-session-id',
-        secondary: true,
-        title: t('commandPalette.item.copySessionId'),
-        icon: <Icon name="file-copy" className="me-2 h-4 w-4" />,
-        shortcutId: 'copy_current_session_id',
-        searchText: t('commandPalette.item.copySessionId'),
-        onSelect: run(copyCurrentSessionId(t)),
-      },
+      ...sessionCopyCommands({ t, run }),
       {
         id: 'open-multi-run',
         secondary: true,
@@ -482,10 +469,11 @@ export const CommandPalette: React.FC = () => {
         }),
       });
     }
-    return list;
+    return inPanelWindow ? list.filter((item) => PANEL_WINDOW_COMMAND_IDS.has(item.id)) : list;
   }, [
     t,
     run,
+    inPanelWindow,
     isMobile,
     setSessionSwitcherOpen,
     openNewSessionDraft,
@@ -535,7 +523,7 @@ export const CommandPalette: React.FC = () => {
     if (hasCurrentSession) {
       for (const entry of guestSessionActions(guestActions)) {
         list.push({
-          id: `extension-action:${entry.guest.id}:${entry.action.id}`,
+          id: `extension-action:${entry.nodeId ?? 'local'}:${entry.guest.id}:${entry.action.id}`,
           secondary: true,
           title: entry.action.label,
           detail: entry.guest.name,
@@ -550,40 +538,33 @@ export const CommandPalette: React.FC = () => {
       const authenticatedAsset = getRuntimeUrlResolver().authenticatedAsset;
       const guestsById = new Map(guestGuests.map((guest) => [guest.id, guest]));
       for (const entry of guestCommands) {
-        const guestIcon = guestsById.get(entry.guestId)?.icon ?? '';
+        const guestIcon = entry.nodeId ? '' : guestsById.get(entry.guestId)?.icon ?? '';
         const title = `/${entry.command.name}`;
         list.push({
-          id: `extension-command:${entry.guestId}:${entry.command.name}`,
+          id: `extension-command:${entry.nodeId ?? 'local'}:${entry.guestId}:${entry.command.name}`,
           secondary: true,
           title,
           detail: entry.guestName,
           icon: <GuestIcon icon={resolveGuestIconName(guestIcon)} iconSrc={guestPackageIconSrc(entry.guestId, guestIcon, authenticatedAsset)} className="me-2 h-4 w-4" />,
           searchText: title,
           keywords: `${entry.guestName} ${entry.command.description ?? ''}`,
-          onSelect: run(() => {
+          onSelect: run(() => guardGuestPageLeave(() => {
             const ui = useUIStore.getState();
             ui.setSettingsDialogOpen(false);
             ui.closeMainSurfaces();
             useInputStore.getState().setPendingInputText(entry.command.name, 'slash-command');
-          }),
+          })),
         });
       }
     }
     return list;
   }, [guestActions, guestCommands, guestGuests, hasCurrentSession, run, runCurrentSessionGuestAction]);
 
-  const routingAvailable = useUIStore((state) => state.routingFeatureAvailable);
-  const enterpriseMode = useEnterpriseMode();
-  const jevBlockedByEnterprise = useJevBlockedByEnterprise();
-  const settingsRuntimeCtx = React.useMemo<SettingsRuntimeContext>(() => {
-    const isDesktop = isDesktopShell();
-    return { isVSCode: isVSCodeRuntime(), isWeb: !isDesktop && isWebRuntime(), isDesktop, isMobile, routingAvailable, enterpriseMode, jevBlockedByEnterprise };
-  }, [isMobile, routingAvailable, enterpriseMode, jevBlockedByEnterprise]);
+  const settingsRuntimeCtx = useSettingsRuntimeContext(isDesktopShell(), isMobile);
 
   const settingsEntries = React.useMemo<CommandEntry[]>(() => {
     return SETTINGS_PAGE_METADATA
-      .filter((p) => p.slug !== 'home')
-      .filter((p) => (p.isAvailable ? p.isAvailable(settingsRuntimeCtx) : true))
+      .filter((page) => page.slug !== 'home' && (page.isAvailable?.(settingsRuntimeCtx) ?? true))
       .map((page) => {
         const iconName = getSettingsNavIcon(page.slug) ?? 'settings-3';
         const keywords = (page.keywords ?? []).join(' ');
@@ -606,17 +587,17 @@ export const CommandPalette: React.FC = () => {
   const worktreesByProject = useSessionUIStore((state) => state.availableWorktreesByProject);
   const archivedSessionIds = React.useMemo(() => new Set(archivedSessions.map((session) => session.id)), [archivedSessions]);
   const activeSessionIds = React.useMemo(() => new Set(activeSessions.map((session) => session.id)), [activeSessions]);
+  const pendingRemovalIds = usePendingSessionRemovalStore((state) => state.ids);
+  const isListed = React.useCallback((sessionId: string, directory: string | null | undefined): boolean => (
+    !pendingRemovalIds.has(sessionId) && isSessionDirectoryAdmitted(directory, projects, worktreesByProject)
+  ), [pendingRemovalIds, projects, worktreesByProject]);
   const orderedActiveSessions = React.useMemo(
-    () => orderVisibleRootSessions(activeSessions.filter((session) => (
-      isSessionDirectoryAdmitted(resolveGlobalSessionDirectory(session), projects, worktreesByProject)
-    )), pinnedSessionIds, sessionOrderRanks),
-    [activeSessions, pinnedSessionIds, projects, sessionOrderRanks, worktreesByProject],
+    () => orderVisibleRootSessions(activeSessions.filter((session) => isListed(session.id, resolveGlobalSessionDirectory(session))), pinnedSessionIds, sessionOrderRanks),
+    [activeSessions, isListed, pinnedSessionIds, sessionOrderRanks],
   );
   const orderedArchivedSessions = React.useMemo(
-    () => orderVisibleRootSessions(archivedSessions.filter((session) => (
-      isSessionDirectoryAdmitted(resolveGlobalSessionDirectory(session), projects, worktreesByProject)
-    )), pinnedSessionIds, sessionOrderRanks),
-    [archivedSessions, pinnedSessionIds, projects, sessionOrderRanks, worktreesByProject],
+    () => orderVisibleRootSessions(archivedSessions.filter((session) => isListed(session.id, resolveGlobalSessionDirectory(session))), pinnedSessionIds, sessionOrderRanks),
+    [archivedSessions, isListed, pinnedSessionIds, sessionOrderRanks],
   );
 
   const allBranches = useGitAllBranches();
@@ -656,25 +637,18 @@ export const CommandPalette: React.FC = () => {
     return project.label || root.split('/').pop() || root;
   }, [projects, worktreesByProject]);
 
-  const sessionMetadata = React.useCallback((session: Session, archived: boolean) => {
-    const directory = resolveGlobalSessionDirectory(session);
-    return {
+  const hasQuery = liveTrimmed.length > 0;
+  const activeSessionMetadata = React.useMemo(() => {
+    if (!hasQuery) return [];
+    return activeSearchMetadata(orderedActiveSessions, projectLabelForDirectory, registeredWorktreeText, branchForSession);
+  }, [hasQuery, orderedActiveSessions, projectLabelForDirectory, registeredWorktreeText, branchForSession]);
+  const archivedSessionMetadata = React.useMemo(
+    () => hasQuery ? orderedArchivedSessions.map((session) => ({
       sessionId: session.id,
       title: session.title ?? '',
-      projectLabel: projectLabelForDirectory(directory),
-      worktreeLabel: branchForSession(session.id, directory) ?? registeredWorktreeText(directory),
-      directory,
-      archived,
-      updatedAt: (archived ? session.time?.archived : undefined) ?? session.time?.updated,
-    };
-  }, [projectLabelForDirectory, branchForSession, registeredWorktreeText]);
-  const activeSessionMetadata = React.useMemo(
-    () => orderedActiveSessions.map((session) => sessionMetadata(session, false)),
-    [orderedActiveSessions, sessionMetadata],
-  );
-  const archivedSessionMetadata = React.useMemo(
-    () => orderedArchivedSessions.map((session) => sessionMetadata(session, true)),
-    [orderedArchivedSessions, sessionMetadata],
+      updatedAt: session.time?.archived ?? session.time?.updated,
+    })) : [],
+    [hasQuery, orderedArchivedSessions],
   );
   const sessionsById = React.useMemo(
     () => new Map([...orderedActiveSessions, ...orderedArchivedSessions].map((session) => [session.id, session])),
@@ -697,7 +671,7 @@ export const CommandPalette: React.FC = () => {
   const nestedWorktreePrefixesRef = React.useRef(nestedWorktreePrefixes);
   nestedWorktreePrefixesRef.current = nestedWorktreePrefixes;
 
-  const messageSearchEnabled = useUIStore((state) => state.messageSearchEnabled);
+  const messageSearchEnabled = useUIStore((state) => state.messageSearchEnabled) && !inPanelWindow;
   const messageSearchSupported = messageSearchEnabled && !isVSCodeRuntime();
   const { state: messageSearch, loadMore: loadMoreMessages } = useMessageSearch({
     query: trimmedQuery,
@@ -736,7 +710,7 @@ export const CommandPalette: React.FC = () => {
     return () => controller.abort();
   }, [isCommandPaletteOpen, messageSearch.status, messageSearchSupported, unavailableProbeKey]);
   const messageHits = ('hits' in messageSearch ? messageSearch.hits : []).flatMap((hit) => {
-    if (!isSessionDirectoryAdmitted(hit.directory, projects, worktreesByProject)) return [];
+    if (!isListed(hit.sessionId, hit.directory)) return [];
     if (archivedSessionIds.has(hit.sessionId)) return [{ ...hit, archived: true }];
     if (activeSessionIds.has(hit.sessionId)) return [{ ...hit, archived: false }];
     return [hit];
@@ -746,8 +720,7 @@ export const CommandPalette: React.FC = () => {
   const listedMessageKeys = new Set(messageHits.map((hit) => `${hit.role}:${hit.id}`));
   const archivedMessageHits = archivedAnswerUsable ? archivedAnswer.filter((hit) => (
     !listedMessageKeys.has(`${hit.role}:${hit.id}`)
-    && !activeSessionIds.has(hit.sessionId)
-    && isSessionDirectoryAdmitted(hit.directory, projects, worktreesByProject)
+    && !activeSessionIds.has(hit.sessionId) && isListed(hit.sessionId, hit.directory)
   )) : [];
   const moreArchivedMessages = archivedAnswerUsable && archivedMessageSearch.status === 'ready' && archivedMessageSearch.next !== null;
 
@@ -795,13 +768,11 @@ export const CommandPalette: React.FC = () => {
     };
   }, [isCommandPaletteOpen, currentRoot, trimmedQuery, fileSearchKey, searchFiles]);
 
-  const hasQuery = liveTrimmed.length > 0;
-
   const scoredCommands = React.useMemo(() => {
     if (!hasQuery) {
       return commands.filter((item) => !item.secondary).map((item) => ({ item, score: 0, ranges: NO_RANGES }));
     }
-    const all = [...commands, ...extensionCommands];
+    const all = inPanelWindow ? commands : [...commands, ...extensionCommands];
     const candidates = all.filter((item) => matchesWordStarts(item.searchText, liveTrimmed));
     const byKeywords = all.filter((item) => item.keywords
       && !matchesWordStarts(item.searchText, liveTrimmed)
@@ -810,13 +781,13 @@ export const CommandPalette: React.FC = () => {
       ...rankBySubsequence(candidates, liveTrimmed, (c) => c.searchText),
       ...rankBySubsequence(byKeywords, liveTrimmed, (c) => `${c.searchText} ${c.keywords}`),
     ].slice(0, 7);
-  }, [commands, extensionCommands, liveTrimmed, hasQuery]);
+  }, [commands, extensionCommands, inPanelWindow, liveTrimmed, hasQuery]);
 
   const scoredSettings = React.useMemo(() => {
-    if (!hasQuery) return [];
+    if (!hasQuery || inPanelWindow) return [];
     const candidates = settingsEntries.filter((item) => matchesWordStarts(item.searchText, liveTrimmed));
     return rankBySubsequence(candidates, liveTrimmed, (c) => c.searchText, { limit: 7 });
-  }, [settingsEntries, liveTrimmed, hasQuery]);
+  }, [settingsEntries, inPanelWindow, liveTrimmed, hasQuery]);
 
   const rankSessions = React.useCallback((metadata: Parameters<typeof rankConversationMetadata>[0], options: { limit: number; titlesOnly?: boolean }) => (
     rankConversationMetadata(metadata, liveTrimmed, options).flatMap((match) => {
@@ -843,7 +814,7 @@ export const CommandPalette: React.FC = () => {
   const isFileSearchStale = isCommandPaletteOpen && fileSearchKey.length > 0 && fileResultsKey !== fileSearchKey;
 
   const scoredProjects = React.useMemo(() => {
-    if (!hasQuery) return [];
+    if (!hasQuery || inPanelWindow) return [];
     const projectEntries = projects.map((project) => ({
       ...project,
       displayName: project.label || project.path.split('/').pop() || project.path,
@@ -851,7 +822,7 @@ export const CommandPalette: React.FC = () => {
     }));
     const candidates = projectEntries.filter((project) => matchesWordStarts(project.searchText, liveTrimmed));
     return rankBySubsequence(candidates, liveTrimmed, (p) => p.searchText, { limit: 7 }).map(({ item, score, ranges }) => ({ item, score, ...projectRowMatchRanges(item, ranges) }));
-  }, [projects, liveTrimmed, hasQuery]);
+  }, [projects, inPanelWindow, liveTrimmed, hasQuery]);
 
   const contextTabs = useUIStore((s) => (isCommandPaletteOpen && currentRoot ? s.contextPanelByDirectory[currentRoot]?.tabs : undefined));
   const openFiles = React.useMemo<FileHit[]>(() => {
@@ -887,30 +858,21 @@ export const CommandPalette: React.FC = () => {
     return [...groups.map((g) => g.key), 'messages'];
   }, [hasQuery, scoredCommands, scoredSettings, scoredSessions, scoredArchivedSessions, scoredFiles, scoredProjects]);
 
-  const handleOpenMessage = React.useCallback(
-    (hit: MessageSearchHit) => {
-      close();
-      requestReasoningReveal(null);
-      void openSessionLink(hit.sessionId, hit.id);
-    },
-    [close],
-  );
+  const handleOpenMessage = React.useCallback((hit: MessageSearchHit) => {
+    close();
+    requestReasoningReveal(null);
+    void openSessionLink(hit.sessionId, hit.id);
+  }, [close]);
 
-  const handleOpenSession = React.useCallback(
-    (session: Session) => {
-      close();
-      setCurrentSession(session.id, resolveGlobalSessionDirectory(session));
-    },
-    [close, setCurrentSession],
-  );
+  const handleOpenSession = React.useCallback((session: Session) => {
+    close();
+    setCurrentSession(session.id, resolveGlobalSessionDirectory(session));
+  }, [close, setCurrentSession]);
 
-  const handleOpenArchivedSession = React.useCallback(
-    (session: Session) => {
-      close();
-      void openSessionLink(session.id, null);
-    },
-    [close],
-  );
+  const handleOpenArchivedSession = React.useCallback((session: Session) => {
+    close();
+    void openSessionLink(session.id, null);
+  }, [close]);
 
   const handleOpenFile = React.useCallback(
     async (filePath: string) => {
@@ -926,13 +888,10 @@ export const CommandPalette: React.FC = () => {
     [currentRoot, filesApi, openContextFile, close],
   );
 
-  const handleOpenProject = React.useCallback(
-    (projectId: string, projectPath: string) => {
-      close();
-      openNewSessionDraft({ selectedProjectId: projectId, directoryOverride: projectPath });
-    },
-    [close, openNewSessionDraft],
-  );
+  const handleOpenProject = React.useCallback((projectId: string, projectPath: string) => {
+    close();
+    guardGuestPageLeave(() => openNewSessionDraft({ selectedProjectId: projectId, directoryOverride: projectPath }));
+  }, [close, openNewSessionDraft]);
 
   const shortcut = React.useCallback(
     (actionId: ShortcutActionId) =>
@@ -975,9 +934,7 @@ export const CommandPalette: React.FC = () => {
                 ? t('search.omni.status.failed')
                 : t('search.omni.status.unsupported')
               : null;
-  const messageIndexing = messageSearch.status === 'ready' && messageSearch.index?.backfill.state === 'running'
-    ? t('commandPalette.messages.indexing', { done: messageSearch.index.backfill.done, total: messageSearch.index.backfill.total })
-    : null;
+  const messageIndexing = messageIndexingText(messageSearch.status === 'ready' ? messageSearch.index : null, t);
   const noMessageHits = messageSearch.status === 'ready' && messageHits.length === 0 && archivedMessageHits.length === 0;
   const messageContentBlocksGlobalEmpty = hasQuery
     && !messageSearchOff
@@ -1023,7 +980,7 @@ export const CommandPalette: React.FC = () => {
     >
       <DialogHeader className="sr-only">
         <DialogTitle>{t('commandPalette.title')}</DialogTitle>
-        <DialogDescription>{t('commandPalette.description')}</DialogDescription>
+        <DialogDescription>{t(inPanelWindow ? 'filesView.tree.search.placeholder' : 'commandPalette.description')}</DialogDescription>
       </DialogHeader>
       <DialogContent
         className="gap-0 overflow-hidden p-0 max-w-[min(720px,calc(100vw-2rem))]"
@@ -1039,7 +996,7 @@ export const CommandPalette: React.FC = () => {
             ref={inputRef}
             value={query}
             onValueChange={setQuery}
-            placeholder={view === 'messages' ? t('commandPalette.messages.placeholder') : t('commandPalette.input.placeholder')}
+            placeholder={view === 'messages' ? t('commandPalette.messages.placeholder') : t(inPanelWindow ? 'filesView.tree.search.placeholder' : 'commandPalette.input.placeholder')}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || view !== 'messages') return;
               if (event.key === 'Escape' || (event.key === 'Backspace' && query.length === 0)) {

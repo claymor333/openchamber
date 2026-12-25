@@ -24,12 +24,14 @@ interface EnvironmentRuntimeOptions {
   readOpenCodeServiceEnv?: () => EnvironmentVariables;
   isEnterpriseMode: () => boolean;
   readFile?: typeof fsPromises.readFile;
-  stat?: typeof fsPromises.stat;
+  lstat?: typeof fsPromises.lstat;
+  realpath?: typeof fsPromises.realpath;
   now?: () => number;
   logger?: Pick<Console, 'warn'>;
   commandTimeoutMs?: number;
   commandTtlMs?: number;
   projectLookupTtlMs?: number;
+  projectIdsSharing?: (projectId: string) => string[];
 }
 
 export type EnvironmentRuntime = ReturnType<typeof createEnvironmentRuntime>;
@@ -104,12 +106,14 @@ export const createEnvironmentRuntime = ({
   readOpenCodeServiceEnv = () => ({}),
   isEnterpriseMode,
   readFile = fsPromises.readFile,
-  stat = fsPromises.stat,
+  lstat = fsPromises.lstat,
+  realpath = fsPromises.realpath,
   now = Date.now,
   logger = console,
   commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
   commandTtlMs = DEFAULT_COMMAND_TTL_MS,
   projectLookupTtlMs = DEFAULT_PROJECT_LOOKUP_TTL_MS,
+  projectIdsSharing = (projectId: string) => [projectId],
 }: EnvironmentRuntimeOptions) => {
   const targetCache = new Map<string, { at: number; target: Target | null }>();
   const commandCache = new Map<string, { at: number; variables: EnvironmentVariables }>();
@@ -140,7 +144,7 @@ export const createEnvironmentRuntime = ({
     } catch (error) {
       if (!hasReadableMessage(error)) throw new TypeError(`Cannot read properties of ${error} (reading 'message')`);
       warnOnce(`[environment] project variables not applied: ${error.message}`);
-      return { variables: {}, command: null };
+      return { variables: {}, command: null, agents: false };
     }
   };
 
@@ -158,17 +162,29 @@ export const createEnvironmentRuntime = ({
 
   const findCheckoutRoot = async (directory: string) => {
     for (let current = directory; ; current = path.dirname(current)) {
-      const entry = await stat(path.join(current, '.git')).catch(() => null);
+      const entry = await lstat(path.join(current, '.git')).catch(() => null);
       if (entry) return { root: current, isLinkedWorktree: entry.isFile() };
       if (path.dirname(current) === current) return null;
     }
+  };
+
+  const isLinkedBack = async (gitDir: string, checkoutRoot: string) => {
+    const backlink = (await readFile(path.join(gitDir, 'gitdir'), 'utf8').catch(() => '')).trim();
+    if (!backlink) return false;
+    const [linked, root] = await Promise.all([
+      realpath(path.resolve(gitDir, backlink)).catch(() => null),
+      realpath(checkoutRoot).catch(() => null),
+    ]);
+    return linked !== null && root !== null && linked === path.join(root, '.git');
   };
 
   const primaryRootOf = async (checkoutRoot: string) => {
     const content = await readFile(path.join(checkoutRoot, '.git'), 'utf8').catch(() => '');
     const gitDir = /^gitdir:\s*(.+)$/m.exec(content)?.[1]?.trim();
     if (!gitDir) return null;
-    const absolute = path.resolve(checkoutRoot, gitDir).replace(/\\/g, '/');
+    const resolved = path.resolve(checkoutRoot, gitDir);
+    if (!await isLinkedBack(resolved, checkoutRoot)) return null;
+    const absolute = resolved.replace(/\\/g, '/');
     const primary = primaryWorktreeRootFromGitDir(absolute);
     return primary ? path.resolve(primary) : null;
   };
@@ -256,6 +272,25 @@ export const createEnvironmentRuntime = ({
     return Object.keys(variables).length > 0 ? variables : null;
   };
 
+  const forAgentShell = async (directory: string) => {
+    if (isEnterpriseMode()) return null;
+    try {
+      if (!store.hasProjectEntries()) return null;
+      const target = await targetFor(path.resolve(directory));
+      if (!target) return null;
+      const entry = readProjectEntry(target.projectId);
+      if (!entry.agents) return null;
+      const fromCommand = entry.command ? await commandVariables(target.projectId, target.root, entry.command, true) : {};
+      const current = readProjectEntry(target.projectId);
+      if (!current.agents || isEnterpriseMode() || current.command !== entry.command) return null;
+      const variables = { ...fromCommand, ...current.variables };
+      return Object.keys(variables).length > 0 ? variables : null;
+    } catch (error) {
+      warnOnce(`[environment] project variables not applied to an agent command: ${error instanceof Error ? error.message : 'unknown error'}`);
+      return null;
+    }
+  };
+
   const forOpenCode = () => {
     if (isEnterpriseMode()) return {};
     let serviceVariables: EnvironmentVariables = {};
@@ -283,11 +318,13 @@ export const createEnvironmentRuntime = ({
 
   const projectStatus = (projectId: string) => statuses.get(projectId) ?? null;
 
-  const invalidateProject = (projectId: string) => {
-    generations.set(projectId, generationOf(projectId) + 1);
-    statuses.delete(projectId);
-    for (const key of commandCache.keys()) {
-      if (key.startsWith(`${projectId}\0`)) commandCache.delete(key);
+  const invalidateProject = (changedProjectId: string) => {
+    for (const projectId of projectIdsSharing(changedProjectId)) {
+      generations.set(projectId, generationOf(projectId) + 1);
+      statuses.delete(projectId);
+      for (const key of commandCache.keys()) {
+        if (key.startsWith(`${projectId}\0`)) commandCache.delete(key);
+      }
     }
   };
 
@@ -304,5 +341,5 @@ export const createEnvironmentRuntime = ({
     return variables ? overlayEnvironment(env, variables) : env;
   };
 
-  return { forDirectory, applyToDirectory, forOpenCode, forClaudeQuota, projectIdFor, projectStatus, invalidateProject, reloadProject };
+  return { forDirectory, applyToDirectory, forAgentShell, forOpenCode, forClaudeQuota, projectIdFor, projectStatus, invalidateProject, reloadProject };
 };

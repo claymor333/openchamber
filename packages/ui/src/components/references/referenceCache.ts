@@ -2,6 +2,7 @@
 import * as React from 'react';
 
 import type { RepositoryReferencesAcrossSkip } from '@/lib/api/types';
+import { afterDelay } from '@/lib/timing/afterDelay';
 
 const FRESH_MS = 60_000;
 
@@ -47,7 +48,12 @@ type ListRecord<T> = CachedList<T> & {
     fetchPage: PageFetcher<T>;
 };
 
-type ValueRecord<T> = { state: CachedValue<T>; fetchedAt: number; forced: boolean };
+type ValueRecord<T> = { state: CachedValue<T>; fetchedAt: number; forced: boolean; failures?: number; retryDue?: boolean };
+
+const RETRY_FIRST_MS = 5_000;
+const RETRY_LAST_MS = 300_000;
+
+const retryPauseAfter = (failuresInARow: number): number => Math.min(RETRY_FIRST_MS * 2 ** (failuresInARow - 1), RETRY_LAST_MS);
 
 type Listener = () => void;
 
@@ -121,6 +127,7 @@ export type ListCache<T> = {
     loadMore: (key: string) => void;
     read: (key: string) => CachedList<T> | null;
     subscribe: (key: string, listener: Listener) => () => void;
+    forget: (picked: (key: string) => boolean) => void;
     clear: () => void;
 };
 
@@ -148,6 +155,7 @@ const mergeFirstPage = <T,>(
 
 export function createListCache<T>(keyOf: ItemKey<T>, limit = 40, now: () => number = Date.now): ListCache<T> {
     const store = new KeyedStore<ListRecord<T>>(limit);
+    let lastGeneration = 0;
 
     const update = (key: string, record: ListRecord<T>, patch: Partial<ListRecord<T>>) => {
         store.set(key, { ...record, ...patch });
@@ -160,7 +168,7 @@ export function createListCache<T>(keyOf: ItemKey<T>, limit = 40, now: () => num
             return Promise.resolve();
         }
         const keepsPages = !options?.force && existing?.status === 'ready' && existing.pageReads.length > 1;
-        const generation = (existing?.generation ?? 0) + (keepsPages ? 0 : 1);
+        const generation = keepsPages ? existing.generation : (lastGeneration += 1);
         store.set(key, existing
             ? { ...existing, refreshing: true, loadingMore: keepsPages && existing.loadingMore, generation, fetchPage }
             : {
@@ -266,6 +274,7 @@ export function createListCache<T>(keyOf: ItemKey<T>, limit = 40, now: () => num
         loadMore,
         read: (key) => store.get(key) ?? null,
         subscribe: (key, listener) => store.subscribe(key, listener),
+        forget: (picked) => store.forget(picked),
         clear: () => store.clear(),
     };
 }
@@ -281,7 +290,9 @@ export type ValueCache<T> = {
     clear: () => void;
 };
 
-export function createValueCache<T>(limit = 40, now: () => number = Date.now): ValueCache<T> {
+type Wake = (delay: number, wake: () => void) => void;
+
+export function createValueCache<T>(limit = 40, now: () => number = Date.now, wakeAfter: Wake = afterDelay): ValueCache<T> {
     const store = new KeyedStore<ValueRecord<T>>(limit);
     const inflight = new Map<string, Promise<T>>();
 
@@ -290,41 +301,57 @@ export function createValueCache<T>(limit = 40, now: () => number = Date.now): V
         return existing?.state.status === 'ready' && now() - existing.fetchedAt < FRESH_MS;
     };
 
-    const track = (key: string, request: Promise<Settled<T>>, forced = false): Promise<T> => {
-        if (store.get(key)?.state.status !== 'ready') {
-            store.set(key, { state: { status: 'loading' }, fetchedAt: 0, forced: false });
+    const isPausing = (key: string) => {
+        const existing = store.get(key);
+        return existing?.state.status === 'error' && !existing.retryDue && now() - existing.fetchedAt < retryPauseAfter(existing.failures ?? 1);
+    };
+
+    const pauseAfterFailure = (key: string, failed: ValueRecord<T>) => {
+        wakeAfter(retryPauseAfter(failed.failures ?? 1), () => {
+            if (store.get(key) === failed) store.set(key, { ...failed, retryDue: true });
+        });
+    };
+
+    const track = (key: string, request: Promise<Settled<T>>, options: { forced?: boolean; paced?: boolean } = {}): Promise<T> => {
+        const existing = store.get(key);
+        if (existing?.state.status !== 'ready') {
+            store.set(key, { state: { status: 'loading' }, fetchedAt: 0, forced: false, failures: existing?.failures });
         }
-        const promise = request.then((outcome) => {
+        const promise: Promise<T> = request.then((outcome) => {
+            if (inflight.get(key) !== promise) {
+                if (!outcome.ok) throw new Error(outcome.message);
+                return outcome.value;
+            }
             inflight.delete(key);
             if (!outcome.ok) {
-                store.set(key, { state: { status: 'error', error: outcome.message }, fetchedAt: 0, forced: false });
+                const failures = options.paced ? (store.get(key)?.failures ?? 0) + 1 : undefined;
+                const failed: ValueRecord<T> = { state: { status: 'error', error: outcome.message }, fetchedAt: now(), forced: false, failures };
+                store.set(key, failed);
+                if (options.paced) pauseAfterFailure(key, failed);
                 throw new Error(outcome.message);
             }
-            store.set(key, { state: { status: 'ready', value: outcome.value }, fetchedAt: now(), forced });
+            store.set(key, { state: { status: 'ready', value: outcome.value }, fetchedAt: now(), forced: Boolean(options.forced) });
             return outcome.value;
         });
         inflight.set(key, promise);
         return promise;
     };
 
-    const ensure: ValueCache<T>['ensure'] = (key, fetch, options) => {
+    const ensure: ValueCache<T>['ensure'] = (key, load, options) => {
         const existing = store.get(key);
         const running = inflight.get(key);
-        if (options?.force) {
-            const after = running ? running.then(() => undefined, () => undefined) : Promise.resolve();
-            return track(key, settle(after.then(fetch)), true);
-        }
+        if (options?.force) return track(key, settle(load()), { forced: true });
         if (existing?.state.status === 'ready' && isFresh(key)) {
             return Promise.resolve(existing.state.value);
         }
-        return running ?? track(key, settle(fetch()));
+        return running ?? track(key, settle(load()));
     };
 
-    const ensureMany: ValueCache<T>['ensureMany'] = (keys, fetch, batchSize) => {
-        const wanted = [...new Set(keys)].filter((key) => !isFresh(key) && !inflight.has(key));
+    const ensureMany: ValueCache<T>['ensureMany'] = (keys, load, batchSize) => {
+        const wanted = [...new Set(keys)].filter((key) => !isFresh(key) && !isPausing(key) && !inflight.has(key));
         for (let start = 0; start < wanted.length; start += batchSize) {
             const batch = wanted.slice(start, start + batchSize);
-            const answer = settle(fetch(batch));
+            const answer = settle(load(batch));
             for (const key of batch) {
                 const one = answer.then((outcome): Settled<T> => {
                     if (!outcome.ok) return outcome;
@@ -333,7 +360,7 @@ export function createValueCache<T>(limit = 40, now: () => number = Date.now): V
                     }
                     return { ok: false, message: 'Not in the answer' };
                 });
-                track(key, one).catch(() => undefined);
+                track(key, one, { paced: true }).catch(() => undefined);
             }
         }
     };

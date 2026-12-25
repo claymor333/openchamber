@@ -2,6 +2,9 @@
 
 ## Purpose
 
+The `watch.*` actions operate on the calling session only. `../watch` owns
+the report policy, cursor reads, scheduled delivery and usage subscriptions.
+
 This module owns the typed control contract shared by the OpenChamber CLI and
 the managed OpenCode `openchamber` tool. Both adapters delegate to
 `createOpenChamberControlService()`; neither adapter may call or spawn the
@@ -19,12 +22,20 @@ constructor retains its existing `Object.assign` behavior.
   the filtered `OPENCHAMBER_AGENT_TOOL_*` exports. `schedule.toggle` requires
   the `disabled` boolean and replaces separate enable/disable actions; its
   `enabled` is the saved state, never the requested one. Loop tasks and the
-  refusal to enable a repository loop are the scheduled-task service's rules
-  (`../scheduled-tasks/DOCUMENTATION.md`, *Local approval*).
+  refusals to enable a loop are the scheduled-task service's rules
+  (`../scheduled-tasks/DOCUMENTATION.md`, *Local approval*, *Paired hub*); a
+  paired hub's call passes `fromHub` to them, and a `recheck` that refuses the
+  save, delete or run when the person turned the scheduler tool or this hub's
+  agents off, or revoked the hub, while it waited (*Agent saves* there). `agent-tool-gate.ts`
+  builds it from `hubStanding`, which the route gives every hub call: it
+  authenticates the hub's own request again (`identifyHubStanding`,
+  `../nodes/wiring.ts`), so a revoked or expired credential reads as revoked.
+  A hub call without `hubStanding` is refused.
   `schedule.list` also returns scheduler status as `scheduler`.
   `schedule.update` patches a task in place: only the fields the call names
   change, the id and run history stay, and a task driven by a loop file is
-  refused (the file is its source).
+  refused (the file is its source). The save is refused when the task changed
+  after the call read it.
   A standalone `time` changes a once task's time while keeping its date, or a
   single-time weekly task's time while keeping its weekdays. It must be a
   nonempty `HH:mm` value. Daily, cron and multi-time weekly tasks require an
@@ -70,6 +81,12 @@ constructor retains its existing `Object.assign` behavior.
   reused session keeps its own permission mode, so the flag would be stored and
   never applied. The tool description tells the agent to set it only when the
   user asks, the same as `goal`.
+  Both actions take `check`, the editor's "Run only if" command
+  (`../scheduled-tasks/run-check.ts`): a string stored trimmed on the
+  execution, empty on update removes it, and update leaves it alone when the
+  field is absent. The command runs as the user, outside OpenCode's permission
+  rules; that is no more than a task with `permissionAutoAccept` already runs,
+  so it takes no extra confirmation.
   A `name` over 80 characters or a `prompt` over 20,000 characters after
   trimming is a 400 from either action that names the limit. The CLI exits
   non-zero with that message. The refused request applies none of its fields.
@@ -78,13 +95,41 @@ constructor retains its existing `Object.assign` behavior.
 - `session-listing.js` owns `session.list` and `session.archive`. `mine`
   lists only the sessions the calling session created with `ownWork`
   (`metadata.openchamber.kind === 'operator-child'` with its id as
-  `parentID`), across every project unless scoped, each with its status; a
-  call without a calling session is a `400`. `session.archive` archives only
+  `parentID`), across every project unless scoped, each with its status and,
+  when it stated one, its `report` (`state`, `summary`, `waitingFor`,
+  `minutes`, `question`, `at`; the stored `afterIdleId` is left out), so a lead reads its children's states in one
+  call; a call without a calling session is a `400`. `peers` is the same
+  list seen from a child: the other sessions of the session that runs the
+  caller, so siblings reach each other with `session.send`; children used to
+  relay through the lead because the plain list hides owned sessions. The same module hands
+  `report.send` to `session-report.js`: the `openchamber_report` tool of a
+  session another agent runs. It checks the input (`state` with non-empty
+  `summary`; `waiting` needs `waitingFor` and whole `minutes`
+  from 1 to 1440; `needs-decision` needs `question`; text fields have no
+  character cap because models cannot count characters reliably and burn retries
+  on a hard limit, while silent truncation risks dropping a question or result;
+  brevity is guided in the tool description and the child note), answers a
+  mismatch with
+  a 400 that says what to fix, and refuses with a 403 a session that is not
+  an operator child, also when the link went between the read and the write,
+  and a session with an OpenCode `parentID`: a subagent of a child copies the
+  child's link and permissions, but reports to that child, not to its parent.
+  An accepted report replaces `metadata.openchamber.report` on the calling
+  session through the metadata store, keeping only the fields of the state
+  reported plus `episode` (the wait's first report time, first estimate and
+  count, `../dispatch-results/`, *What a wait episode is*) and `afterIdleId`, the session's newest idle record at the call
+  (`''` when it has none, since a `null` deletes a key in a metadata patch;
+  absent when the records could not be read), which ties the report to the
+  turn it was made in. The metadata broadcast takes it to every client. Dispatch
+  results deliver by it (`../dispatch-results/DOCUMENTATION.md`, *Delivery by
+  status*); the calling session comes from OpenCode, never from the payload. `session.archive` archives only
   such a session of the caller (`403` for any other), so an agent never
   archives the user's sessions. Its description states what it can do and
   sets no workflow; when to clean up is the lead rules' call
   (`../session-lead/guidance.ts`). `lead.brief` and
-  `lead.digest` go to `../session-lead/` (`leadActions`).
+  `lead.digest`, `lead.decisions` and `lead.team` go to `../session-lead/` (`leadActions`).
+  The user reads `lead.overview` and `lead.readBrief`, requests `lead.refreshOverview` while viewing
+  it and opts into independent review through `lead.strategy`.
 - `session-folders.ts` runs `folder.list`, `folder.create` and `folder.move`
   against the shared `../session-folders/store.ts` write queue and SSE
   broadcast (`openchamber:session-folders-changed`). Project scope keys and
@@ -167,6 +212,18 @@ constructor retains its existing `Object.assign` behavior.
   the session's waits through `releaseAnswerWaits`: they leave the pending
   list, and a late answer is a `404`. See *Why a released page keeps its
   request open*.
+  A non-waiting `ui` call with session and call ids also waits, briefly.
+  Once every check passed, the action registers the wait and calls
+  `onAccepted`, which lets the chat draw the page while the call runs
+  (`../agent-tool/DOCUMENTATION.md`, *Why the render callback says accepted
+  before its result*). A refused call never gets there. The result is held
+  for the frame's `drawn: true` or its `notDrawn` errors through the same
+  route, up to 3 seconds: a drawn page answers `shown: true`, a `notDrawn`
+  one answers with the parser errors. With no report in time, or no call id
+  to report on, the answer is `drawn: "unconfirmed"` without `shown`; the
+  page stays in the chat. A late `drawn` is ignored and answered
+  `{ drawn: false }`. HTML, `answerLater` and share calls keep their paths
+  (see *Why a page that does not wait still waits for the chat to draw it*).
   With `answerLater` (exclusive with `awaitAnswer`, `400` together, and
   needing a call id like a wait) the call returns at once with
   `answerLater: true` and a note that the answer comes later, after
@@ -209,10 +266,17 @@ constructor retains its existing `Object.assign` behavior.
   `{ source: 'openchamber-page-answer', callId, title, outcome }`; the chat
   draws its own row from the metadata and the JSON line
   (`@/lib/opencode/session-notices`), so the JSON line's shape is a contract
-  with it. 409 counts
-  as delivered, 404 ends it, other failures retry under the same id with
-  backoff, then every five minutes after eight, until OpenCode takes it; the
-  next OpenCode connect or server start also tries at once. From the first
+  with it. Valid retries receive HTTP 200 from OpenCode's `SessionInbox.reconcile`;
+  HTTP 409 reconciles once on the same id and, if 409 persists, persists at most
+  one fresh id and retries (`../opencode/synthetic-conflict.ts`), keeping
+  `undelivered: true` if 409 remains unresolved. 404 ends it, other failures retry under the same id with
+  backoff, then every five minutes after eight, until OpenCode takes it; when
+  wired to a hub that exposes `isConnected()`, initial delivery waits until
+  OpenCode connects (avoiding false pre-boot `undelivered: true` broadcasts),
+  and each hub `connect` resets the retry backoff and tries at once. A
+  delivery warning stays visible until the answer settles. `stop()`
+  clears pending delivery timers, unsubscribes from the hub, and blocks
+  post-stop delivery; graceful shutdown calls it. From the first
   failure until it lands the page carries `undelivered: true`, and the chat
   says the agent has not got the answer yet.
   `session.deleted` drops the session's pages. At most 500 pages are kept: an
@@ -240,8 +304,12 @@ constructor retains its existing `Object.assign` behavior.
   what the user will see: when an image will not show, the result carries
   `images` (`shown`, `notShown` with each path and its reason, and `weightMB`
   against `budgetMB` when the budget cut it) and a note telling the agent to
-  split the page or use smaller images. A page whose images all show answers
-  as before.
+  split the page or use smaller images. Local video paths in `video` and
+  `source` tags also appear in `images.notShown`. A `srcdoc` page cannot load
+  those files, so the note directs the agent to link them in Markdown.
+  Videos receive no image grants and cost no image budget. Comments, JSON
+  scripts and text fields are skipped. Executable scripts are read, because
+  markup in their strings usually ends up on the page.
 - `secret-request.js` runs `secret.request` for the `openchamber_secret`
   agent tool. The call waits in its own `createPageAnswers` instance, so the
   session shows as waiting for the user exactly like a page (pending list,
@@ -260,7 +328,12 @@ constructor retains its existing `Object.assign` behavior.
   agent's context; the agent reads the file inside its own command, so the
   card says the agent's commands can read it. `createSecretFiles().sweep()`
   deletes files 24 hours after they were written, on server start and
-  hourly. Answers `403` while `agentSecretToolEnabled` is `false`.
+  hourly. Answers `403` while `agentSecretToolEnabled` is `false`. The
+  `secret/*` routes refuse a hub (`isHubRequest`); a hub's window answers a
+  machine's card through `../machine-work/secret-answer.ts`, which seals the
+  answer to this machine and calls the same `answer`, `fields` and
+  `forgetSaved` here. `fields` names only run and forget cards, so that route
+  asks `isWaiting` to tell a waiting `secret.request` from a settled call.
 - `secret-run.js` runs `secret.run` (and `secret.forget`) for the same tool,
   through `createSecretRequests`, so one answer route and one wait registry
   serve both kinds of card. The call names a `program`, its `args`, a `reason`
@@ -333,6 +406,26 @@ constructor retains its existing `Object.assign` behavior.
   the card offers only this run and this chat, `secret.forget` with
   `saved: true` has nothing to forget, and the space's environment store
   refuses a `secrets` change from any route (`savesSecrets: false`).
+  `secret.list` answers at once, with no card and no wait: the names saved
+  for the session's project (`project`) and for all projects (`global`),
+  sorted, never a value, read through the same `createSavedSecrets` store a
+  `secret.run` uses, with a note telling the agent to reuse a listed name
+  exactly as an `env`, since the card offers a saved value only on an exact
+  match and still asks the user to confirm it. Inside an isolated space it
+  answers both lists empty with a note that every value is asked on the card.
+  A session outside every project gets only `global`, and one without a
+  directory fails with `400` rather than reporting nothing saved. It answers
+  `403` while `agentSecretToolEnabled` is `false`, like the other actions, and
+  the tool is not offered then. It takes no `target`: a machine session's
+  agent calls the server that started its OpenCode
+  (`OPENCHAMBER_AGENT_TOOL_URL`), so it lists that machine's store. A name
+  saved before the card had limits, which `secret.run` refuses as an env, is
+  left out. It answers only through the agent tool (`AGENT_TOOL_ONLY_ACTIONS`
+  in `routes.ts`), so neither a window nor a paired hub lists a computer's
+  names on `/api/openchamber/control`. Every `secret.*` action takes its
+  directory from the calling session (`sessionBound` in
+  `../agent-tool/runtime.ts`), never from a `contextDirectory` the callback
+  names.
 - `routes.js` is the authenticated CLI HTTP adapter. It forwards one action,
   preserves service status and partial-result details, and propagates request
   cancellation. It also carries the chat's answer to a waiting page.
@@ -343,6 +436,18 @@ constructor retains its existing `Object.assign` behavior.
   their domain operations and are composed into this service.
 
 ## Invariants
+
+- `squad.*` uses the calling tool session only. The squad runtime resolves its
+  directory from OpenCode and checks ownership before reading or mutating a
+  squad. See `../pools/DOCUMENTATION.md` for the durable execution contract.
+- A worker's `report.send` must match the calling session's workflow link
+  and current fence. Control takes the squad id from that link and passes the
+  message and call ids as one retry key. The queue checks the active claim
+  again when writing. Ordinary `report.send` stays with `session-report.ts`.
+- Before routing a tool call to another machine or starting an assignment,
+  check the calling session. Squad workers have five Squad actions and the
+  report tool. Their other work tools follow session permissions. Project
+  actions run outside control and use the same check before dispatch.
 
 - A directory whose OpenCode configuration runs untrusted code requires the
   user's approval in the app before the control service opens it. Agent-selected
@@ -419,13 +524,21 @@ constructor retains its existing `Object.assign` behavior.
   does not name is idle or does not exist. An unknown id is a 404. A lookup
   that fails is a 503 with its own message, never a 404 or an idle status.
 - A session status is `busy`, `idle`, or `waiting`: a running session with an
-  open permission, form, secret card or page (`readPendingRequests`). A
-  permission the server answers by itself does not count
-  (`isPermissionAutoAnswered`, the rule notifications use; in `safety` mode the
-  read waits for the verdict). Each session answers for itself: a parent whose
+  open permission, form, secret card or page (`readPendingRequests`): every
+  open permission waits for the user, since OpenCode settles Safety and Auto
+  before a request exists. Each session answers for itself: a parent whose
   child waits stays `busy`. The pending list comes from this server's event
   stream, so a request opened before this server connected to OpenCode reads as
   `busy`. `session.list` with `withStatus` uses the same rule.
+- A `waiting` status says what the session waits on in `waitingOn`
+  (`waiting-on.js`), one entry per open request: `{ kind: 'page', title }` for
+  a page or a secret card (its label), `{ kind: 'form', title, questions }`
+  for a form, with one question per field the user sees (its description,
+  else its title), and `{ kind: 'permission', action, resources }` for a
+  pending permission. `session.status`,
+  `session.messages` and `session.list` with `withStatus` all carry it. An
+  `idle` or `busy` status stays `{ type }` alone, so a caller that reads only
+  `type` sees no change.
 - Wait (CLI only; the agent tool refuses it) never treats an initial idle
   response as completion after dispatch. It requires observed activity or a
   newly completed assistant message. A `waiting` session ends the wait at once
@@ -440,6 +553,9 @@ constructor retains its existing `Object.assign` behavior.
   result carries `resultDelivery`: `pending` with a note for the agent, or
   `not-scheduled` with the reason (the prompt never landed, or registering
   failed); the session keeps running either way, so neither is thrown.
+  `result-returns.ts` holds this registration. A later `session.send` from the
+  parent without `returnResult` is only noted there, so the child's next answer
+  still reaches the parent at once.
 - `session.create` with `ownWork: true` makes a session that is part of the
   calling agent's own work (an operator's child), not one the user asked for.
   It needs a calling session (400 without one) and applies to create only.
@@ -451,28 +567,38 @@ constructor retains its existing `Object.assign` behavior.
   The session service creates it with `metadata.openchamber` `{ kind:
   'operator-child', parentID: <caller> }`, session permission rules that
   deny the `question` and `openchamber_secret` tools (OpenCode drops a wholly
-  denied tool from the model's list; nobody is there to answer either), and, before any prompt, a synthetic message with
-  `resume: false` (`source: 'openchamber-operator-child'`) telling the agent
-  that the user does not interact with it, to ask in plain text in its answer
-  and that the answer goes to the agent that started it
-  (`../openchamber-sessions/create-session.js`). A failed note is logged and
-  the session stays: the refusals below still tell the agent. With a prompt
-  `returnResult` defaults to true, so the answer comes back; an explicit
-  `false` turns that off. `sessionParentId` (`../session-lineage.js`) reads
+  denied tool from the model's list) and allow `openchamber_report`, which
+  the managed config denies by default. Before any prompt, `create-session.ts`
+  adds a synthetic message with `resume: false` and source
+  `openchamber-operator-child`. The note tells the child that the user does
+  not interact with it and to end every turn with `openchamber_report`. For a
+  decision, the child puts the question in its plain-text answer and in a
+  `needs-decision` report. With result delivery active, the report can wake
+  the parent when the child's turn ends, and the parent can reply with
+  `session.send`. A create with a prompt enables result delivery by default
+  unless the caller asks to wait or sets `returnResult: false`. Without result
+  delivery, the child can still file a report in session metadata without
+  waking the parent. A failed note is logged and the session stays: the
+  refusals below still tell the agent. `sessionParentId` (`../session-lineage.js`) reads
   the link, so the session is a subsession for In work, goals, assist,
   auto-accept lineage and `session.list`, and the UI nests it under the
   caller wherever it lives. `render.page` refuses `awaitAnswer` and
-  `answerLater` in such a session with a 403 that says to ask in text, read
-  from the session record per call; a failed read lets the page wait as
+  `answerLater` in such a session with a 403 that points to the `needs-decision`
+  report. It reads the session record per call; a failed read lets the page wait as
   before. The user takes a session over only from its sidebar menu or its
   worktree's (`packages/ui/src/sync/session-take-over.ts`): the link goes, the
   `question` rule goes and the session opens in In work. A fork of such a
   session is the user's from the start: both fork repairs (`fork-inheritance.js`
   here, `sessionForkInheritance.ts` in the UI) drop the link and the rule,
   which OpenCode copies into a fork. The metadata store's
-  `onWritten` tells the lineage cache and the auto-accept cache, which then
-  read the session again.
-- `returnResult` and `wait` must be booleans when present. Both are compared
+  `onWritten` tells the lineage cache, which then reads the session again.
+- `session.create` with `lead: true` starts the session as a lead, created
+  with `metadata.openchamber.lead` in the same create call, and its answer
+  carries `lead: true` (`../session-lead/DOCUMENTATION.md`). `lead` beside
+  `ownWork` is a 400 (a lead is the user's to follow and talk to), and so is
+  `lead: true` on any other action (only the user turns an existing session
+  into a lead). `returnResult` and `goal` combine with it.
+- `returnResult`, `wait`, `ownWork` and `lead` must be booleans when present. Both are compared
   with `=== true`, so a string `"true"` (the tool path forwards raw JSON, and a
   model or harness can stringify a boolean) would read as false: a dispatch
   whose result is never delivered, or a wait that returns at once. A
@@ -492,6 +618,26 @@ constructor retains its existing `Object.assign` behavior.
   After `prompt_async` the service confirms a new user message reached the
   session; when it does not, the result reports `promptDispatched: false` with
   `promptError` instead of claiming success.
+- A landed `session.send` to a session that waits for the user says what the
+  session waits on: the result carries `waitingOn`, the open requests the
+  prompt does not end, and a `note` telling the agent the session's agent may
+  not read the prompt until the user answers there. It never says the agent
+  read it. OpenCode holds a steered prompt in the inbox until the running step
+  ends, and a step that waits on a form, a permission or a page ends only with
+  the user's answer. A page is the one request a prompt can end: the agent
+  tool's prompt hook ends a page's wait for any prompt that is not an agent's
+  (`isAgentPrompt`). So pages are listed only for a prompt sent from a session
+  (`promptedBySessionId`) as a plain prompt; a slash command goes through
+  OpenCode's command endpoint without that metadata and ends the page's wait
+  like the user's message. Before the dispatch the service reads whether the
+  session runs (`isRunning`); once the prompt has landed it lists the requests
+  open at that moment. When that read fails, the prompt still goes out once,
+  the failure is logged, and the result carries `waitingOnUnknown: true` and a
+  `note` saying the waiting state could not be read, instead of a `waitingOn`
+  list. It does so even when this server knows of no open request: its
+  snapshot holds only requests it saw open, so an empty one rules nothing out.
+  `session.create` and `session.fork` carry no `waitingOn`: their prompt goes
+  to a new session, which has nothing open.
 - Send and fork dispatches without an explicit model/agent/variant reuse the
   target session's last user-message selection before falling back to the
   configured defaults; only session creation resolves defaults directly.
@@ -500,7 +646,7 @@ constructor retains its existing `Object.assign` behavior.
   for that model, then the profile's `lastUsedEfforts` entry, then Default. A
   send that names no model keeps the session's own selection, and a remembered
   level the model no longer lists is ignored.
-- `session.create` with `worktree` and `existingBranch` checks out that branch in existing mode (`{ mode: 'existing', name, existingBranch, setUpstream }`) and refuses `branch` or `startRef` alongside it (`400`), matching `session.moveToWorktree`. A blank or non-string `existingBranch`, or one without `worktree`, is a `400` naming the field, and `session.send` or `session.fork` refuses it (`400`); `session.moveToWorktree` keeps its own handling. Resolving `existingBranch` on create never fetches: the session service checks the exact local branch ref, then the exact remote-tracking ref, and a branch that is neither is a `409` telling the caller to fetch it through a Git network operation and retry, before any worktree or session exists. A new-branch create with a remote `startRef` still fetches that ref as before.
+- `session.create` with `worktree` and `existingBranch` checks out that branch in existing mode (`{ mode: 'existing', name, existingBranch, setUpstream }`) and refuses `branch` or `startRef` alongside it (`400`), matching `session.moveToWorktree`. A blank or non-string `existingBranch`, or one without `worktree`, is a `400` naming the field, and `session.send` or `session.fork` refuses it (`400`); `session.moveToWorktree` keeps its own handling. Resolving `existingBranch` on create never fetches: the session service checks the exact local branch ref, then the exact remote-tracking ref, and a branch that is neither is a `409` telling the caller to fetch it through a Git network operation and retry, before any worktree or session exists. A new-branch create normally fetches a remote `startRef`. Satellite starts use the locally available commit and refresh the satellite's refs independently.
 - `session.create` with `pullRequest` passes the number, and `worktree` and
   `branch` as folder and local-branch names, to the session service, which
   creates the worktree through the injected `createChangeRequestWorktree`
@@ -520,9 +666,13 @@ constructor retains its existing `Object.assign` behavior.
   bootstrap, then the uncommitted changes of the files named in `carry`
   travel in one git stash applied by hash (nothing moves without it), and the
   session is moved last through OpenCode's
-  `session.move`. A failure after the worktree exists removes it again and
-  puts the changes back; when restoring fails too, the error names the stash
-  so nothing is lost. A 409 means the changes did not apply on the start ref.
+  `session.move`. A failed move restores the source from the stash and keeps
+  the destination worktree to protect any files created there. The error names
+  its exact path. If restoration fails, the error also names
+  the stash for recovery. If only Drop fails, the error says that restoration
+  succeeded and reports the Drop failure. A successful move reports a failed
+  Drop in `stashNotDropped`.
+  A 409 means the changes did not apply on the start ref.
 - A new worktree from `session.create` (`worktree` or `pullRequest`) or
   `session.moveToWorktree` runs the project's setup commands, as one from the
   New worktree dialog does. The server resolves them itself
@@ -656,7 +806,8 @@ constructor retains its existing `Object.assign` behavior.
   (`sessionWorkEnabled`), every session carries `inWork` and
   `doneSuggested`, by the sidebar block's rule
   (`../session-work/membership.js`: top level, not archived, not a Chat,
-  `work.state` open; the hint while it is newer than `time.idle`). Filters:
+  `work.state` open; the hint while it is newer than `time.idle`, and never
+  while the done hint is off in `sessionDoneHintEnabled`). Filters:
   `inWork`, `busy` (in OpenCode's active map, so busy or waiting) and `query`
   (every word in the title, case-insensitive, matched here because OpenCode's
   `search` is SQLite `LIKE`, case-sensitive outside ASCII). `inWork` and
@@ -679,7 +830,15 @@ constructor retains its existing `Object.assign` behavior.
 - `session.send` to an archived top-level session restores it, with its
   archived subsessions, once OpenCode accepts the prompt, as a send from the
   composer does: the user follows that session and would otherwise find it
-  only in the archive. A failed restore is logged and leaves the send standing.
+  only in the archive. A send from the owner to its archived `ownWork` child
+  restores just that child and registers result delivery again, unless
+  `returnResult: false` or `wait: true` was supplied. The dispatch's pre-send
+  idle record is the baseline for a new registration. A failed restore is
+  logged and leaves the send standing. For an archived child on another machine
+  that reports back, its machine reads before the send that the session was
+  archived and registers delivery again (`remote-children.ts`). When the parent
+  itself archived it, the hub does this for a week
+  (`../nodes/DOCUMENTATION.md`, *The registry*).
 - `session.create`, `session.send` and `session.fork` called from a session
   pass that session as `promptedBySessionId` (except a send to the caller
   itself). The session service records it on the prompt's message as
@@ -978,7 +1137,22 @@ it reaches OpenCode's command endpoint without that metadata (see
 `../agent-tool/DOCUMENTATION.md`). The chat keeps a
 background synthetic message out of the transcript while the wait lasts (`holdPendingSynthetic` in `packages/ui`, read
 through `SyntheticMessage.pending`): drawn as a new turn, it took the question
-out of the chat.
+out of the chat. The sending agent learns it from its result: a send that waits
+behind a page lists it in `waitingOn`, so the agent sends the user to the page
+instead of reporting its prompt as delivered.
+
+### Why a send reads the running state before its prompt and the requests after it
+
+Whether the session runs is read before the dispatch: read after, the
+prompt's own turn makes an idle session that still lists a request from a
+stopped turn read as running, and the result would send the user to a
+question nobody asks anymore. A session that was idle starts a new turn with
+the prompt, so a request that turn opens never held the prompt and is left
+out. The dispatch can take seconds (selection checks, a knowledge sync, Auto
+routing), so the list itself is read once the prompt has landed: a request
+the user answered meanwhile is gone, and one that opened meanwhile, before
+OpenCode took the prompt, holds it like an older one. The list says what the
+session waits on now, not which request a given prompt sits behind.
 
 ### Why a released page keeps its request open
 
@@ -998,6 +1172,10 @@ takes the page off the list and leaves that call parked until its request
 ends: that OpenCode exits, this server restarts, or the user stops a turn in
 the session (`abortSession`).
 
+### Why a page that does not wait still waits for the chat to draw it
+
+Without `awaitAnswer` the call answered `shown: true` before anything parsed the program, so a program naming an undefined component read as success while the chat showed its source (#8965). The server cannot parse it, since `lang-core` stays out of this package (`packages/ui/src/components/chat/uiBlocks/DOCUMENTATION.md`, *Why the server gets generated text and not the catalog*), so the result waits for the frame that draws the page. That frame reports drawn only once its block stands mounted without throwing and the extension catalog is in, and reports the parser errors otherwise. Answering `shown` when nobody reported was rejected: it is the same false success for a closed chat, a slow one or the VS Code extension, which cannot report. Waiting pages already had this path, and later, shared and html pages keep theirs.
+
 ### Why a later page is its own store and not a wait that outlives its call
 
 A page kept in `createPageAnswers` would count as a pending request: the
@@ -1014,7 +1192,7 @@ after a restart.
 because the agent did not ask for their news at that moment. A later answer
 is the reply to a question the agent asked; it goes out at once, and the agent
 reads it at its next step or as a new turn. The delivery keeps their other
-rules: an id saved before the first attempt, 409 as delivered, 404 as the end.
+rules: an id saved before the first attempt, 200 on idempotent retry, 409 reconciled and rotated once on persistent conflict, 404 as the end.
 
 ### Why secret.run keeps secret.request beside it
 
@@ -1141,6 +1319,12 @@ sessions and In work. The link is OpenChamber metadata, as for workflow
 agents, and never OpenCode's `parentID`: OpenCode wakes a `parentID` parent
 with a subagent report (`<background-result kind="subagent">`) after every round, while an operator decides when
 it reads its workers (`returnResult`, `session.messages`).
+
+### Why a machine's session is created through the control route and owned by the hub's record
+
+On another machine the hub uses that machine's own `session.create` for worktree setup and model selection. The machine accepts `remoteOwner` and `requireSlot` only from an authenticated hub and takes the hub identity from its client record. `remote-children.ts` gives the session an owner and operator rules only for `ownWork`. Result registration precedes the initial prompt. A failed dispatch releases the slot, unregisters delivery, removes the pending ownership note, and restores ordinary permissions. For an owned child that started silently, `session.send` can register delivery from the pre-prompt idle record. That request must name the existing owner and come from its hub.
+
+The hub side of the same actions (`target`, `machines.list`, session actions by id of a machine's session, Auto) is `../nodes/machine-work.ts`, injected as `machineWork`; `models.search` lives in `model-search.ts` so `service.ts` stays within its size.
 
 ### Why Chats uses an explicit destination id
 

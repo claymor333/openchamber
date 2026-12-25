@@ -4,13 +4,14 @@ export interface MessageViewportAnchor {
     readonly messageId: string;
     readonly offsetTop: number;
     readonly slice?: string;
-    readonly kept?: { readonly row: string; readonly partId: string };
+    readonly rowKey?: string;
 }
 
 export type ViewportAnchorAlignment = 'missing' | 'moved' | 'aligned';
 
 export type PositionTarget =
     | { readonly kind: 'remembered'; readonly anchor: MessageViewportAnchor }
+    | { readonly kind: 'unread'; readonly anchor: MessageViewportAnchor }
     | { readonly kind: 'link'; readonly anchor: MessageViewportAnchor; readonly request: MessageFocusRequest };
 
 export const ANCHOR_HOLD_STABLE_FRAMES = 30;
@@ -28,6 +29,47 @@ export const messageFocusTarget = (request: MessageFocusRequest, node: HTMLEleme
         ? null
         : { kind: 'link', request, anchor: { messageId: request.messageId, offsetTop: messageLinkOffsetTop(node) } }
 );
+
+type ListPositions = {
+    readonly data: readonly unknown[];
+    readonly scrollLength: number;
+    readonly positionAtIndex: (index: number) => number | undefined;
+    readonly sizeAtIndex: (index: number) => number | undefined;
+};
+
+export const unreadStartTarget = (
+    start: { readonly anchor: Omit<MessageViewportAnchor, 'offsetTop'>; readonly index: number } | null | undefined,
+    list: ListPositions | undefined,
+    node: HTMLElement,
+    footerSize: number,
+): PositionTarget | null => {
+    if (!start || !list) return null;
+    const last = list.data.length - 1;
+    const top = list.positionAtIndex(start.index);
+    const lastTop = list.positionAtIndex(last);
+    const lastSize = list.sizeAtIndex(last);
+    if (top === undefined || lastTop === undefined || lastSize === undefined) return null;
+    if (lastTop + lastSize - top <= list.scrollLength - footerSize) return null;
+    return { kind: 'unread', anchor: { ...start.anchor, offsetTop: messageLinkOffsetTop(node) } };
+};
+
+type LateUnread = { readonly key: string; readonly generation: number };
+
+export const takeLateUnreadTarget = (
+    ref: { current: LateUnread | null },
+    now: { readonly key: string | null; readonly generation: number; readonly running: boolean },
+    ...measure: Parameters<typeof unreadStartTarget>
+): PositionTarget | null => {
+    const late = ref.current;
+    if (!late) return null;
+    if (late.key !== now.key || late.generation !== now.generation || now.running) {
+        ref.current = null;
+        return null;
+    }
+    const target = unreadStartTarget(...measure);
+    if (target) ref.current = null;
+    return target;
+};
 
 export const highlightLinkedMessage = (node: HTMLElement, messageId: string): void => {
     const element = node.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`);
@@ -80,22 +122,10 @@ const messageAnchor = (chosen: Candidate, containerTop: number): MessageViewport
     return slice ? { messageId, offsetTop, slice } : { messageId, offsetTop };
 };
 
-const keptAnchor = (chosen: Candidate, containerTop: number): MessageViewportAnchor | null => {
-    const messageId = chosen.node.dataset.messageId;
-    const partId = chosen.node.dataset.messageHoisted;
-    const row = chosen.node.closest<HTMLElement>('[data-row-key]')?.dataset.rowKey;
-    if (!messageId || !partId || !row) return null;
-    return { messageId, offsetTop: chosen.top - containerTop, kept: { row, partId } };
-};
-
 export const captureMessageViewportAnchor = (container: HTMLElement): MessageViewportAnchor | null => {
     const { top: containerTop, bottom: containerBottom } = container.getBoundingClientRect();
-    const message = pickTopmost(container.querySelectorAll<HTMLElement>('[data-message-id]:not([data-message-hoisted])'), container, containerTop);
+    const message = pickTopmost(container.querySelectorAll<HTMLElement>('[data-message-id]'), container, containerTop);
     if (message.best && message.best.top < containerBottom) return messageAnchor(message.best, containerTop);
-
-    const kept = pickTopmost(container.querySelectorAll<HTMLElement>('[data-row-key] [data-message-id][data-message-hoisted]'), container, containerTop);
-    const visibleKept = kept.best && kept.best.top < containerBottom ? kept.best : null;
-    if (visibleKept) return keptAnchor(visibleKept, containerTop);
 
     const chosen = message.best ?? message.fallback;
     return chosen ? messageAnchor(chosen, containerTop) : null;

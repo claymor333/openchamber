@@ -1,11 +1,9 @@
 import React from 'react';
-import { useUIStore } from '@/stores/useUIStore';
 import type { ToolPopupContent } from '../../message/types';
 
 
 
 export function useComposerAttachmentPreview() {
-    const setImagePreviewOpen = useUIStore((state) => state.setImagePreviewOpen);
     const [attachmentPreview, setAttachmentPreview] = React.useState<ToolPopupContent>({
         open: false,
         title: '',
@@ -19,18 +17,18 @@ export function useComposerAttachmentPreview() {
             setAttachmentPreviewMounted(true);
         }
     }, [attachmentPreview.open]);
-    const handleShowAttachmentPreview = React.useCallback((content: ToolPopupContent) => {
-        setAttachmentPreview(content);
-        setImagePreviewOpen(true);
-    }, [setImagePreviewOpen]);
+    const handleShowAttachmentPreview = setAttachmentPreview;
+    const handleAttachmentPreviewComplete = React.useCallback((open: boolean) => {
+        if (open) return;
+        setAttachmentPreview(prev => prev.open || !prev.video ? prev : { open: false, title: '', content: '' });
+    }, []);
 
     const handleAttachmentPreviewOpenChange = React.useCallback((open: boolean) => {
         setAttachmentPreview((prev) => ({ ...prev, open }));
-        setImagePreviewOpen(open);
-    }, [setImagePreviewOpen]);
+    }, []);
 
     return {
     attachmentPreview, attachmentPreviewMounted, handleShowAttachmentPreview,
-    handleAttachmentPreviewOpenChange,
+    handleAttachmentPreviewOpenChange, handleAttachmentPreviewComplete,
     };
 }

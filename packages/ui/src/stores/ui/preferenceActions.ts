@@ -1,4 +1,4 @@
-import { isSessionGoalMaxAutoTurns } from '@/lib/sessionGoalTurnLimit';
+import { isSessionGoalAuditTimeoutSeconds, isSessionGoalMaxAutoTurns } from '@/lib/sessionGoalTurnLimit';
 import { clampLiveBrowserTabs } from '@/lib/browser/liveTabs';
 import { normalizeLargeTextPasteBehavior, normalizeFileEditorKeymap } from './preferences';
 import type { UIStoreSlice } from './types';
@@ -9,28 +9,31 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setTerminalCloseOnExit'
   | 'setTerminalOpenOnProjectAction'
   | 'setShowReasoningTraces'
-  | 'setStreamingAutoFollowEnabled'
   | 'setSessionRecapEnabled'
   | 'setSessionSuggestionEnabled'
   | 'setSessionWorkEnabled'
+  | 'setSessionDoneHintEnabled'
   | 'setSessionWorkAutoDoneDays'
   | 'setSessionReviewOfferEnabled'
   | 'setSessionGoalEnabled'
   | 'setSessionGoalChecker'
   | 'setSessionGoalMaxAutoTurns'
+  | 'setSessionGoalAuditTimeout'
+  | 'setSessionGoalAuditTimeoutSeconds'
   | 'setSessionGoalDefaultBudgetEnabled'
   | 'setSessionGoalDefaultBudget'
   | 'setCollapsibleThinkingBlocks'
   | 'setExpandReasoningWhileStreaming'
-  | 'setActivityRenderMode'
   | 'setShowDeletionDialog'
   | 'setAutoDeleteEnabled'
   | 'setMergedWorktreeCleanupEnabled'
   | 'setWorktreeArchiveOnDoneEnabled'
   | 'setAutoSaveEnabled'
   | 'setFileEditorWrapLines'
+  | 'setFileEditorLineBlame'
   | 'setConfirmFileTreeMove'
   | 'setLayoutAnimations'
+  | 'setSidebarEdgePeekEnabled'
   | 'setOpenLinksInBrowserPanel'
   | 'setLiveBrowserTabLimit'
   | 'setAgentBrowserSharesLogins'
@@ -53,6 +56,7 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setDiffHideWhitespace'
   | 'setWalkthroughTocWidth'
   | 'setGitChangesViewMode'
+  | 'setGitShowAllRepositories'
   | 'setLastGitPanelScope'
   | 'setToolJsonViewMode'
   | 'setInputBarOffset'
@@ -74,12 +78,14 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setChatWidth'
   | 'setCodeBlockLineWrap'
   | 'setTableCellWrap'
-  | 'setSelectionApprovalText'
+  | 'setSelectionQuickReplies'
   | 'setCopyMessagesAsPlainText'
+  | 'setImageExportTarget'
   | 'setShowToolFileIcons'
-  | 'setShowLiveActivityPreview'
   | 'setShowTurnChangedFiles'
   | 'setKeepEarlierReplies'
+  | 'setKeepStepNotes'
+  | 'setExpandAllSteps'
   | 'setTimeFormatPreference'
   | 'setWeekStartPreference'
   | 'setDesktopWindowControlsPosition'
@@ -91,7 +97,8 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setPromptNavigatorEnabled'
   | 'setShowSplitAssistantMessageActions'
   | 'setAllowPromptingSubagentSessions'
-  | 'setSavePastedImagesAsFiles'
+  | 'setAttachmentSaveMode'
+  | 'setSnippetPickerEnabled'
   | 'setKeepModelOnAgentSwitch'
   | 'setReportUsage'
   | 'setShortcutOverride'
@@ -119,10 +126,6 @@ export const createPreferenceActions: UIStoreSlice<
     set({ showReasoningTraces: value });
   },
 
-  setStreamingAutoFollowEnabled: (value) => {
-    set({ streamingAutoFollowEnabled: value });
-  },
-
   setSessionRecapEnabled: (value) => {
     set({ sessionRecapEnabled: value });
   },
@@ -133,6 +136,10 @@ export const createPreferenceActions: UIStoreSlice<
 
   setSessionWorkEnabled: (value) => {
     set({ sessionWorkEnabled: value });
+  },
+
+  setSessionDoneHintEnabled: (value) => {
+    set({ sessionDoneHintEnabled: value });
   },
 
   setSessionWorkAutoDoneDays: (days) => {
@@ -157,6 +164,15 @@ export const createPreferenceActions: UIStoreSlice<
     set({ sessionGoalMaxAutoTurns: value });
   },
 
+  setSessionGoalAuditTimeout: (value) => {
+    set({ sessionGoalAuditTimeout: value });
+  },
+
+  setSessionGoalAuditTimeoutSeconds: (value) => {
+    if (!isSessionGoalAuditTimeoutSeconds(value)) return;
+    set({ sessionGoalAuditTimeoutSeconds: value });
+  },
+
   setSessionGoalDefaultBudgetEnabled: (value) => {
     set({ sessionGoalDefaultBudgetEnabled: value });
   },
@@ -171,10 +187,6 @@ export const createPreferenceActions: UIStoreSlice<
 
   setExpandReasoningWhileStreaming: (value) => {
     set({ expandReasoningWhileStreaming: value });
-  },
-
-  setActivityRenderMode: (value) => {
-    set({ activityRenderMode: value });
   },
 
   setShowDeletionDialog: (value) => {
@@ -201,12 +213,20 @@ export const createPreferenceActions: UIStoreSlice<
     set({ fileEditorWrapLines: value });
   },
 
+  setFileEditorLineBlame: (value) => {
+    set({ fileEditorLineBlame: value });
+  },
+
   setConfirmFileTreeMove: (value) => {
     set({ confirmFileTreeMove: value });
   },
 
   setLayoutAnimations: (value) => {
     set({ layoutAnimations: value });
+  },
+
+  setSidebarEdgePeekEnabled: (value) => {
+    set({ sidebarEdgePeekEnabled: value });
   },
 
   setOpenLinksInBrowserPanel: (value) => {
@@ -304,7 +324,11 @@ export const createPreferenceActions: UIStoreSlice<
   },
 
   setGitChangesViewMode: (mode) => {
-    set({ gitChangesViewMode: mode });
+    set({ gitChangesViewMode: mode, gitChangesViewModeExplicit: true });
+  },
+
+  setGitShowAllRepositories: (show) => {
+    set({ gitShowAllRepositories: show });
   },
 
   setLastGitPanelScope: (scope) => {
@@ -391,24 +415,32 @@ export const createPreferenceActions: UIStoreSlice<
     set({ tableCellWrap: value });
   },
 
-  setSelectionApprovalText: (value) => {
-    set({ selectionApprovalText: value });
+  setSelectionQuickReplies: (value) => {
+    set({ selectionQuickReplies: value });
   },
 
   setCopyMessagesAsPlainText: (value) => {
     set({ copyMessagesAsPlainText: value });
   },
 
+  setImageExportTarget: (value) => {
+    set({ imageExportTarget: value });
+  },
+
   setShowToolFileIcons: (value) => {
     set({ showToolFileIcons: value });
   },
 
-  setShowLiveActivityPreview: (value) => {
-    set({ showLiveActivityPreview: value });
-  },
-
   setKeepEarlierReplies: (value) => {
     set({ keepEarlierReplies: value });
+  },
+
+  setKeepStepNotes: (value) => {
+    set({ keepStepNotes: value });
+  },
+
+  setExpandAllSteps: (value) => {
+    set({ expandAllSteps: value });
   },
 
   setShowTurnChangedFiles: (value) => {
@@ -459,8 +491,12 @@ export const createPreferenceActions: UIStoreSlice<
     set({ allowPromptingSubagentSessions: value });
   },
 
-  setSavePastedImagesAsFiles: (value) => {
-    set({ savePastedImagesAsFiles: value });
+  setAttachmentSaveMode: (value) => {
+    set({ attachmentSaveMode: value });
+  },
+
+  setSnippetPickerEnabled: (value) => {
+    set({ snippetPickerEnabled: value });
   },
 
   setKeepModelOnAgentSwitch: (value) => {

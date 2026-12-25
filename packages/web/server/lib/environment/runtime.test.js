@@ -76,6 +76,25 @@ describe('environment runtime', () => {
     expect(runtime.projectStatus('path_project')).toMatchObject({ state: 'applied', count: 2 });
   });
 
+  it('gives an agent command the project layer, runs the command for it, and nothing when the project or enterprise mode says no', async () => {
+    await store.updateUser({ variables: { ONLY_USER: 'u' } });
+    await store.updateProject('path_project', { variables: { SHARED: 'project' }, command: 'direnv export json' });
+    const spawn = vi.fn(() => fakeChild({ stdout: '{"SHARED":"command","FROM_COMMAND":"1"}' }));
+    const runtime = createRuntime({ spawn });
+
+    expect(await runtime.forAgentShell(path.join(projectPath, 'src'))).toEqual({ SHARED: 'project', FROM_COMMAND: '1' });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(await runtime.forAgentShell(path.join(root, 'elsewhere'))).toBeNull();
+
+    await store.updateProject('path_project', { agents: false });
+    expect(await runtime.forAgentShell(projectPath)).toBeNull();
+    expect(store.describeProject('path_project')).toMatchObject({ names: ['SHARED'], agents: false });
+
+    await store.updateProject('path_project', { agents: true });
+    expect(store.describeProject('path_project').agents).toBe(true);
+    expect(await createRuntime({ spawn, isEnterpriseMode: () => true }).forAgentShell(projectPath)).toBeNull();
+  });
+
   it('gives a directory outside every project only the user variables', async () => {
     await store.updateUser({ variables: { A: '1' } });
     await store.updateProject('path_project', { variables: { B: '2' } });
@@ -93,12 +112,54 @@ describe('environment runtime', () => {
     const worktree = path.join(root, 'worktrees', 'feature');
     fs.mkdirSync(worktree, { recursive: true });
     const gitDir = path.join(projectPath, '.git', 'worktrees', 'feature');
+    fs.mkdirSync(gitDir, { recursive: true });
+    fs.writeFileSync(path.join(gitDir, 'gitdir'), `${path.join(worktree, '.git')}\n`);
     fs.writeFileSync(path.join(worktree, '.git'), `gitdir: ${gitDir}\n`);
     const spawn = vi.fn(() => fakeChild({ stdout: 'export FROM_COMMAND=1' }));
     const runtime = createRuntime({ spawn });
 
     expect(await runtime.forDirectory(worktree, USER_ACTION)).toEqual({ B: '2', FROM_COMMAND: '1' });
     expect(spawn.mock.calls[0][1].cwd).toBe(worktree);
+    expect(await runtime.projectIdFor(worktree)).toBe('path_project');
+  });
+
+  it('gives a checkout whose .git file claims a project\'s worktree without git\'s backlink nothing of that project', async () => {
+    await store.updateUser({ variables: { A: '1' } });
+    await store.updateProject('path_project', { variables: { B: '2' } });
+    const elsewhere = path.join(root, 'elsewhere');
+    const realWorktree = path.join(root, 'worktrees', 'real');
+    const linked = path.join(projectPath, '.git', 'worktrees', 'real');
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.mkdirSync(linked, { recursive: true });
+    fs.writeFileSync(path.join(linked, 'gitdir'), `${path.join(realWorktree, '.git')}\n`);
+
+    for (const gitDir of [path.join(projectPath, '.git', 'worktrees', 'fake'), linked, path.join(projectPath, '.git')]) {
+      fs.writeFileSync(path.join(elsewhere, '.git'), `gitdir: ${gitDir}\n`);
+      expect(await createRuntime().forDirectory(elsewhere, USER_ACTION)).toEqual({ A: '1' });
+      expect(await createRuntime().projectIdFor(elsewhere)).toBeNull();
+    }
+  });
+
+  it('gives a checkout whose .git is a symlink to a project worktree\'s .git nothing of that project', async () => {
+    await store.updateUser({ variables: { A: '1' } });
+    await store.updateProject('path_project', { variables: { B: '2' } });
+    const realWorktree = path.join(root, 'worktrees', 'real');
+    const linked = path.join(projectPath, '.git', 'worktrees', 'real');
+    fs.mkdirSync(realWorktree, { recursive: true });
+    fs.mkdirSync(linked, { recursive: true });
+    fs.writeFileSync(path.join(linked, 'gitdir'), `${path.join(realWorktree, '.git')}\n`);
+    fs.writeFileSync(path.join(realWorktree, '.git'), `gitdir: ${linked}\n`);
+    const elsewhere = path.join(root, 'elsewhere');
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.symlinkSync(path.join(realWorktree, '.git'), path.join(elsewhere, '.git'));
+    const aliased = path.join(root, 'aliased');
+    fs.symlinkSync(realWorktree, aliased);
+
+    expect(await createRuntime().forDirectory(elsewhere, USER_ACTION)).toEqual({ A: '1' });
+    expect(await createRuntime().projectIdFor(elsewhere)).toBeNull();
+    const swappedAfterCheck = async () => ({ isFile: () => true, isDirectory: () => false });
+    expect(await createRuntime({ lstat: swappedAfterCheck }).projectIdFor(elsewhere)).toBeNull();
+    expect(await createRuntime().projectIdFor(aliased)).toBe('path_project');
   });
 
   it('reports a failing command, applies nothing from it and logs no output', async () => {

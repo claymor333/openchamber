@@ -1,4 +1,5 @@
 import type { TextPart, FilePart } from '@/lib/opencode/model';
+import { historyFilesForDraft } from '@/lib/opencode/history-image';
 import { selectUnansweredPrompt } from './unanswered-prompt';
 import { opencodeClient } from '@/lib/opencode/client';
 import { attachmentBasename, withMissingCitations } from '@/lib/attachmentIdentity';
@@ -9,10 +10,12 @@ import { createMessageQueueTarget, getMessageQueueKey, useMessageQueueStore } fr
 import { useInlineCommentDraftStore } from '@/stores/useInlineCommentDraftStore';
 import { useInputStore } from './input-store';
 import { transcriptCutForMessage } from './transcript-cut';
+import { restorePageReferences } from './restore-page-references';
+import { contextCarriersForMessage } from './user-message-history';
 import { hideRevertBar, showRevertBar } from './revert-bar-visibility';
+import { getKnownSession } from './known-session';
 import {
   abortCurrentOperation,
-  contextCarriersForMessage,
   dirStoreForSession,
   refetchSessionMessages,
   restoreContextPartsToInput,
@@ -40,7 +43,7 @@ const queueIsEmpty = (sessionId: string, directory: string | undefined) => {
 
 const canTakeBack = (sessionId: string) => {
   const { store, directory } = dirStoreForSession(sessionId);
-  const session = store.getState().session.find((candidate) => candidate.id === sessionId);
+  const session = store.getState().session.find((candidate) => candidate.id === sessionId) ?? getKnownSession(sessionId);
   return Boolean(session && !session.parentID && !session.revert)
     && queueIsEmpty(sessionId, directory)
     && composerIsEmpty(sessionId, directory);
@@ -61,10 +64,12 @@ const settlesIdle = (sessionId: string) => new Promise<boolean>((resolve) => {
   }
 });
 
-const restorePrompt = (sessionId: string, directory: string | undefined, text: string, files: readonly FilePart[], carriers: ReturnType<typeof contextCarriersForMessage>) => {
-  const restored = withMissingCitations(text, files.filter((part) => part.url).map((part) => ({ filename: attachmentBasename(part.filename ?? 'attachment') })));
+const restorePrompt = (sessionId: string, directory: string | undefined, text: string, files: Awaited<ReturnType<typeof historyFilesForDraft>>, carriers: ReturnType<typeof contextCarriersForMessage>) => {
+  const target = createChatDraftIdentity(getRuntimeKey(), directory, sessionId);
+  const pages = restorePageReferences(text, carriers, target);
+  const restored = withMissingCitations(pages.text, files.map((file) => ({ filename: attachmentBasename(file.filename) })));
   if (restored) useInputStore.getState().setPendingSessionRestore(sessionId, restored);
-  if (files.length > 0) restoreFilePartsToInput(files, createChatDraftIdentity(getRuntimeKey(), directory, sessionId));
+  if (files.length > 0) restoreFilePartsToInput(files, target);
   if (carriers.length > 0 && directory) restoreContextPartsToInput(carriers, { directory, sessionKey: sessionId });
 };
 
@@ -78,7 +83,8 @@ const takeBackPrompt = async (sessionId: string, promptID: string, isCurrentRunt
   const messages = state.message[sessionId] ?? [];
   const parts = state.part[prompt.id] ?? [];
   const text = parts.filter((part): part is TextPart => part.type === 'text').map((part) => part.text).join('\n').trim();
-  const files = parts.filter((part): part is FilePart => part.type === 'file');
+  const files = await historyFilesForDraft(parts.filter((part): part is FilePart => part.type === 'file'));
+  if (!isCurrentRuntime() || readUnansweredPrompt(sessionId)?.id !== promptID || !composerIsEmpty(sessionId, directory)) return;
   const carriers = contextCarriersForMessage(messages, prompt.id);
   const boundary = transcriptCutForMessage(messages, prompt.id);
   hideRevertBar(sessionId, boundary);
@@ -99,11 +105,11 @@ const takeBackPrompt = async (sessionId: string, promptID: string, isCurrentRunt
 
 export async function stopCurrentOperation(sessionId: string): Promise<void> {
   const promptID = canTakeBack(sessionId) ? readUnansweredPrompt(sessionId)?.id : undefined;
-  if (!promptID) return abortCurrentOperation(sessionId);
+  if (!promptID) return abortCurrentOperation(sessionId, { resume: true });
   const isCurrentRuntime = captureRuntimeInstance();
   const { directory } = dirStoreForSession(sessionId);
   try {
-    if (!await opencodeClient.abortSession(sessionId, directory)) return;
+    if (!await opencodeClient.abortSession(sessionId, directory, { resume: true })) return;
   } catch (error) {
     console.error('[session-actions] abort failed', error);
     return;

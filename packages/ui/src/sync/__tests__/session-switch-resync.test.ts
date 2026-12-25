@@ -1,8 +1,8 @@
-import { resetGlobalBlockingRequests, useGlobalBlockingRequestsStore } from "../global-blocking-requests"
+import { resetGlobalBlockingRequests, settleBlockingRequest, useGlobalBlockingRequestsStore } from "../global-blocking-requests"
 import { describe, expect, test, afterEach, beforeEach, jest, mock } from "bun:test"
 import { create, type StoreApi } from "zustand"
 import type { SyncEvent, ToolTransition } from "@/lib/opencode/events"
-import type { FormRequest, PermissionRequest, ToolInput } from "@/lib/opencode/model"
+import type { FormRequest, PermissionRequest, Session, ToolInput } from "@/lib/opencode/model"
 
 const listPendingFormsCalls: Array<{ directories?: Array<string | null | undefined> }> = []
 const listPendingPermissionsCalls: Array<{ directories?: Array<string | null | undefined> }> = []
@@ -32,12 +32,10 @@ mock.module("@/lib/opencode/client", () => ({
   },
 }))
 
-const autoAcceptSnapshots: Array<{ snapshot: { modes: Record<string, string>; revision?: number }; runtimeKey?: string }> = []
-
 // The mode the mocked permission store reports for every session, and whether
 // a classification provider can run the safety net.
 let sessionMode = "ask"
-let safetyNetAvailable = true
+const safetyNetAvailable = true
 
 mock.module("@/stores/useRoutingStore", () => ({
   useRoutingStore: {
@@ -50,9 +48,6 @@ mock.module("@/stores/permissionStore", () => ({
   usePermissionStore: {
     getState: () => ({
       getSessionMode: () => sessionMode,
-      applySnapshot: (snapshot: { modes: Record<string, string>; revision?: number }, runtimeKey?: string) => {
-        autoAcceptSnapshots.push({ snapshot, runtimeKey })
-      },
     }),
   },
 }))
@@ -112,15 +107,19 @@ import {
   DEFERRED_QUESTION_NOTE,
   deriveRecoveredQuestions,
   noteLocalFormCancelled,
+  noteLocalFormReplied,
   noteQuestionFormSnapshot,
   resetRecoverableQuestions,
   submitRecoveredAnswer,
   useRecoverableQuestionsStore,
 } from "../recoverable-questions"
 import { cancelForm, deferQuestionsAfterSend, setActionRefs } from "../session-actions"
+import { recordDirectoryRecoveryEvent } from "../directory-recovery-snapshots"
 import { getRuntimeKey } from "@/lib/runtime-switch"
 import { sessionEvents } from "@/lib/sessionEvents"
 import { subscribeFileTreeChanges, type FileTreeChange } from "@/lib/fileTreeChanges"
+import { useGlobalSessionsStore } from "@/stores/useGlobalSessionsStore"
+import { useProjectsStore } from "@/stores/useProjectsStore"
 const {
   createEventRoutingIndex,
   handleEvent,
@@ -128,6 +127,7 @@ const {
   resyncBlockingRequestsForDirectory,
   setActiveSession,
 } = await import("../sync-context")
+const { resyncDetachedChildRequests } = await import("../blocking-request-recovery")
 
 function buildForm(overrides: Partial<FormRequest> = {}): FormRequest {
   return {
@@ -171,6 +171,24 @@ describe("resyncBlockingRequestsForDirectory", () => {
     pendingPermissionsShouldThrow = false
     resetRecoverableQuestions()
     setActiveSession("", "")
+  })
+
+  test("a re-read brings a settled id back to the cross-directory index, unless it settled during the read", async () => {
+    const indexed = () => useGlobalBlockingRequestsStore.getState().bySession.get("ses_a")?.forms.map(({ id }) => id) ?? []
+    resetGlobalBlockingRequests()
+    settleBlockingRequest("forms", "ses_a", buildForm().id)
+    let answer!: (forms: FormRequest[]) => void
+    pendingFormsInFlight = new Promise((resolve) => { answer = resolve })
+    const reading = resyncBlockingRequestsForDirectory("/repo", createDirectoryStore({}))
+    settleBlockingRequest("forms", "ses_a", buildForm().id)
+    answer([buildForm()])
+    await reading
+    expect(indexed()).toEqual([])
+    pendingFormsInFlight = undefined
+    pendingFormsResponse = [buildForm()]
+    await resyncBlockingRequestsForDirectory("/repo", createDirectoryStore({}))
+    expect(indexed()).toEqual([buildForm().id])
+    resetGlobalBlockingRequests()
   })
 
   test("calls listPendingForms and listPendingPermissions exactly once for the directory", async () => {
@@ -315,7 +333,7 @@ describe("resyncBlockingRequestsForDirectory", () => {
       },
     }])
     releaseStaleList([question])
-    expect(await recovery).toBe(true)
+    expect((await recovery).succeeded).toBe(true)
 
     expect(store.getState().form.ses_a).toBeUndefined()
     const [recovered] = deriveRecoveredQuestions(store.getState(), useRecoverableQuestionsStore.getState(), new Set(["ses_a"]))
@@ -350,7 +368,7 @@ describe("resyncBlockingRequestsForDirectory", () => {
     await cancelForm("ses_a", question.id)
     expect(store.getState().form.ses_a).toBeUndefined()
     releaseStaleList([question])
-    expect(await recovery).toBe(true)
+    expect((await recovery).succeeded).toBe(true)
 
     expect(store.getState().form.ses_a).toBeUndefined()
   })
@@ -442,6 +460,96 @@ describe("resyncBlockingRequestsForDirectory", () => {
     expect(store.getState().form["ses_a"]).toHaveLength(1)
     expect(store.getState().form["ses_a"]?.[0]?.id).toBe("frm_1")
     expect(listPendingPermissionsCalls).toHaveLength(1)
+  })
+
+  describe("detached children", () => {
+    const previousEntities = useGlobalSessionsStore.getState().entityById
+    const previousProjects = useProjectsStore.getState().projects
+    const record = (id: string, directory: string, parentID?: string): Session => ({
+      id, directory, parentID, projectID: "project-a", title: id, time: { created: 1, updated: 1 },
+      cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    })
+    const child = record("ses_child", "/lane", "ses_a")
+    const idleChild = record("ses_idle", "/idle-lane", "ses_a")
+
+    beforeEach(() => {
+      useProjectsStore.setState({ projects: [{ id: "project-a", path: "/repo", addedAt: 1 }] })
+      useGlobalSessionsStore.setState({ entityById: new Map([
+        ["ses_a", record("ses_a", "/repo")],
+        [child.id, child],
+        [idleChild.id, idleChild],
+      ]) })
+    })
+
+    afterEach(() => {
+      useGlobalSessionsStore.setState({ entityById: previousEntities })
+      useProjectsStore.setState({ projects: previousProjects })
+      resetGlobalBlockingRequests()
+    })
+
+    test("does not report an inactive detached candidate as listed", async () => {
+      const result = await resyncBlockingRequestsForDirectory("/repo", createDirectoryStore({}), ["ses_child"])
+      expect(result.succeeded).toBe(true)
+      expect(result.listedIds.has("ses_child")).toBe(false)
+      expect(listPendingFormsCalls).toHaveLength(0)
+      expect(listPendingPermissionsCalls).toHaveLength(0)
+    })
+
+    test("does not report a detached candidate as listed when its folder listing fails", async () => {
+      pendingPermissionsShouldThrow = true
+      const result = await resyncBlockingRequestsForDirectory("/repo", createDirectoryStore({}), ["ses_child"], { activeSessionIds: new Set(["ses_child"]) })
+      expect(result.succeeded).toBe(true)
+      expect(result.listedIds.has("ses_child")).toBe(false)
+      expect(listPendingPermissionsCalls).toEqual([{ directories: ["/lane"] }])
+    })
+
+    test("keeps a detached child's form that settled during the read out of the index, and adds a new one", async () => {
+      const answered = buildForm({ sessionID: child.id })
+      const asked = buildForm({ sessionID: child.id, id: "frm_new" })
+      let answer!: (forms: FormRequest[]) => void
+      pendingFormsInFlight = new Promise((resolve) => { answer = resolve })
+      const reading = resyncBlockingRequestsForDirectory("/repo", createDirectoryStore({}), [child.id], { activeSessionIds: new Set([child.id]) })
+      settleBlockingRequest("forms", child.id, answered.id)
+      answer([answered, asked])
+      await reading
+
+      expect(listPendingFormsCalls).toEqual([{ directories: ["/lane"] }])
+      expect(useGlobalBlockingRequestsStore.getState().bySession.get(child.id)?.forms.map(({ id }) => id)).toEqual([asked.id])
+    })
+
+    test("a detached child's re-read leaves its store and the index with the same waiting forms", async () => {
+      const [reposted, answered, asked] = ["frm_reposted", "frm_answered", "frm_asked"].map((id) => buildForm({ sessionID: child.id, id }))
+      const store = createDirectoryStore({})
+      let answer!: (forms: FormRequest[]) => void
+      pendingFormsInFlight = new Promise((resolve) => { answer = resolve })
+      settleBlockingRequest("forms", child.id, reposted.id)
+      const reading = resyncBlockingRequestsForDirectory("/repo", store, [child.id], { activeSessionIds: new Set([child.id]) })
+      for (const form of [asked, answered]) recordDirectoryRecoveryEvent(store, { type: "form.created", properties: { form } })
+      settleBlockingRequest("forms", child.id, answered.id)
+      noteLocalFormReplied(child.id, answered.id)
+      answer([reposted, answered])
+      await reading
+
+      const waiting = [asked.id, reposted.id]
+      expect(store.getState().form[child.id]?.map(({ id }) => id)).toEqual(waiting)
+      expect(useGlobalBlockingRequestsStore.getState().bySession.get(child.id)?.forms.map(({ id }) => id).sort()).toEqual(waiting)
+    })
+
+    test("covers only the detached child whose requests were listed", async () => {
+      const request = buildPermission({ sessionID: child.id })
+      pendingPermissionsResponse = [request]
+      const store = createDirectoryStore({
+        session: [record("ses_a", "/repo"), child, idleChild],
+        session_status: { ses_child: { type: "busy" } },
+        requestCoverage: new Set(["ses_a"]),
+      })
+
+      await resyncDetachedChildRequests("/repo", store)
+
+      expect(listPendingPermissionsCalls).toEqual([{ directories: ["/lane"] }])
+      expect(store.getState().permission.ses_child).toEqual([request])
+      expect(store.getState().requestCoverage).toEqual(new Set(["ses_a", "ses_child"]))
+    })
   })
 
   test("refreshes Git once when a mutating tool settles, from a snapshot or a live transition", () => {
@@ -594,7 +702,6 @@ describe("OpenChamber-native frames", () => {
   beforeEach(() => {
     infoToasts.length = 0
     agentCompletions.length = 0
-    autoAcceptSnapshots.length = 0
     Object.defineProperty(globalThis, "document", {
       value: { visibilityState: "visible", hasFocus: () => true },
       configurable: true,
@@ -679,40 +786,12 @@ describe("OpenChamber-native frames", () => {
       childStores.disposeAll()
     }
   })
-
-  test("applies an auto-accept policy snapshot to the permission store", () => {
-    const childStores = new ChildStoreManager()
-    const routingIndex = createEventRoutingIndex()
-    const event: SyncEvent = {
-      type: "openchamber.permission-auto-accept",
-      properties: { sessions: { ses_a: true, ses_b: false }, revision: 7 },
-    }
-
-    try {
-      handleEvent("global", event, childStores, routingIndex, getRuntimeKey())
-
-      expect(autoAcceptSnapshots).toEqual([{
-        // A policy from before the modes reads on as auto and off as ask.
-        snapshot: { modes: { ses_a: "auto", ses_b: "ask" }, revision: 7 },
-        runtimeKey: getRuntimeKey(),
-      }])
-      expect(childStores.children.size).toBe(0)
-    } finally {
-      childStores.disposeAll()
-    }
-  })
 })
 
-// In a session the server may answer on its own, a request stays out of sight
-// until the server says it left the request for the user, so an accepted one
-// never flashes a card and a held one is never lost.
-describe("permission.asked in a session the server may answer", () => {
-  const leftForUser = (permissionId: string, directory: string | null = "/repo"): SyncEvent => ({
-    type: "openchamber.permission-left-for-user",
-    properties: { permissionId, sessionId: "ses_a", directory },
-  })
+// OpenCode's permission hook settles Safety and Auto before a request exists, so every
+// request that reaches the client waits for the user: shown, announced and counted at once.
+describe("permission.asked in every permission mode", () => {
   const asked = (id: string): SyncEvent => ({ type: "permission.asked", properties: buildPermission({ id }) })
-  const replied = (requestID: string): SyncEvent => ({ type: "permission.replied", properties: { sessionID: "ses_a", requestID } })
 
   const withDirectory = (
     options: { store: boolean },
@@ -731,90 +810,26 @@ describe("permission.asked in a session the server may answer", () => {
     }
   }
 
-  beforeEach(() => {
-    infoToasts.length = 0
-    sessionMode = "safety"
-    safetyNetAvailable = true
-  })
-
   afterEach(() => {
     sessionMode = "ask"
   })
 
-  test("keeps the request out of sight only while the server can answer it", () => {
-    const cases = [
-      { mode: "auto", net: true, shown: false },
-      { mode: "safety", net: true, shown: false },
-      { mode: "safety", net: false, shown: true },
-      { mode: "ask", net: true, shown: true },
-    ]
-    for (const { mode, net, shown } of cases) {
-      sessionMode = mode
-      safetyNetAvailable = net
-      infoToasts.length = 0
-      const id = `perm_${mode}_${net}`
-      withDirectory({ store: true }, (send, storedIds) => {
-        send(asked(id))
-        expect(storedIds()).toEqual(shown ? [id] : undefined)
-        expect(infoToasts).toHaveLength(shown ? 1 : 0)
-      })
-    }
-  })
-
-  test("shows a request the server left for the user, once", () => {
-    withDirectory({ store: true }, (send, storedIds) => {
-      send(asked("perm_held"))
-      send(leftForUser("perm_held"))
-      expect(storedIds()).toEqual(["perm_held"])
-      expect(infoToasts).toHaveLength(1)
-
-      // Reconnect reconciliation reports a still-held request again.
-      send(leftForUser("perm_held"))
-      expect(storedIds()).toEqual(["perm_held"])
-      expect(infoToasts).toHaveLength(1)
-    })
-  })
-
-  test("forgets a request answered before the server reported on it", () => {
-    withDirectory({ store: true }, (send, storedIds) => {
-      send(asked("perm_accepted"))
-      send(replied("perm_accepted"))
-      send(leftForUser("perm_accepted"))
-      expect(storedIds()).toBeUndefined()
-      expect(infoToasts).toHaveLength(0)
-    })
-  })
-
-  test("shows at once a request whose report arrived first", () => {
-    withDirectory({ store: true }, (send, storedIds) => {
-      send(leftForUser("perm_early"))
-      send(asked("perm_early"))
-      expect(storedIds()).toEqual(["perm_early"])
-      expect(infoToasts).toHaveLength(1)
-    })
-  })
-
-  test("keeps a held request out of the cross-directory badge index until it is left for the user", () => {
+  test("shows, announces and counts the request in ask, safety and auto alike", () => {
     const indexed = (id: string) => useGlobalBlockingRequestsStore.getState().bySession.get("ses_a")?.permissions.some((entry) => entry.id === id) ?? false
-    for (const store of [true, false]) {
-      resetGlobalBlockingRequests()
-      const id = `perm_index_${store}`
-      withDirectory({ store }, (send) => {
-        send(asked(id))
-        expect(indexed(id)).toBe(false)
-        send(leftForUser(id))
-        expect(indexed(id)).toBe(true)
-      })
+    for (const mode of ["ask", "safety", "auto"]) {
+      for (const store of [true, false]) {
+        sessionMode = mode
+        infoToasts.length = 0
+        resetGlobalBlockingRequests()
+        const id = `perm_${mode}_${store}`
+        withDirectory({ store }, (send, storedIds) => {
+          send(asked(id))
+          if (store) expect(storedIds()).toEqual([id])
+          expect(infoToasts).toHaveLength(1)
+          expect(indexed(id)).toBe(true)
+        })
+      }
     }
     resetGlobalBlockingRequests()
-  })
-
-  test("announces a held request in a directory without a store", () => {
-    withDirectory({ store: false }, (send) => {
-      send(asked("perm_unopened"))
-      expect(infoToasts).toHaveLength(0)
-      send(leftForUser("perm_unopened"))
-      expect(infoToasts).toHaveLength(1)
-    })
   })
 })

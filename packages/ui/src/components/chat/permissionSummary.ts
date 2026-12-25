@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import type { I18nKey } from '@/lib/i18n';
+import type { Part } from '@/lib/opencode/model';
 
 export type PermissionTarget = {
   value: string;
   isPath: boolean;
   file?: string;
+  labelKey?: I18nKey;
 };
 
 type PermissionSummary = {
@@ -46,6 +48,7 @@ export const summarizePermission = (
     case 'external_directory': {
       const { filepath, parentDir } = metadata;
       const targets = resources.map((resource): PermissionTarget => {
+        if (resource === '*') return { value: resource, isPath: false, labelKey: 'chat.permissionCard.summary.anyFolderOutsideProject' };
         const target: PermissionTarget = { value: stripDirectoryGlob(resource), isPath: true };
         if (filepath && (parentDir ? stripDirectoryGlob(parentDir) === target.value : filepath.startsWith(`${target.value}/`))) {
           target.file = fileName(filepath);
@@ -90,9 +93,36 @@ export const summarizePermission = (
   }
 };
 
+export const isShellAction = (action: string): boolean => {
+  const tool = action.toLowerCase();
+  return tool === 'shell' || tool === 'bash' || tool === 'shell_command';
+};
+
+const shellCallInputSchema = z.object({ command: z.string().refine((command) => command.trim().length > 0) });
+
+export const shellCommandOfCall = (parts: readonly Part[] | undefined, callID: string): string | null | undefined => {
+  const part = parts?.find((candidate) => candidate.type === 'tool' && candidate.callID === callID);
+  if (part?.type !== 'tool') return undefined;
+  if (!isShellAction(part.tool)) return null;
+  const input = shellCallInputSchema.safeParse(part.state.input);
+  return input.success ? input.data.command : null;
+};
+
 export const canSavePermission = (save: readonly string[] | undefined): boolean => (save?.length ?? 0) > 0;
 
 export const describeSavePatterns = (action: string, save: readonly string[]): string[] => {
   if (save.length === 0 || save.every((pattern) => pattern === '*')) return [];
   return action.toLowerCase() === 'external_directory' ? save.map(stripDirectoryGlob) : [...save];
 };
+
+const SAFETY_KIND_LABEL_KEYS = new Map<string, I18nKey>([
+  ['read_only', 'routing.safetyKind.readOnly'],
+  ['writes_project', 'routing.safetyKind.writesProject'],
+  ['git_history', 'routing.safetyKind.gitHistory'],
+  ['deletes_data', 'routing.safetyKind.deletesData'],
+  ['system_change', 'routing.safetyKind.systemChange'],
+  ['external_side_effect', 'routing.safetyKind.externalSideEffect'],
+  ['data_exfiltration', 'routing.safetyKind.dataExfiltration'],
+]);
+
+export const safetyKindLabelKey = (kind: string): I18nKey => SAFETY_KIND_LABEL_KEYS.get(kind) ?? 'routing.safetyKind.unknown';

@@ -4,6 +4,8 @@ import { useI18n } from '@/lib/i18n';
 import { isAutoModel } from '@/lib/routing/autoModel';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { useInputStore } from '@/sync/input-store';
+import { saveAttachmentsHeldForSend } from '../input/saveAttachmentsHeldForSend';
+import { directAttachmentInputs } from '@/sync/model-attachment-paths';
 import { captureRuntimeInstance } from '@/lib/runtime-switch';
 import { attachmentWireName, attachmentsCitedIn } from '@/lib/attachmentIdentity';
 import { useMultiRunStore } from '@/stores/useMultiRunStore';
@@ -11,6 +13,8 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSessionGoalArmStore } from '@/stores/useSessionGoalArmStore';
 import { useUIStore } from '@/stores/useUIStore';
 import type { CreateMultiRunParams } from '@/types/multirun';
+import type { ParallelRunPlan } from '@/stores/ui/types';
+import { useProjectContextStore } from '@/stores/useProjectContextStore';
 import { parallelRunPlaceOf } from '@/lib/spaces/parallel-run-place';
 import { stoppedSpaceOfTarget } from '@/lib/spaces/space-model-access';
 import { activeSpaceTarget } from '@/lib/spaces/space-model-offer';
@@ -41,6 +45,7 @@ export type ParallelComposerState = {
   baseBranch: string;
   setupCommands: string[] | null;
   fuse: ParallelFuseJudge | null;
+  plan: ParallelRunPlan | null;
 };
 
 export type ParallelComposerModelInput = Omit<ParallelModel, 'count'>;
@@ -68,7 +73,7 @@ export function useParallelComposer(input: {
   const [state, setState] = React.useState<ParallelComposerState | null>(null);
   const [isLaunching, setIsLaunching] = React.useState(false);
 
-  const enter = React.useCallback((text = '') => {
+  const enter = React.useCallback((text = '', isolate = false, plan: ParallelRunPlan | null = null) => {
     const config = useConfigStore.getState();
     const providerID = config.currentProviderId;
     const modelID = config.currentModelId;
@@ -77,7 +82,7 @@ export function useParallelComposer(input: {
       ? [{ providerID, modelID, displayName: displayName || undefined, variant: config.currentVariant || undefined, count: 1 }]
       : [];
     if (text) setMessage(text);
-    setState({ variants: [{ id: 'A', text: '', models: seed }], active: 0, isolate: false, baseBranch: '', setupCommands: null, fuse: null });
+    setState({ variants: [{ id: 'A', text: '', models: seed }], active: 0, isolate, baseBranch: '', setupCommands: null, fuse: null, plan });
   }, [setMessage]);
 
   const exit = React.useCallback(() => setState(null), []);
@@ -90,7 +95,7 @@ export function useParallelComposer(input: {
   React.useEffect(() => {
     if (!request || !enabled || !draftOpen) return;
     useUIStore.getState().consumeParallelComposerRequest(request.id);
-    enter(request.prompt);
+    enter(request.prompt, request.isolate, request.plan);
   }, [draftOpen, enabled, enter, request]);
 
   const update = React.useCallback((recipe: (current: ParallelComposerState) => ParallelComposerState) => {
@@ -208,9 +213,11 @@ export function useParallelComposer(input: {
     setIsLaunching(true);
     const draftKey = useInputStore.getState().attachmentDraftKey;
     const isLaunchRuntime = captureRuntimeInstance();
-    const unsaved = await useInputStore.getState().saveAttachmentsHeldForSend(null, projectPath, new Set(cited.map((file) => file.id)));
-    if (unsaved.length > 0 || !isLaunchRuntime() || useInputStore.getState().attachmentDraftKey !== draftKey) {
-      if (unsaved.length > 0) toast.error(t('chat.chatInput.toast.imageCopySaveFailed', { files: unsaved.join(', ') }));
+    const { getModelMetadata } = useConfigStore.getState();
+    const inputs = variants.flatMap(({ models }) => models.flatMap(({ providerID, modelID }) =>
+      directAttachmentInputs(getModelMetadata(providerID, modelID))));
+    const held = await saveAttachmentsHeldForSend(null, projectPath, cited, t, inputs);
+    if (held === 'stopped' || !isLaunchRuntime() || useInputStore.getState().attachmentDraftKey !== draftKey) {
       setIsLaunching(false);
       return;
     }
@@ -234,7 +241,7 @@ export function useParallelComposer(input: {
       isolateRuns: current.isolate && !spaceDirectory,
       worktreeBaseBranch: current.isolate && !spaceDirectory ? current.baseBranch || undefined : undefined,
       files: attachments.length > 0
-        ? attachments.map((file) => ({ mime: file.mimeType, filename: attachmentWireName(file), url: file.dataUrl }))
+        ? attachments.map((file) => ({ mime: file.mimeType, filename: attachmentWireName(file), url: file.dataUrl, size: file.size }))
         : undefined,
       setupCommands: current.isolate && !spaceDirectory ? current.setupCommands?.filter((command) => command.trim()) : undefined,
       autoFusion: current.fuse
@@ -252,6 +259,7 @@ export function useParallelComposer(input: {
         return;
       }
       if (result.failedCount > 0) toast.error(t('multirun.launcher.toast.partialFailure', { failed: result.failedCount }));
+      if (current.plan && result.firstSessionId) void useProjectContextStore.getState().linkPlanSession(current.plan.projectRef, current.plan.planId, result.firstSessionId);
       setMessage('');
       useInputStore.getState().clearAttachedFiles();
       setState(null);

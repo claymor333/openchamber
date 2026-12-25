@@ -1,7 +1,7 @@
-import { afterAll, afterEach, expect, jest, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import React, { act } from 'react';
-import type { Message, Metadata, Session, SyntheticMessage } from '@/lib/opencode/model';
+import type { Agent, Message, Metadata, Session, SyntheticMessage } from '@/lib/opencode/model';
 import type { ChatMessageEntry } from '../../../lib/turns/types';
 import type { TimelineRowContextValue } from '../../../timeline/timelineRowContext';
 import type { RenderRow } from '../../../timeline/types';
@@ -10,12 +10,16 @@ import { installDom } from '../testing/dom';
 const dom = installDom();
 const { ParityHarness, parityHtml } = await import('../testing/parity');
 const { RowView } = await import('./rowView');
+const { TurnLineView } = await import('./lines');
+const { useGuestsStore } = await import('@/lib/guests/store');
 const { projectTurnRecords } = await import('../../../lib/turns/projectTurnRecords');
 const { createLiveTailStore } = await import('../../../timeline/liveTailStore');
-const { keepCommandSubagentReports } = await import('@/lib/opencode/subagent-run');
+const { projectSubagentHistory } = await import('@/lib/opencode/subagent-run');
+const { useConfigStore } = await import('@/stores/useConfigStore');
 const { useUIStore } = await import('@/stores/useUIStore');
 const { useSessionUIStore } = await import('@/sync/session-ui-store');
 const { useChildStoreManager } = await import('@/sync/directory-sync-hooks');
+const { parseNodeMarks, useNodesStore } = await import('@/lib/locations/nodes-store');
 const { loadMarkdownRendererModule } = await import('../../../markdownRendererLoader');
 await loadMarkdownRendererModule();
 
@@ -45,12 +49,17 @@ const user: ChatMessageEntry = {
 };
 const subagent = synthetic('subagent', { source: 'subagent', childID: 'child', state: 'completed', agent: 'explore' });
 const called = synthetic('called', subagent.metadata);
-keepCommandSubagentReports([{
+const jsonReport = synthetic('json-report', subagent.metadata, '{"toString":"result"}');
+const calledUnnamed = { ...synthetic('called-unnamed', subagent.metadata), description: undefined };
+const calledFailed = { ...synthetic('called-failed', { ...subagent.metadata, agent: 'reviewer', state: 'error' }), description: 'review' };
+const STUDIO = { kind: 'node', id: 'f0f00f5875a1', name: 'studio' };
+const studioMarks = parseNodeMarks([{ ...STUDIO, state: 'complete', reach: 'online' }]) ?? [];
+projectSubagentHistory([{
     info: { id: 'answer', role: 'assistant', sessionID, time, agent: 'build', modelID: 'model', providerID: 'provider', finish: 'stop' },
     parts: [{ type: 'tool', tool: 'subagent', id: 'tool', callID: 'tool', sessionID, messageID: 'answer', state: {
         status: 'completed', input: {}, output: '', time: { start: time.created, end: time.completed }, metadata: { sessionID: 'child' },
     } }],
-}, { info: called, parts: [] }], () => time.created);
+}, { info: calledUnnamed, parts: [] }, { info: calledFailed, parts: [] }, { info: jsonReport, parts: [] }, { info: called, parts: [] }], () => time.created);
 
 const cases: [string, Message][] = [
     ['compaction', compaction],
@@ -85,10 +94,21 @@ const cases: [string, Message][] = [
 let harness: InstanceType<typeof ParityHarness>;
 let view: InstanceType<typeof RowView>;
 const settings = useUIStore.getState();
+const nodes = useNodesStore.getState();
+const guests = useGuestsStore.getState();
+const config = useConfigStore.getState();
+const agent = (name: string, displayName: string): Agent => ({
+    id: name, name, displayName, native: true, mode: 'subagent', hidden: false,
+    request: { settings: {}, headers: {}, body: {} }, permissions: [],
+});
 
+beforeEach(() => { useConfigStore.setState({ activeDirectoryKey: '/project', agents: [agent('explore', 'explore')] }); });
 afterEach(async () => {
+    useConfigStore.setState(config, true);
     view?.dispose();
     await harness?.dispose();
+    useGuestsStore.setState(guests, true);
+    useNodesStore.setState(nodes, true);
     useUIStore.setState({ isMobile: settings.isMobile, expandReasoningWhileStreaming: settings.expandReasoningWhileStreaming });
 });
 afterAll(async () => { await dom.restore(); });
@@ -128,7 +148,7 @@ function firstRow(info: Message, isFirstRow: boolean): RenderRow {
 
 function turnHead(message: ChatMessageEntry, sessionPrompt: boolean): RenderRow {
     const turn = { ...projectTurnRecords([user]).turns[0], turnId: message.info.id, userMessageId: message.info.id, userMessage: message };
-    return { kind: 'turn-head', key: turn.turnId, depth: 0, gapBelow: false, underFold: false, finalMessageId: undefined, sessionPrompt,
+    return { kind: 'turn-head', key: turn.turnId, depth: 0, gapBelow: false, sessionPrompt,
         entry: { kind: 'turn', key: turn.turnId, turn, isLastTurn: true } };
 }
 
@@ -136,6 +156,7 @@ for (const [name, info] of cases) {
     for (const inTurn of [false, true]) {
         test(`${name} ${inTurn ? 'in a turn' : 'as the first row'}`, async () => {
             useUIStore.setState({ isMobile: false, expandReasoningWhileStreaming: false });
+            if (name === 'dispatched session') useNodesStore.getState().applyMarks(studioMarks);
             const now = Date.now;
             Date.now = () => time.completed;
             try {
@@ -147,7 +168,87 @@ for (const [name, info] of cases) {
     }
 }
 
-test('a session prompt opens details by keyboard and delegates its native actions', async () => {
+async function drawCalled(info: Message) {
+    const row = turnHead({ info, parts: [] }, false);
+    if (row.kind !== 'turn-head') throw new Error('Expected a turn head');
+    await draw(row);
+    const input = { turn: row.entry.turn, wake: true, open: false, unread: false, onToggle: noop };
+    const line = new TurnLineView(input, harness.context());
+    const check = (label: string) => {
+        expect(harness.native.querySelector('[data-notice-row] [title]')?.getAttribute('title')).toBe(label);
+        expect(line.element.querySelector('[title]')?.getAttribute('title')).toBe(label);
+        expect(line.element.textContent?.startsWith(label)).toBe(true);
+    };
+    const redraw = () => harness.commit(() => {
+        view.update(row, env, harness.context());
+        line.update(input, harness.context());
+    });
+    const rename = async (...agents: Agent[]) => {
+        await act(async () => useConfigStore.setState({ agents }));
+        await redraw();
+    };
+    const update = async (title: string, enabled: boolean) => {
+        await act(async () => useGuestsStore.setState({ guests: [{
+            id: 'labels', name: 'Labels', icon: 'tools', enabled, capabilities: { requested: [], granted: [] },
+            tools: [{ match: 'subagent', title, name: 'Fallback', subtitle: 'Extra detail' }],
+        }] }));
+        await redraw();
+    };
+    return { line, check, update, rename };
+}
+
+test('a called notice and its folded line follow tool title changes on the same turn', async () => {
+    const { line, check, update } = await drawCalled(jsonReport);
+    try {
+        check('Subagent finished: Background result');
+        await update('{input.agent}', true);
+        check('Subagent finished: explore · Background result');
+        const label = line.element.querySelector('bdi');
+        await update('{input.agent}', true);
+        expect(line.element.querySelector('bdi')).toBe(label);
+        await update('{input.agent}: {input.description}', true);
+        check('Subagent finished: explore: Background result');
+        await update('{input.unknown}', true);
+        check('Subagent finished: Background result');
+        await update('{output}', true);
+        check('Subagent finished: {"toString":"result"} · Background result');
+        await update('{input.agent}', true);
+        check('Subagent finished: explore · Background result');
+        await update('{input.agent}', false);
+        check('Subagent finished: Background result');
+    } finally { line.dispose(); }
+});
+
+test('a failed called notice and its folded line keep a task whose text is part of the title', async () => {
+    const { line, check, update } = await drawCalled(calledFailed);
+    try {
+        check('Subagent failed: review');
+        await update('{input.agent}', true);
+        check('Subagent failed: reviewer · review');
+        await update('{input.agent}: {input.description}', true);
+        check('Subagent failed: reviewer: review');
+    } finally { line.dispose(); }
+});
+
+test('an extension title keeps the agent id while the default label follows a renamed agent', async () => {
+    const { line, check, update, rename } = await drawCalled(calledUnnamed);
+    try {
+        await rename(agent('explore', 'Track Scout'));
+        check('Subagent finished: Track Scout');
+        await update('Run by {input.agent}', true);
+        check('Subagent finished: Run by explore');
+        await rename(agent('explore', 'Pit Wall'));
+        check('Subagent finished: Run by explore');
+        await update('{input.description}', true);
+        check('Subagent finished: Pit Wall');
+        await rename(agent('explore', 'Race Engineer'));
+        check('Subagent finished: Race Engineer');
+        await rename(agent('build', 'Build'));
+        check('Subagent finished: explore');
+    } finally { line.dispose(); }
+});
+
+test('a session prompt opens details by keyboard and has no Revert or Fork', async () => {
     const row = turnHead(user, true);
     await draw(row);
     expect(harness.hub.getSnapshot()).toHaveLength(0);
@@ -155,31 +256,21 @@ test('a session prompt opens details by keyboard and delegates its native action
     if (!context.notices) throw new Error('Expected a notice environment');
     const calls: string[][] = [];
     view.update(row, env, { ...context, notices: { ...context.notices, open: (id) => calls.push(['open', id]) } });
-    const cut = [...harness.native.querySelectorAll<HTMLButtonElement>('button[data-row-tooltip]')];
-    expect(cut.map((button) => button.dataset.rowTooltip)).toEqual([
-        context.i18n.t('chat.messageBody.actions.revert'), context.i18n.t('chat.messageBody.actions.fork'),
-    ]);
+    expect(harness.native.querySelectorAll('button[data-row-tooltip]')).toHaveLength(0);
     compareMarkup('session-prompt-desktop-collapsed');
-    const { revertToMessage, forkFromMessage } = useSessionUIStore.getState();
-    useSessionUIStore.setState({
-        revertToMessage: async (...args) => { calls.push(['revert', ...args]); return { filesUnchanged: true }; },
-        forkFromMessage: async (...args) => { calls.push(['fork', ...args]); },
-    });
-    try {
-        await harness.commit(() => cut.forEach((button) => button.click()));
-    } finally { useSessionUIStore.setState({ revertToMessage, forkFromMessage }); }
-    expect(harness.hub.getSnapshot()).toHaveLength(0);
     const toggle = harness.native.querySelector<HTMLElement>('[role="button"]');
     await harness.commit(() => {
         toggle?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
     expect(toggle?.getAttribute('aria-expanded')).toBe('true');
     expect(harness.hub.getSnapshot()).toHaveLength(1);
+    const buttons = [...harness.native.querySelectorAll<HTMLButtonElement>('button[data-row-tooltip]')];
+    expect(buttons.map((button) => button.dataset.rowTooltip)).toEqual([context.i18n.t('contextTooltips.chat.dispatchedOpen')]);
     const open = harness.native.querySelector<HTMLButtonElement>('[data-message-action-group] button');
-    expect(open?.dataset.rowTooltip).toBe(context.i18n.t('contextTooltips.chat.dispatchedOpen'));
+    expect(open === buttons[0]).toBe(true);
     compareMarkup('session-prompt-desktop-expanded');
     await harness.commit(() => open?.click());
-    expect(calls).toEqual([['revert', sessionID, 'prompt'], ['fork', sessionID, 'prompt'], ['open', 'child']]);
+    expect(calls).toEqual([['open', 'child']]);
     expect(toggle?.getAttribute('aria-expanded')).toBe('true');
     jest.useFakeTimers();
     try {
@@ -190,6 +281,77 @@ test('a session prompt opens details by keyboard and delegates its native action
         jest.useRealTimers();
     }
     expect(harness.hub.getSnapshot()).toHaveLength(0);
+});
+
+test('a subagent run reverts and forks from its row, with the actions each surface allows', async () => {
+    useUIStore.setState({ isMobile: false });
+    const row = firstRow(subagent, true);
+    await draw(row);
+    const context = harness.context();
+    const { notices } = context;
+    if (!notices) throw new Error('Expected a notice environment');
+    const actions = () => [...harness.native.querySelectorAll<HTMLButtonElement>('.group\\/subagent-run > div:last-child > button[data-row-tooltip]')];
+    expect(actions().map((button) => button.dataset.rowTooltip)).toEqual([
+        context.i18n.t('chat.messageBody.actions.revert'), context.i18n.t('chat.messageBody.actions.fork'),
+    ]);
+    expect(actions()[0].disabled).toBe(true);
+    const calls: unknown[][] = [];
+    const { revertToMessage, forkFromMessage } = useSessionUIStore.getState();
+    useSessionUIStore.setState({
+        revertToMessage: async (...args) => { calls.push(['revert', ...args]); return { filesUnchanged: true }; },
+        forkFromMessage: async (...args) => { calls.push(['fork', ...args]); },
+    });
+    try {
+        await harness.commit(() => view.update(row, env, { ...context, conversationOnlyRewind: true }));
+        await harness.commit(() => actions()[0].click());
+        const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        expect(items.map((item) => item.textContent)).toEqual(['Rewind conversation only', 'Rewind conversation and files']);
+        expect(calls).toEqual([]);
+        await harness.commit(() => items[0].click());
+        await harness.commit(() => view.update(row, env, { ...context, conversationOnlyRewind: false }));
+        expect(actions()[0].hasAttribute('aria-haspopup')).toBe(false);
+        await harness.commit(() => actions()[0].click());
+        await harness.commit(() => actions()[1].click());
+    } finally { useSessionUIStore.setState({ revertToMessage, forkFromMessage }); }
+    expect(calls).toEqual([
+        ['revert', sessionID, 'subagent', { files: false }],
+        ['revert', sessionID, 'subagent', { files: true }],
+        ['fork', sessionID, 'subagent'],
+    ]);
+    // Pointer devices lay the actions over the end of the line; a phone keeps them as a row below it.
+    expect(actions()[0].parentElement?.classList.contains('absolute')).toBe(true);
+    await harness.commit(() => view.update(row, env, { ...context, notices: { ...notices, mobile: true } }));
+    expect(actions()).toHaveLength(2);
+    expect(actions()[0].parentElement?.classList.contains('absolute')).toBe(false);
+    for (const [surface, tooltips] of [['mini-chat', ['chat.messageBody.actions.revert']], ['peek', []]] as const) {
+        await harness.commit(() => view.update(row, env, { ...context, notices: { ...notices, surface } }));
+        expect(actions().map((button) => button.dataset.rowTooltip)).toEqual(tooltips.map((key) => context.i18n.t(key)));
+    }
+});
+
+test('a subagent notice without a description names its agent, folded and expanded, and follows the catalog', async () => {
+    const row = firstRow({ ...subagent, description: undefined }, true);
+    useConfigStore.setState({ agents: [agent('explore', 'Track Scout')] });
+    await draw(row);
+    const headerRow = () => harness.native.querySelector<HTMLElement>('.group\\/tool');
+    expect(headerRow()?.textContent).toContain('Track Scout');
+    await harness.commit(() => harness.native.querySelector<HTMLElement>('.cursor-pointer .cursor-pointer')?.click());
+    expect(headerRow()?.textContent).toContain('Track Scout');
+    expect(harness.native.querySelector('[aria-hidden="false"]') === null).toBe(false);
+    await act(async () => useConfigStore.setState({ agents: [agent('explore', 'Pit Wall')] }));
+    await harness.commit(() => view.update(row, env, harness.context()));
+    expect(headerRow()?.textContent).toContain('Pit Wall');
+    await act(async () => useConfigStore.setState({ agents: [agent('build', 'Build')] }));
+    await harness.commit(() => view.update(row, env, harness.context()));
+    expect(headerRow()?.textContent).toContain('explore');
+});
+
+test('a subagent notice keeps its task description over the agent name', async () => {
+    useConfigStore.setState({ agents: [agent('explore', 'Track Scout')] });
+    await draw(firstRow(subagent, true));
+    const text = harness.native.querySelector('.group\\/tool')?.textContent;
+    expect(text).toContain('Background result');
+    expect(text).not.toContain('Track Scout');
 });
 
 for (const { label, status, output, truncated, shown, hidden } of [
@@ -207,13 +369,36 @@ for (const { label, status, output, truncated, shown, hidden } of [
     });
 }
 
+const dispatchedResult = (origin: typeof STUDIO | undefined, chosenByAuto: boolean) => synthetic('dispatched', {
+    source: 'openchamber-session', sessionID: 'child', state: 'completed', title: 'README heading',
+    ...(origin ? { origin } : {}), ...(chosenByAuto ? { chosenByAuto } : {}),
+});
+
+for (const { origin, auto, place } of [
+    { origin: STUDIO, auto: false, place: 'on studio' },
+    { origin: undefined, auto: false, place: undefined },
+    { origin: STUDIO, auto: true, place: 'Least busy machine: studio' },
+    { origin: undefined, auto: true, place: 'Least busy machine: this computer' },
+] as const) {
+    test(`a dispatched result ${place ? `shows "${place}"` : 'shows no place'} beside its title only when the hub has machines`, async () => {
+        const result = firstRow(dispatchedResult(origin, auto), true);
+        await draw(result);
+        if (place) expect(harness.native.textContent).not.toContain(place);
+        await act(async () => useNodesStore.getState().applyMarks(studioMarks));
+        await harness.commit(() => view.update(result, env, harness.context()));
+        const shown = harness.native.textContent ?? '';
+        if (place) expect(shown).toContain(place);
+        else expect(shown).not.toContain('on this computer');
+    });
+}
+
 test('an older completed compaction without a recorded model has no attribution', async () => {
     await draw(firstRow({ ...compaction, model: undefined }, true));
     expect(harness.native.textContent).toContain('Conversation compacted');
     expect(harness.native.textContent).not.toContain(' · ');
 });
 
-test('session prompts follow the live title across directories and keep surface-specific actions', async () => {
+test('session prompts follow the live title across directories and have no Revert or Fork on any surface', async () => {
     useUIStore.setState({ isMobile: true });
     const row = turnHead(user, true);
     let manager: ReturnType<typeof useChildStoreManager> | undefined;
@@ -235,12 +420,10 @@ test('session prompts follow the live title across directories and keep surface-
         session: [{ ...child, time: { ...child.time, updated: time.completed + 100 } }],
     }));
     expect(harness.context().notices === notices).toBe(true);
-    for (const [surface, count] of [['mini-chat', 1], ['peek', 0]] as const) {
+    for (const surface of ['mini-chat', 'peek'] as const) {
         await harness.commit(() => view.update(row, env, { ...context, notices: { ...notices, surface } }));
-        const actual = harness.native.querySelector('[data-turn-id]');
-        if (!actual) throw new Error('Expected a native notice');
-        compareMarkup(`session-prompt-mobile-${surface}`, actual);
-        expect(actual.querySelectorAll('button[data-row-tooltip]')).toHaveLength(count);
+        compareMarkup('session-prompt-mobile-live-title');
+        expect(harness.native.querySelectorAll('button[data-row-tooltip]')).toHaveLength(0);
         expect(harness.hub.getSnapshot()).toHaveLength(0);
     }
 });

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import {
+  contextModeForWorkspaceTab,
   normalizeWorkspaceDrawerOpen,
   resolveMobileOpenViewIntent,
   resolveMobileWorkspaceBackIntent,
@@ -68,4 +69,13 @@ test('native back picks the topmost open context zone across right, left, and bo
   expect(resolveTopmostOpenContextZone({ right: false, left: true, bottom: true })).toBe('left');
   expect(resolveTopmostOpenContextZone({ right: false, left: false, bottom: true })).toBe('bottom');
   expect(resolveTopmostOpenContextZone({ right: false, left: false, bottom: false })).toBeNull();
+});
+
+test('every workspace tab asked for by an extension or a link has a hybrid panel', () => {
+  expect(contextModeForWorkspaceTab('files')).toBe('file');
+  expect(contextModeForWorkspaceTab('preview')).toBe('browser');
+  expect(contextModeForWorkspaceTab('lead')).toBe('subagents');
+  expect(contextModeForWorkspaceTab('workflows')).toBe('workflows');
+  expect(contextModeForWorkspaceTab('pages')).toBe('pages');
+  expect(contextModeForWorkspaceTab('plugin:gitlab')).toBe('plugin:gitlab');
 });

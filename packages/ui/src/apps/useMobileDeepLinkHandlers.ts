@@ -18,8 +18,7 @@ type MobileShell = {
   isHybridTablet: boolean;
   setSidebarOpen: (open: boolean) => void;
   setSessionsSheetOpen: (open: boolean) => void;
-  setWorkspaceTab: (tab: MobileWorkspaceTab) => void;
-  setWorkspaceOpen: (open: boolean) => void;
+  showWorkspaceTab: (tab: MobileWorkspaceTab) => void;
   setOpenReceivedPage: (page: null) => void;
   openSurface: (surface: 'instances' | 'update') => void;
   openFilesSurface: () => void;
@@ -32,20 +31,24 @@ type MobileShell = {
 };
 
 export function useMobileDeepLinkHandlers({
-  isTabletLayout, workspaceAsPanel, isHybridTablet, setSidebarOpen, setSessionsSheetOpen, setWorkspaceTab, setWorkspaceOpen, setOpenReceivedPage,
+  isTabletLayout, workspaceAsPanel, isHybridTablet, setSidebarOpen, setSessionsSheetOpen, showWorkspaceTab, setOpenReceivedPage,
   openSurface, openFilesSurface, openChangesSurface, openSettingsSurface, closeSurface, closeGuestPage, closeWorkspace, closeHybridPanel,
 }: MobileShell): () => void {
+  const uncover = React.useCallback((target: 'page' | 'workspace') => {
+    closeAllBackLayers();
+    setOpenReceivedPage(null);
+    closeSurface();
+    if (target === 'page') closeWorkspace();
+    setSessionsSheetOpen(false);
+    useUIStore.getState().setRunOverviewKey(null);
+  }, [closeSurface, closeWorkspace, setOpenReceivedPage, setSessionsSheetOpen]);
   const handlers = React.useMemo(
     () => ({
+      uncover,
       showChat: () => {
-        closeAllBackLayers();
-        setOpenReceivedPage(null);
-        closeSurface();
+        uncover('page');
         closeGuestPage();
-        closeWorkspace();
         closeHybridPanel();
-        setSessionsSheetOpen(false);
-        useUIStore.getState().setRunOverviewKey(null);
       },
       openSessions: (filter?: SessionsFilter) => {
         if (filter === 'attention') {
@@ -61,12 +64,12 @@ export function useMobileDeepLinkHandlers({
         else setSessionsSheetOpen(true);
       },
       openView: (target: MobileOpenViewTarget) => {
+        closeAllBackLayers();
         const intent = resolveMobileOpenViewIntent(target, isHybridTablet);
         if (intent.type === 'files') {
           openFilesSurface();
         } else if (intent.type === 'workspace-mcp') {
-          setWorkspaceTab('status');
-          setWorkspaceOpen(true);
+          showWorkspaceTab('status');
         } else if (intent.type === 'settings-mcp') {
           useUIStore.getState().setSettingsPage('mcp');
           openSettingsSurface('page-content');
@@ -75,16 +78,25 @@ export function useMobileDeepLinkHandlers({
         }
       },
       openChanges: ({ path, staged }: { path?: string; staged?: boolean } = {}) => {
+        closeAllBackLayers();
         openChangesSurface(path ? { path, staged: staged === true } : null);
       },
       openSettings: (section?: string) => {
+        closeAllBackLayers();
         if (section) useUIStore.getState().setSettingsPage(resolveSettingsSlug(section));
         openSettingsSurface(section ? 'page-content' : 'nav');
+      },
+      openPages: () => {
+        closeAllBackLayers();
+        setOpenReceivedPage(null);
+        closeSurface();
+        closeGuestPage();
+        showWorkspaceTab('pages');
       },
     }),
     [
       closeGuestPage, closeHybridPanel, closeSurface, closeWorkspace, isHybridTablet, isTabletLayout, openChangesSurface, openFilesSurface, openSettingsSurface,
-      openSurface, setOpenReceivedPage, setSessionsSheetOpen, setSidebarOpen, setWorkspaceOpen, setWorkspaceTab, workspaceAsPanel,
+      openSurface, setOpenReceivedPage, setSessionsSheetOpen, setSidebarOpen, showWorkspaceTab, uncover, workspaceAsPanel,
     ],
   );
   useDeepLinkHandlers(handlers);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { findReusableHostWindowIndex, notificationOpenSessionPayload, readTrackerItemTarget, resolveForwardedNotificationRuntimeKey, resolveHostEntryForRuntimeKey, resolveSenderHostId, resolveWindowHostId, runtimeKeyForDeepLinkHost, stampForwardedNotification, windowRouteEvent, withWindowRoute } from './notification-host-routing.mjs';
+import { extensionDeepLink, extensionHostRoute, extensionLinkTarget, findReusableHostWindowIndex, hostReuseCandidate, notificationOpenSessionPayload, notificationTargetDeepLink, workflowRunDeepLink, workflowRunHostRoute, workflowRunLinkTarget, readTrackerItemTarget, resolveForwardedNotificationRuntimeKey, resolveHostEntryForRuntimeKey, resolveSenderHostId, resolveWindowHostId, runtimeKeyForDeepLinkHost, stampForwardedNotification, windowRouteEvent, withWindowRoute, deepLinkHostForRuntimeKey } from './notification-host-routing.mjs';
 
 test('local runtime key resolves to a local host entry', () => {
   assert.deepEqual(resolveHostEntryForRuntimeKey('local', {
@@ -238,6 +238,8 @@ test('a deep link host id resolves like a notification runtime key', () => {
   assert.equal(runtimeKeyForDeepLinkHost('url:https://a.example.com'), 'host:url:https://a.example.com');
   assert.equal(runtimeKeyForDeepLinkHost(''), '');
   assert.equal(runtimeKeyForDeepLinkHost(null), '');
+  for (const hostId of ['host-a', 'local']) assert.equal(runtimeKeyForDeepLinkHost(deepLinkHostForRuntimeKey(runtimeKeyForDeepLinkHost(hostId))), runtimeKeyForDeepLinkHost(hostId));
+  assert.equal(deepLinkHostForRuntimeKey('url:https://a.example.com'), '');
 });
 
 test('a flat forwarded payload is stamped the same way', () => {
@@ -284,4 +286,47 @@ test('a host window opens a session or a tracker item through its route', () => 
   assert.equal(opened.searchParams.has('session'), false);
   assert.deepEqual(windowRouteEvent({ trackerItem: { url: 'https://github.com/acme/app/pull/7' } }), ['openchamber:open-tracker-item', { url: 'https://github.com/acme/app/pull/7' }]);
   assert.deepEqual(windowRouteEvent({ sessionId: 'ses_a' }), ['openchamber:open-session', { sessionId: 'ses_a' }]);
+});
+
+test('a question of a run without a session links to that run, its folder and its host', () => {
+  assert.equal(workflowRunDeepLink({ workflowRunId: 'wf_1', directory: '/work/app' }, 'openchamber', 'srv'), 'openchamber://workflow-run/wf_1?dir=%2Fwork%2Fapp&host=srv');
+  assert.equal(workflowRunDeepLink({ workflowRunId: 'wf_1', directory: '/work/app', sessionId: 'ses_1' }, 'openchamber'), null);
+  assert.equal(workflowRunDeepLink({ workflowRunId: 'wf_1' }, 'openchamber'), null);
+  const link = { value: 'wf_1', raw: 'openchamber://workflow-run/wf_1?dir=%2Fwork%2Fapp&host=srv' };
+  assert.deepEqual(workflowRunLinkTarget(link), { runId: 'wf_1', directory: '/work/app', runtimeKey: 'host:srv' });
+  assert.equal(workflowRunLinkTarget({ value: 'wf_1', raw: 'openchamber://workflow-run/wf_1' }), null);
+  assert.equal(workflowRunHostRoute({ runtimeKey: 'host:missing', runId: 'wf_1', directory: '/work/app' }, { hosts: [], localUrl: null, localClientToken: null }), null);
+  assert.equal(withWindowRoute('http://localhost:5173/', { workflowRun: { runId: 'wf_1', directory: '/work/app' } }), 'http://localhost:5173/?workflowRun=wf_1&workflowDir=%2Fwork%2Fapp');
+  assert.deepEqual(windowRouteEvent({ workflowRun: { runId: 'wf_1', directory: '/work/app' } }), ['openchamber:open-workflow-run', { runId: 'wf_1', directory: '/work/app' }]);
+});
+
+test('an extension notification links to that extension and its host and validates the id', () => {
+  assert.equal(extensionDeepLink({ guestId: 'codex-forecast' }, 'openchamber', 'srv'), 'openchamber://extension/codex-forecast?host=srv');
+  assert.equal(extensionDeepLink({ guestId: 'codex-forecast', sessionId: 'ses_1' }, 'openchamber', 'srv'), null);
+  assert.equal(extensionDeepLink({ guestId: 'NotKebab' }, 'openchamber', 'srv'), null);
+  assert.equal(notificationTargetDeepLink({ guestId: 'codex-forecast' }, 'openchamber', 'srv'), 'openchamber://extension/codex-forecast?host=srv');
+  assert.deepEqual(extensionLinkTarget({ value: 'codex-forecast', raw: 'openchamber://extension/codex-forecast?host=srv' }), { guestId: 'codex-forecast', runtimeKey: 'host:srv' });
+  const longId = `a${'b'.repeat(64)}`;
+  assert.equal(extensionDeepLink({ guestId: longId }, 'openchamber', 'srv'), `openchamber://extension/${longId}?host=srv`);
+  assert.deepEqual(extensionLinkTarget({ value: longId, raw: `openchamber://extension/${longId}` }), { guestId: longId });
+  assert.equal(extensionLinkTarget({ value: `${longId}.`, raw: `openchamber://extension/${longId}.` }), null);
+  assert.equal(extensionLinkTarget({ value: 'NotKebab', raw: 'openchamber://extension/NotKebab' }), null);
+  assert.equal(extensionHostRoute({ runtimeKey: 'host:missing', guestId: 'codex-forecast' }, { hosts: [], localUrl: null, localClientToken: null }), null);
+  assert.equal(withWindowRoute('http://localhost:5173/', { extension: { guestId: 'codex-forecast' } }), 'http://localhost:5173/?extension=codex-forecast');
+  assert.deepEqual(windowRouteEvent({ extension: { guestId: 'codex-forecast' } }), ['openchamber:open-extension', { guestId: 'codex-forecast' }]);
+});
+
+test('an extension notification never reuses a Mini Chat or detached panel window, which cannot open extensions', () => {
+  const window = (fields) => ({ isDestroyed: () => false, ...fields });
+  const main = window({ __ocRuntimeKey: 'host:host-a' });
+  const miniChat = window({ __ocRuntimeKey: 'host:host-b', __ocMiniChat: true });
+  const detached = window({ __ocRuntimeKey: 'host:host-b', __ocContextWindowOwnerId: 7 });
+  const full = window({ __ocRuntimeKey: 'host:host-b' });
+  const reused = (windows, route) => findReusableHostWindowIndex(windows.map((entry) => hostReuseCandidate(entry, route)), 'host-b', reuseDeps);
+  const extension = { extension: { guestId: 'codex-forecast' } };
+
+  assert.equal(reused([main, miniChat, detached], extension), -1);
+  assert.equal(reused([main, miniChat, detached, full], extension), 3);
+  assert.equal(reused([main, miniChat], { sessionId: 'ses_1' }), 1);
+  assert.equal(reused([{ ...full, isDestroyed: () => true }], extension), -1);
 });

@@ -12,9 +12,8 @@ describe('resolveHybridWorkspaceGeometry', () => {
             legacyWorkspacePanelWidth: 0,
             viewportWidth: 1468,
             sidebarWidth: 282,
-            workStatusReserved: false,
-            chatCovered: false,
-            workStatusColumnWidth: 324,
+            railWidth: 44,
+            workStatusWidth: 0,
         })).toEqual({ workspacePanelWidth: 0, chatInsetEnd: 44 });
     });
 
@@ -27,9 +26,8 @@ describe('resolveHybridWorkspaceGeometry', () => {
             legacyWorkspacePanelWidth: 0,
             viewportWidth: 1468,
             sidebarWidth: 282,
-            workStatusReserved: false,
-            chatCovered: false,
-            workStatusColumnWidth: 324,
+            railWidth: 44,
+            workStatusWidth: 0,
         })).toEqual({ workspacePanelWidth: 320, chatInsetEnd: 364 });
     });
 
@@ -42,9 +40,8 @@ describe('resolveHybridWorkspaceGeometry', () => {
             legacyWorkspacePanelWidth: 0,
             viewportWidth: 1468,
             sidebarWidth: 282,
-            workStatusReserved: false,
-            chatCovered: false,
-            workStatusColumnWidth: 324,
+            railWidth: 44,
+            workStatusWidth: 0,
         })).toEqual({ workspacePanelWidth: 1142, chatInsetEnd: 44 });
     });
 
@@ -57,9 +54,8 @@ describe('resolveHybridWorkspaceGeometry', () => {
             legacyWorkspacePanelWidth: 0,
             viewportWidth: 300,
             sidebarWidth: 282,
-            workStatusReserved: false,
-            chatCovered: false,
-            workStatusColumnWidth: 324,
+            railWidth: 44,
+            workStatusWidth: 0,
         })).toEqual({ workspacePanelWidth: 0, chatInsetEnd: 44 });
     });
 
@@ -72,39 +68,34 @@ describe('resolveHybridWorkspaceGeometry', () => {
             legacyWorkspacePanelWidth: 260,
             viewportWidth: 1468,
             sidebarWidth: 282,
-            workStatusReserved: false,
-            chatCovered: false,
-            workStatusColumnWidth: 324,
+            railWidth: 44,
+            workStatusWidth: 0,
         })).toEqual({ workspacePanelWidth: 260, chatInsetEnd: 260 });
     });
 
-    test('reserves the work-status column when the hybrid context panel is closed', () => {
-        expect(resolveHybridWorkspaceGeometry({
-            isHybridTablet: true,
-            panelIsOpen: false,
-            isExpanded: false,
-            resizeWidth: 320,
-            legacyWorkspacePanelWidth: 0,
-            viewportWidth: 1468,
-            sidebarWidth: 282,
-            workStatusReserved: true,
-            chatCovered: false,
-            workStatusColumnWidth: 324,
-        })).toEqual({ workspacePanelWidth: 324, chatInsetEnd: 368 });
+    const docked = {
+        isHybridTablet: true,
+        panelIsOpen: true,
+        isExpanded: false,
+        resizeWidth: 320,
+        legacyWorkspacePanelWidth: 0,
+        viewportWidth: 1468,
+        sidebarWidth: 282,
+        railWidth: 44,
+        workStatusWidth: 0,
+    };
+
+    test('the Work Status column widens the inset, never the panel', () => {
+        expect(resolveHybridWorkspaceGeometry({ ...docked, panelIsOpen: false, workStatusWidth: 310 }))
+            .toEqual({ workspacePanelWidth: 0, chatInsetEnd: 354 });
+        expect(resolveHybridWorkspaceGeometry({ ...docked, workStatusWidth: 310 }))
+            .toEqual({ workspacePanelWidth: 320, chatInsetEnd: 674 });
     });
 
-    test('does not reserve work-status space while another surface covers the chat', () => {
-        expect(resolveHybridWorkspaceGeometry({
-            isHybridTablet: true,
-            panelIsOpen: false,
-            isExpanded: false,
-            resizeWidth: 320,
-            legacyWorkspacePanelWidth: 0,
-            viewportWidth: 1468,
-            sidebarWidth: 282,
-            workStatusReserved: true,
-            chatCovered: true,
-            workStatusColumnWidth: 324,
-        })).toEqual({ workspacePanelWidth: 0, chatInsetEnd: 44 });
+    test('a rail docked at the bottom takes no width', () => {
+        expect(resolveHybridWorkspaceGeometry({ ...docked, railWidth: 0 }))
+            .toEqual({ workspacePanelWidth: 320, chatInsetEnd: 320 });
+        expect(resolveHybridWorkspaceGeometry({ ...docked, railWidth: 0, isExpanded: true }))
+            .toEqual({ workspacePanelWidth: 1186, chatInsetEnd: 0 });
     });
 });

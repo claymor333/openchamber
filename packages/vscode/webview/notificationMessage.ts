@@ -3,6 +3,7 @@ import type { Part, Session } from '@openchamber/ui/lib/opencode/model';
 import { getBtwOriginalSessionID } from '@openchamber/ui/lib/sessionBtwMetadata';
 import type { findMessagePageItem } from '@openchamber/ui/lib/opencode/messagePaging';
 import type { SyncEvent } from '@openchamber/ui/lib/opencode/events';
+import { markdownToPlainText } from '@openchamber/ui/lib/markdownText';
 
 export type FindPageItem = typeof findMessagePageItem;
 
@@ -68,7 +69,17 @@ export const createTurnReplyTracker = () => {
 
 export const terminalNotificationOf = (event: SyncEvent) => {
   const finish = event.type === 'message.updated' && event.properties.info.role === 'assistant' ? event.properties.info.finish : undefined;
-  return { isCompletion: event.type === 'session.idle' || finish === 'stop', isError: event.type === 'session.error' || finish === 'error' };
+  return { isCompletion: (event.type === 'session.idle' && event.properties.outcome !== 'interrupted') || finish === 'stop', isError: event.type === 'session.error' || finish === 'error' };
+};
+
+export const createNotificationCooldown = (durationMs: number) => {
+  const shownAt = new Map<string, number>();
+  return (sessionId: string): boolean => {
+    const now = Date.now();
+    if (now - (shownAt.get(sessionId) ?? 0) < durationMs) return false;
+    shownAt.set(sessionId, now);
+    return true;
+  };
 };
 
 export const observeTurnReply = createTurnReplyTracker().observe;
@@ -96,3 +107,12 @@ export async function findNotificationReply(
     return null;
   }
 }
+
+const DEFAULT_NOTIFICATION_MESSAGE_MAX_LENGTH = 250;
+
+export const prepareNotificationLastMessage = (message: string, settings: { maxLastMessageLength: number }): string => {
+  const { maxLastMessageLength } = settings;
+  const maxLength = Number.isFinite(maxLastMessageLength) && maxLastMessageLength > 0 ? maxLastMessageLength : DEFAULT_NOTIFICATION_MESSAGE_MAX_LENGTH;
+  const text = markdownToPlainText(message, { fences: 'drop' });
+  return text.length <= maxLength ? text : `${text.slice(0, maxLength)}...`;
+};

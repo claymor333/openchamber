@@ -1,9 +1,15 @@
 import { directoryMayHaveActiveProjectAction, useTerminalStore } from '@/stores/useTerminalStore';
+import { clearGuestPendingItem } from '@/lib/guests/item-store';
+import { isPluginContextPanelMode, pluginIdFromMode } from '@/lib/surfaces/modes';
 import { useFilesViewTabsStore } from '../useFilesViewTabsStore';
 import { isVSCodeRuntime } from '@/lib/desktop';
+import { discardFileDrafts, readFileDraft } from '@/lib/fileDrafts';
 import { commentComparisonScope } from '@/lib/commentLocation';
 import { forgetBrowserTabOpenedWithAddress, noteBrowserTabOpenedWithAddress, requestBrowserTabLoad } from '@/lib/browser/devServerWait';
-import { CONTEXT_ZONES, getZoneView, resolveZoneActiveTab, resolveZoneActiveTabId, withZoneView, zoneOfMode } from '@/lib/workspace/zones';
+import { CONTEXT_ZONES, getZoneView, resolveZoneActiveTab, resolveZoneActiveTabId, shownContextModes, withZoneView, zoneOfMode } from '@/lib/workspace/zones';
+import { openMobileWorkspaceAfterLeave } from '@/lib/mobileWorkspaceTabs';
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
+import { useWorkflowPanelStore } from '@/lib/workflows/panel-selection';
 import type { ContextPanelTab, ContextPanelDirectoryState, UIStore, UIStoreSlice } from './types';
 import {
   normalizeDirectoryPath,
@@ -26,6 +32,7 @@ import {
   clearContextZoneReturnStack,
   pruneContextZoneReturnStacks,
 } from './contextPanelState';
+import { sharedPanelClosed, sharedPanelShown } from './sharedPanels';
 
 let browserTabSequence = 0;
 
@@ -45,9 +52,11 @@ const noteBrowserTabAddressRequested = (
 
 const openFileTab = (state: UIStore, directory: string, filePath: string, preview: boolean) => {
   const tabs = state.contextPanelByDirectory[directory]?.tabs ?? [];
-  const replacedPreviewPath = preview
-    ? tabs.find((tab) => tab.preview && tab.targetPath !== filePath)?.targetPath ?? null
-    : null;
+  const previewTab = preview ? tabs.find((tab) => tab.preview && tab.targetPath !== filePath) : undefined;
+  if (previewTab?.targetPath && readFileDraft(previewTab.targetPath)) {
+    state.pinContextPanelTab(directory, previewTab.id);
+  }
+  const replacedPreviewPath = previewTab?.targetPath && !readFileDraft(previewTab.targetPath) ? previewTab.targetPath : null;
   const alreadyOpen = tabs.some((tab) => tab.mode === 'file' && tab.targetPath === filePath);
   state.openContextPanelTab(directory, { mode: 'file', targetPath: filePath, preview });
   if (replacedPreviewPath && !alreadyOpen) {
@@ -58,6 +67,7 @@ const openFileTab = (state: UIStore, directory: string, filePath: string, previe
 export const createContextTabActions: UIStoreSlice<
   | 'openContextSurface'
   | 'openContextPanelTab'
+  | 'openWorkflowRunInPanel'
   | 'openTrackerItem'
   | 'openContextDiff'
   | 'openCommentLocation'
@@ -82,6 +92,23 @@ export const createContextTabActions: UIStoreSlice<
     const normalizedDirectory = normalizeDirectoryPath((directory || '').trim());
     if (!normalizedDirectory) {
       return;
+    }
+
+    if (isPluginContextPanelMode(mode)) {
+      clearGuestPendingItem(pluginIdFromMode(mode));
+      const current = get();
+      const currentPanel = current.contextPanelByDirectory[normalizedDirectory];
+      if (currentPanel?.tabs.some((tab) => tab.mode === mode && (tab.targetDirectory !== null || tab.targetSessionId !== null))) {
+        set({
+          contextPanelByDirectory: {
+            ...current.contextPanelByDirectory,
+            [normalizedDirectory]: {
+              ...currentPanel,
+              tabs: currentPanel.tabs.map((tab) => (tab.mode === mode ? { ...tab, targetDirectory: null, targetSessionId: null } : tab)),
+            },
+          },
+        });
+      }
     }
 
     const state = get();
@@ -142,6 +169,24 @@ export const createContextTabActions: UIStoreSlice<
     state.openContextPanelTab(normalizedDirectory, { mode }, { recordReturn: false });
   },
 
+  openWorkflowRunInPanel: async (directory, selectionKey, runId, scope, revalidate) => {
+    const key = normalizeDirectoryPath(directory.trim());
+    if (!key) return false;
+    const opening = get().isMobile ? openMobileWorkspaceAfterLeave({ tab: 'workflows' }, revalidate) : null;
+    if (opening) {
+      if (!await opening) return 'cancelled';
+    } else {
+      if (isMobileSurfaceRuntime()) return false;
+      get().openContextPanelTab(directory, { mode: 'workflows' });
+      const state = get();
+      if (!shownContextModes(state.contextPanelByDirectory[key], state.contextSurfaceZones).has('workflows')) return false;
+    }
+    const workflow = useWorkflowPanelStore.getState();
+    workflow.select(selectionKey, runId);
+    workflow.reveal(scope);
+    return true;
+  },
+
   openContextPanelTab: (directory, tab, options) => {
     const normalizedDirectory = normalizeDirectoryPath((directory || '').trim());
     if (!normalizedDirectory) {
@@ -186,11 +231,12 @@ export const createContextTabActions: UIStoreSlice<
       };
 
       const clamped = clampContextPanelRoots(byDirectory, 20);
-      return {
+      const opened = {
         contextPanelByDirectory: clamped,
         contextZoneReturnStack: pruneContextZoneReturnStacks(contextZoneReturnStack, clamped),
         contextEditorVisible: showsFile || state.contextEditorVisible,
       };
+      return reveals ? { ...opened, ...sharedPanelShown(state, nextTab.mode) } : opened;
     });
   },
 
@@ -233,6 +279,7 @@ export const createContextTabActions: UIStoreSlice<
       return {
         contextPanelByDirectory: clamped,
         contextZoneReturnStack: pruneContextZoneReturnStacks(contextZoneReturnStack, clamped),
+        ...sharedPanelShown(state, 'pr'),
       };
     });
     return buildContextPanelTabID('pr', dedupeKey);
@@ -273,7 +320,7 @@ export const createContextTabActions: UIStoreSlice<
     if (options?.expanded) {
       const zone = zoneOfMode(get().contextSurfaceZones, 'file');
       const panel = get().contextPanelByDirectory[normalizedDirectory];
-      if (panel && !getZoneView(panel, zone).expanded) {
+      if (panel && get().expandedContextZone !== zone) {
         get().toggleContextPanelExpanded(normalizedDirectory, zone);
       }
     }
@@ -445,6 +492,7 @@ export const createContextTabActions: UIStoreSlice<
         contextPanelByDirectory: clamped,
         contextZoneReturnStack: pruneContextZoneReturnStacks(contextZoneReturnStack, clamped),
         contextEditorVisible: showsFile || state.contextEditorVisible,
+        ...sharedPanelShown(state, targetTab.mode),
       };
     });
   },
@@ -515,7 +563,7 @@ export const createContextTabActions: UIStoreSlice<
     useFilesViewTabsStore.getState().removeOpenPath(normalizedDirectory, normalizedFilePath);
   },
 
-  closeContextPanelTabs: (directory, tabIds) => {
+  closeContextPanelTabs: (directory, tabIds, options) => {
     const normalizedDirectory = normalizeDirectoryPath((directory || '').trim());
     const branchTabIds = new Set((get().contextPanelByDirectory[normalizedDirectory]?.tabs ?? [])
       .filter(isTrackerBranchTab)
@@ -554,16 +602,24 @@ export const createContextTabActions: UIStoreSlice<
       };
 
       const clamped = clampContextPanelRoots(byDirectory, 20);
-      return {
+      const closed = {
         contextPanelByDirectory: clamped,
         contextZoneReturnStack: pruneContextZoneReturnStacks(contextZoneReturnStack, clamped),
       };
+      if (options?.onlyHere) return closed;
+      const stillShown = shownContextModes(next, placement);
+      return [...shownContextModes(current, placement)]
+        .filter((mode) => !stillShown.has(mode))
+        .reduce((patch, mode) => ({ ...patch, ...sharedPanelClosed({ ...state, ...patch }, mode) }), closed);
     });
 
     for (const tab of closedTabs) {
       if (tab.mode === 'browser') forgetBrowserTabOpenedWithAddress(normalizedDirectory, tab.id);
       if (tab.mode === 'file' && tab.targetPath) {
         useFilesViewTabsStore.getState().removeOpenPath(normalizedDirectory, tab.targetPath);
+        const openElsewhere = Object.values(get().contextPanelByDirectory)
+          .some((panel) => panel.tabs.some((other) => other.mode === 'file' && other.targetPath === tab.targetPath));
+        if (!openElsewhere) discardFileDrafts([tab.targetPath]);
       }
     }
   },

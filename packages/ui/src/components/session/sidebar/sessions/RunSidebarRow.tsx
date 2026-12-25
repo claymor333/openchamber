@@ -15,18 +15,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { DeferredTooltip } from '@/components/ui/row-tooltip';
 import { FileTreeChevron } from '@/components/views/files/FileTreeRowParts';
 import { ProviderLogo } from '@/components/ui/ProviderLogo';
 import { handleSessionRenameKeyDown } from '@/components/session/sessionRenameKeyboard';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { useProjectsStore } from '@/stores/useProjectsStore';
 import type { MultiRunSummary } from '@/lib/multirun/runs';
 import type { SessionNode } from '../types';
 import { CollapsedActivityIndicator } from './collapsedActivityIndicator';
 import { useCollapsedSessionActivityState } from './collapsedActivityState';
 import { SessionTimelineRowBody } from './SessionTimelineRowBody';
+import { useTimelineRowProject } from './useTimelineRowProject';
 import { useRunWork } from './useRunWork';
 import { isRowBoxClick } from './rowBoxClick';
 import { sessionDetailedRowPaddingLeft, sessionTreeRowPaddingLeft } from './sessionTreeGeometry';
@@ -85,9 +86,7 @@ function RunSidebarRowComponent({
   const { t } = useI18n();
   const work = useRunWork(run, laneNodes, NO_NAVIGATION);
   const { isActive, sessionWorkEnabled, inWork, busy } = work;
-  const project = useProjectsStore(React.useCallback((state) => (
-    detailed && mixed && projectId ? state.projects.find((entry) => entry.id === projectId) ?? null : null
-  ), [detailed, mixed, projectId]));
+  const project = useTimelineRowProject(detailed && mixed, projectId);
   const laneCount = run.lanes.length;
   const laneCountLabel = laneCount === 1
     ? t('sessions.sidebar.run.laneCountSingle', { count: laneCount })
@@ -294,26 +293,21 @@ function RunSidebarRowComponent({
           )}>
             <TooltipProvider delayDuration={400}>
               {sessionWorkEnabled ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      className={cn(actionButtonClass, inWork && 'text-status-success hover:text-status-success')}
-                      aria-label={inWork ? t('sessions.sidebar.session.work.markDone') : t('sessions.sidebar.session.work.track')}
-                      disabled={busy}
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onClick={(event) => { void toggleWork(event); }}
-                      onKeyDown={(event) => event.stopPropagation()}
-                    >
-                      <Icon name={inWork ? 'check' : 'eye'} className={alwaysShowActions ? 'h-4 w-4' : (inWork ? 'h-3 w-3' : 'h-2.5 w-2.5')} />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" sideOffset={6}>
-                    {inWork ? t('sessions.sidebar.session.work.markDone') : t('sessions.sidebar.session.work.track')}
-                  </TooltipContent>
-                </Tooltip>
+                <DeferredTooltip label={inWork ? t('sessions.sidebar.session.work.markDone') : t('sessions.sidebar.session.work.track')}>
+                  <button
+                    type="button"
+                    className={cn(actionButtonClass, inWork && 'text-status-success hover:text-status-success')}
+                    aria-label={inWork ? t('sessions.sidebar.session.work.markDone') : t('sessions.sidebar.session.work.track')}
+                    disabled={busy}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => { void toggleWork(event); }}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
+                    <Icon name={inWork ? 'check' : 'eye'} className={alwaysShowActions ? 'h-4 w-4' : (inWork ? 'h-3 w-3' : 'h-2.5 w-2.5')} />
+                  </button>
+                </DeferredTooltip>
               ) : null}
-              <DropdownMenu>
+              <DropdownMenu deferred>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"

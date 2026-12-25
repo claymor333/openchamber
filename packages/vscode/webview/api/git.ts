@@ -299,7 +299,7 @@ export const createVSCodeGitAPI = (): GitAPI => ({
       directory,
       method: 'POST',
       ...(payload || {}),
-    }, payload.createCommand ? { timeoutMs: 0 } : undefined);
+    }, { timeoutMs: 0 });
   },
 
   deleteGitWorktree: async (directory: string, payload: RemoveGitWorktreePayload): Promise<{ success: boolean }> => removeWorktreeThroughBridge(directory, payload),
@@ -397,20 +397,6 @@ export const createVSCodeGitAPI = (): GitAPI => ({
   },
 
   getRemotes: async (directory: string): Promise<GitRemote[]> => readRepositoryRemotes(directory),
-
-  stash: async (
-    directory: string,
-    options?: { message?: string; includeUntracked?: boolean }
-  ): Promise<{ success: boolean }> => {
-    return sendBridgeMessage<{ success: boolean }>('api:git/stash', {
-      directory,
-      ...options,
-    });
-  },
-
-  stashPop: async (directory: string): Promise<{ success: boolean }> => {
-    return sendBridgeMessage<{ success: boolean }>('api:git/stash/pop', { directory });
-  },
 
   resolveRepositoryPrefix: async (directory: string): Promise<string> => {
     return sendBridgeMessage<string>('api:git/repository-prefix', { directory });

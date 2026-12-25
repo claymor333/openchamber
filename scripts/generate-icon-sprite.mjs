@@ -13,7 +13,9 @@ import { resolve, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { glyphInner } from "./brand/geometry.mjs"
+import { leadBotGlyphs } from "./icons/lead-bots.mjs"
 import { openInAppGlyphs } from "./icons/open-in-apps.mjs"
+import { machineGlyphs } from "./icons/machines.mjs"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(__dirname, "..")
@@ -22,6 +24,11 @@ const outPath = resolve(repoRoot, "packages/ui/src/components/icon/sprite.ts")
 
 const customIconData = new Map([
   ...openInAppGlyphs,
+  ...machineGlyphs,
+  ...leadBotGlyphs,
+  ["machine", `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 12h18M7 8h2M7 16h2"/></g>`],
+  ["git-graph", `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v3m0 5v12M18 2v9m0 5v1c0 4-12 1-12 5"/><circle cx="6" cy="7.5" r="2.5"/><circle cx="18" cy="13.5" r="2.5"/></g>`],
+  ["phone-hang-up", `<path d="M2 15.8v-3.4C2 10 6.2 7.6 12 7.6s10 2.4 10 4.8v3.4l-5.5-1.1-.6-3a15 15 0 0 0-7.8 0l-.6 3Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/>`],
   // The OpenChamber glyph from scripts/brand, scaled from its 32 grid to 24.
   // Its brand stroke turns hairline at row size next to Remixicon's 2px
   // lines, so the sprite draws it heavier.
@@ -39,6 +46,12 @@ const customIconData = new Map([
   [
     "worktree",
     `<path fill="currentColor" d="M22 11H20V7H11.5858L9.58579 5H4V19H11V21H3C2.44772 21 2 20.5523 2 20V4C2 3.44772 2.44772 3 3 3H10.4142L12.4142 5H21C21.5523 5 22 5.44772 22 6V11Z"/><path fill="none" stroke="currentColor" stroke-width="2" d="M15.5 14V21M21 14V14.5C21 16.4 19.9 17.5 18 17.5H17.5C16.4 17.5 15.5 18.4 15.5 19.5"/><circle fill="currentColor" cx="15.5" cy="14" r="2"/><circle fill="currentColor" cx="21" cy="14" r="2"/><circle fill="currentColor" cx="15.5" cy="21" r="2"/>`,
+  ],
+  // Share: the system's share glyph, an open box with an arrow rising out of it, in 2px lines like
+  // Remixicon. Remixicon's `share-box` points out of a corner and reads as an external link.
+  [
+    "share",
+    `<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 9H5V21H19V9H15"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3M8 7L12 3L16 7"/>`,
   ],
   // The center zone of the context panel window: Remixicon has a left, right
   // and bottom panel but no middle one. `layout-left` and `layout-right`
@@ -110,6 +123,8 @@ const customIconData = new Map([
     `<g transform="translate(0.2 0.2) scale(0.18)"><path fill="currentColor" d="M87.295 89.022c.763-2.617.472-5.015-.8-6.796-1.163-1.635-3.125-2.58-5.488-2.689l-44.737-.581c-.291 0-.545-.145-.691-.363s-.182-.509-.109-.8c.145-.436.581-.763 1.054-.8l45.137-.581c5.342-.254 11.157-4.579 13.192-9.885l2.58-6.723c.109-.291.145-.581.073-.872-2.906-13.158-14.644-22.97-28.672-22.97-12.938 0-23.913 8.359-27.838 19.952a13.35 13.35 0 0 0-9.267-2.58c-6.215.618-11.193 5.597-11.811 11.811-.145 1.599-.036 3.162.327 4.615C10.104 70.051 2 78.337 2 88.549c0 .909.073 1.817.182 2.726a.895.895 0 0 0 .872.763h82.57c.472 0 .909-.327 1.054-.8l.617-2.216z"/><path fill="currentColor" d="M101.542 60.275c-.4 0-.836 0-1.236.036-.291 0-.545.218-.654.509l-1.744 6.069c-.763 2.617-.472 5.015.8 6.796 1.163 1.635 3.125 2.58 5.488 2.689l9.522.581c.291 0 .545.145.691.363.145.218.182.545.109.8-.145.436-.581.763-1.054.8l-9.924.582c-5.379.254-11.157 4.579-13.192 9.885l-.727 1.853c-.145.363.109.727.509.727h34.089c.4 0 .763-.254.872-.654.581-2.108.909-4.325.909-6.614 0-13.447-10.975-24.422-24.458-24.422"/></g>`,
   ],
 ])
+
+const UNTYPED_ICON_NAMES = ["group-edit", "group-explore", "group-other", "group-run", "scissors"]
 
 const source = readFileSync(remixPath, "utf-8")
 
@@ -337,7 +352,7 @@ function findMatchingBrace(content, openBraceIndex) {
 }
 
 const addIconNameFunctionReturns = (content) => {
-  const functionRegex = /function\s+\w+\s*\([^)]*\)\s*:\s*IconName(?:\s*\|\s*null)?\s*{/g
+  const functionRegex = /(?:function\s+\w+\s*\([^)]*\)\s*:\s*IconName(?:\s*\|\s*null)?\s*|=\s*\([^)]*\)\s*:\s*IconName(?:\s*\|\s*null)?\s*=>\s*){/g
   let match
   while ((match = functionRegex.exec(content)) !== null) {
     const openBraceIndex = content.indexOf("{", match.index)
@@ -368,6 +383,19 @@ const addTypedIconNameRecords = (content) => {
 
     addIconLiterals(content.slice(openBraceIndex + 1, closeBraceIndex))
     recordRegex.lastIndex = closeBraceIndex + 1
+  }
+}
+
+const addSatisfiedIconNameRecords = (content) => {
+  for (const match of content.matchAll(/}\s*(?:as\s+const\s*)?satisfies\s+Record<[^>]*IconName[^>]*>/g)) {
+    let depth = 0
+    for (let i = match.index; i >= 0; i--) {
+      if (content[i] === "}") depth++
+      else if (content[i] === "{" && --depth === 0) {
+        addIconLiterals(content.slice(i + 1, match.index))
+        break
+      }
+    }
   }
 }
 
@@ -429,11 +457,16 @@ for (const file of allSrcFiles) {
 
   addIconNameFunctionReturns(content)
   addTypedIconNameRecords(content)
+  addSatisfiedIconNameRecords(content)
   addIconNameVariableAssignments(content)
   // Shared constants can live outside JSX files and need no naming suffix.
   for (const match of content.matchAll(/\b(?:const|let|var)\s+\w+\s*:\s*IconName\s*=\s*["']([a-z][a-z0-9-]*)["']/g)) {
     addKebabIcon(match[1])
   }
+}
+
+for (const name of UNTYPED_ICON_NAMES) {
+  if (!addKebabIcon(name)) console.warn(`  ⚠ Unknown icon in UNTYPED_ICON_NAMES: ${name}`)
 }
 
 console.log(`Found ${usedIcons.size} unique remixicon names used in source`)

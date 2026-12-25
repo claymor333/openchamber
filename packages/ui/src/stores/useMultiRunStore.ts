@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Session } from '@/lib/opencode/model';
 import { resolveGoalObjective, routeMessage, useSessionUIStore } from '@/sync/session-ui-store';
 import { devtools } from 'zustand/middleware';
-import type { CreateMultiRunParams, CreateMultiRunResult, MultiRunGoal } from '@/types/multirun';
+import type { CreateMultiRunParams, CreateMultiRunResult, MultiRunFileAttachment, MultiRunGoal } from '@/types/multirun';
 import { opencodeClient } from '@/lib/opencode/client';
 import { clearSessionGoal, sessionGoalIntro, setSessionGoal } from '@/lib/sessionGoalActions';
 import { syncSessionKnowledge } from '@/lib/sessionKnowledgeApi';
@@ -13,7 +13,7 @@ import { waitForWorktreeBootstrap } from '@/lib/worktrees/worktreeBootstrap';
 import { resolveCreatedWorktreeStartDirectory } from '@/lib/worktrees/worktreeStartDirectory';
 import { getRootBranch } from '@/lib/worktrees/worktreeStatus';
 import { normalizePath as normalizePathImpl } from '@/lib/pathNormalization';
-import { checkIsGitRepository } from '@/lib/gitApi';
+import { checkIsGitRepository, getGitBranches } from '@/lib/gitApi';
 import { useDirectoryStore } from './useDirectoryStore';
 import { useProjectsStore } from './useProjectsStore';
 import { useSnippetsStore } from './useSnippetsStore';
@@ -45,6 +45,17 @@ const generateWorktreeNameSeed = (groupSlug: string, modelSlug: string): string 
 };
 
 const normalizePath = (value: string | null | undefined): string => normalizePathImpl(value) ?? '';
+
+const freeBranchGroup = (groupSlug: string, localBranches: readonly string[]): string => {
+  const usedGroups = new Set(localBranches.map((branch) => branch.replace(/^g\d+\//, '').split('/')[0]));
+  let candidate = groupSlug;
+  for (let suffix = 2; usedGroups.has(candidate); suffix += 1) candidate = `${groupSlug}-${suffix}`;
+  return candidate;
+};
+
+const readLocalBranches = (directory: string): Promise<string[]> => (
+  getGitBranches(directory, { remote: 'local' }).then((state) => state.all, () => [])
+);
 
 export const registerMultiRunSession = (session: Session, directory: string): Session => {
   const normalizedDirectory = normalizePath(directory);
@@ -92,7 +103,7 @@ export async function dispatchRunPrompt(input: {
   modelID: string;
   variant?: string;
   agent?: string;
-  files?: Array<{ type: 'file'; mime: string; filename: string; url: string }>;
+  files?: Array<MultiRunFileAttachment & { type: 'file' }>;
   goal?: MultiRunGoal;
 }): Promise<void> {
   input.assertCurrent();
@@ -101,10 +112,12 @@ export async function dispatchRunPrompt(input: {
   const text = await expandText(input.prompt).catch(() => input.prompt);
   input.assertCurrent();
   if (input.goal) {
+    const objective = await resolveGoalObjective(text, input.directory);
+    input.assertCurrent();
     await setSessionGoal(
       input.sessionId,
       input.directory,
-      { objective: resolveGoalObjective(text, input.directory), tokenBudget: input.goal.tokenBudget },
+      { objective, tokenBudget: input.goal.tokenBudget },
       null,
       input.runtimeKey,
     );
@@ -217,6 +230,8 @@ export const useMultiRunStore = create<MultiRunStore>()(
           assertCurrent();
           const rootTrackingRemote = shouldIsolateRuns ? await resolveRootTrackingRemote(directory) : null;
           assertCurrent();
+          const branchGroup = shouldIsolateRuns ? freeBranchGroup(groupSlug, await readLocalBranches(directory)) : groupSlug;
+          assertCurrent();
 
           const createdRuns: Array<{
             sessionId: string;
@@ -254,8 +269,8 @@ export const useMultiRunStore = create<MultiRunStore>()(
               const modelSlug = toModelSlug(model.providerID, model.modelID);
               const runGroup = groups.length > 1 ? `g${gi + 1}` : undefined;
               const modelPart = count > 1
-                ? generateWorktreeNameSeed(groupSlug, `${modelSlug}/${index}`)
-                : generateWorktreeNameSeed(groupSlug, modelSlug);
+                ? generateWorktreeNameSeed(branchGroup, `${modelSlug}/${index}`)
+                : generateWorktreeNameSeed(branchGroup, modelSlug);
               const preferredName = runGroup
                 ? `${runGroup}/${modelPart}`
                 : modelPart;
@@ -355,13 +370,6 @@ export const useMultiRunStore = create<MultiRunStore>()(
             return null;
           }
 
-          const filesForMessage = files?.map((f) => ({
-            type: 'file' as const,
-            mime: f.mime,
-            filename: f.filename,
-            url: f.url,
-          }));
-
           void Promise.allSettled(createdRuns.map(async (run) => {
             try {
               await dispatchRunPrompt({
@@ -374,7 +382,7 @@ export const useMultiRunStore = create<MultiRunStore>()(
                 modelID: run.modelID,
                 variant: run.variant,
                 agent,
-                files: [...(filesForMessage ?? []), ...(run.files ?? []).map((f) => ({ type: 'file' as const, mime: f.mime, filename: f.filename, url: f.url }))],
+                files: [...(files ?? []), ...(run.files ?? [])].map((file) => ({ ...file, type: 'file' as const })),
                 goal: params.goal,
               });
             } catch (err) {

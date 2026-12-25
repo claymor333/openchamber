@@ -9,9 +9,11 @@ Own filesystem API behavior for the web server runtime, including workspace-boun
 - `canonical-path.ts` resolves existing path aliases and missing descendants without creating folders. Filesystem authorization and chat-directory cleanup share it so a missing child cannot hide its existing ancestor's identity. Permission, symlink-loop and non-directory failures propagate.
 - `packages/web/server/lib/fs/content-search.ts`: find in files, run by ripgrep (`GET /api/fs/find-in-files`).
 - `packages/web/server/lib/fs/ripgrep.ts`: where the ripgrep binary comes from.
-- `folder-change-watch.ts` owns signal-driven fingerprint/settle scheduling for extension packages, custom themes and settings files. Each root has one watcher, one 30-second safety interval and at most one pending fast check. Its first fingerprint starts at creation; stop closes the watcher, cancels timers and suppresses in-flight results. A changed fingerprint becomes reported only after its awaited notification succeeds, so a failed publication can be retried.
+- `folder-change-watch.ts` owns signal-driven fingerprint/settle scheduling for extension packages, custom themes and settings files. A watch may span several roots, each with one watcher, sharing one 30-second safety interval and at most one pending fast check; a dynamic additional-root resolver can re-attach changed target and intermediate link roots without duplicating retained watchers or leaving removed watchers open. Its first fingerprint starts at creation; stop closes all watchers, cancels timers and suppresses in-flight results. A changed fingerprint becomes reported only after its awaited notification succeeds, so a failed publication can be retried.
 - `git-directories.ts` is the walk behind `GET /api/fs/git-dirs`: it finds the git repositories below a folder and says whether it read every folder it meant to. The route in `routes.ts` resolves the workspace path and maps errors.
 - `text-write.ts` writes the Files panel's text saves for `POST /api/fs/write`: in place, one write per path at a time (see the decision on text writes below). It also creates New File's empty file for `POST /api/fs/create`, with `wx`, in the same per-path queue.
+- `text-read.ts` reads a file for `GET /api/fs/read`, retrying a read that comes back empty while `stat` reports bytes, and decodes it in its detected encoding.
+- `text-encoding.ts` decides which encoding a text file is in, for `GET /api/fs/read` and for saves: valid UTF-8 is UTF-8, other text that looks like Windows-1252 (which covers ISO-8859-1) is Windows-1252, and anything else is `unknown`. It decodes and encodes Windows-1252 with its own table (see the decision on file encodings below).
 - `text-file-routes.ts` registers `POST /api/fs/write` and `POST /api/fs/create`: the workspace checks, missing parent folders, and the order of requests to one path.
 - `packages/web/server/lib/fs/exec-command.ts`: runs one command in a workspace directory for `POST /api/fs/exec`. The timeout always answers and closes both output pipes; it signals the command's process group on POSIX and attempts a tree kill on Windows, falling back to the shell alone.
 
@@ -41,7 +43,7 @@ On Windows the tree kill is best effort. When `taskkill.exe` cannot start, or ex
   - Registers all filesystem routes:
     - `GET /api/fs/home`
     - `POST /api/fs/mkdir`
-    - `GET /api/fs/read`
+    - `GET /api/fs/read` sends the file as UTF-8 text and names the encoding it read in the `X-File-Encoding` header: `utf-8`, `windows-1252`, or `unknown` (shown with replacement characters; the Files view opens it read-only).
     - `GET /api/fs/raw`
     - `GET /api/fs/stat`
     - `GET /api/fs/directory-stat`
@@ -53,10 +55,12 @@ On Windows the tree kill is best effort. When `taskkill.exe` cannot start, or ex
       Add project dialog uses it to show a link to an added project as added.
     - `POST /api/fs/preview`
     - `GET /api/fs/preview/:grant/:path(*)`
-    - `POST /api/fs/write` saves `{ path, content }` in place.
+    - `POST /api/fs/write` saves `{ path, content, encoding? }` in place, in the encoding the file has on disk; `encoding` is the one the client read the file in (`X-File-Encoding`). A missing file is created in that encoding, UTF-8 when none is given. A UTF-8 file that starts with a byte order mark keeps it when the saved text has none (see the decision on file encodings below). A file that is plain ASCII on disk takes the client's encoding, so a Windows-1252 file whose accents were all deleted and typed again stays Windows-1252. Refusals leave the file as it was: a character the encoding cannot store answers `422` with `reason: 'unencodable'`, `encoding` and `character`; a file of `unknown` encoding answers `422` with `reason: 'unknown-encoding'`; a file whose encoding on disk differs from the client's answers `409` with `reason: 'encoding-changed'`.
     - `POST /api/fs/create` creates the empty file `{ path }` for New File, with missing parent folders, and never replaces anything: an existing file, folder or link at that name answers `409` with `reason: 'already-exists'` and stays as it was. It checks that the entry itself lies in the workspace (canonical parent folder, final name not followed), unlike a save, which follows a link at the name to its target; a link pointing outside the workspace or nowhere is therefore a taken name, not a refusal. See the decision on New File below.
     - `POST /api/fs/upload`
     - `POST /api/fs/delete`
+    - `POST /api/fs/reverted-folders/check-restore` takes `{ files }` for the session directory. It checks repository-relative restore paths and answers `{ collision, paths }`. `collision` is the first path occupied by a non-empty directory or reached through a link, or `null`. On success `paths` contains absolute comparison keys for finding overlaps across sessions that share a checkout. An unavailable check fails the revert before any restore request. The web server and VS Code only check files for a verified local OpenCode; a configured loopback address alone can be a port forward.
+    - `POST /api/fs/reverted-folders/remove` takes `{ files, turns }` and answers `{ removed }`. `files` lists the paths OpenCode deleted, relative to the repository. `turns` lists `{ since, until }` for each reverted turn, with `until: null` for a running turn. Cleanup removes empty parents of deleted files and empty ignored or untracked directory trees below the project directory. The VS Code extension host shares both operations with the web server.
     - `POST /api/fs/rename` — renames or moves within one workspace root and
       never replaces an existing destination: it returns `409` with
       `reason: 'already-exists'`, except for a case-only rename where the
@@ -64,6 +68,7 @@ On Windows the tree kill is best effort. When `taskkill.exe` cannot start, or ex
       a file created in between can still be replaced. Moving a folder into
       itself or into one of its subfolders returns `400`; a missing source
       returns `404` with `reason: 'not-found'`.
+     - `GET /api/fs/reveal` reports the host's file manager for the project menu, or `null` when it cannot launch one. On macOS the server must be owned by the console user, on Windows it needs an interactive session, and on XDG desktops it needs a display and `xdg-open`.
      - `POST /api/fs/reveal`
      - `POST /api/fs/clone`
      - `POST /api/fs/exec`
@@ -98,7 +103,14 @@ On Windows the tree kill is best effort. When `taskkill.exe` cannot start, or ex
       repositories stay listed. The root's own `.git` is never reported: the client
       decides whether the root or a discovered repository is the one a
       surface works in. `node_modules`, `dist`, `build`, `.venv`, `target`
-      and `.next` are skipped. Symlinked directories are followed, each real
+      and `.next` are skipped, and so is every folder the closest
+      repository holding it ignores (the root when it is a repository, or a
+      discovered one), read once per repository with
+      `git ls-files --others --ignored --exclude-standard --directory`. A
+      folder that is no repository applies no ignore rules. All reads of
+      one request share one check-ignore timeout (2500 ms by default), so a
+      slow mount delays the answer by that much at most; a failed read, or
+      one past that time, hides nothing. Symlinked directories are followed, each real
       directory is walked once, and repositories are reported under the link
       path. `complete` is `false` when either pass left folders unread
       because the budget ran out, when a folder below the root could not be
@@ -144,6 +156,17 @@ the real `git` to finish that one read, about 250 ms in a 20,000-file checkout.
 `taskkill` would start one more process per stopped read, on a path that exists
 to start fewer. The Git service's untracked listing uses it because that listing
 can walk for a minute.
+
+### Why a file-link click checks the disk and not only the cached listing
+
+`/api/fs/find-by-name` answers file links from one cached `git ls-files` listing
+per folder (`workspace-file-names.ts`). Lookups during render use only that
+listing, so a reply full of paths starts at most one Git process per 30 s. Git
+still lists tracked files deleted from the working copy, and the cache misses
+files created since, so a click sends `live=true`: its matches are checked on
+disk, and when none exists the folder is listed again, unless that listing
+already started after the click. Only a file known to be gone is dropped. One
+that cannot be checked stays, and opening it reports the reason.
 
 ### Why workspace search reads ignored paths per repository
 
@@ -207,9 +230,10 @@ on the next search. The stderr pipe is read to the end, for the reason below.
 Both search and directory listing discard Git ignore-read stderr at spawn.
 They consume stdout for ignore matches. Never create an unread stderr pipe:
 Git diagnostics can fill it and block the child indefinitely, so repeated
-searches accumulate live Git processes. Both also kill a `check-ignore` child
-that has not exited within `OPENCHAMBER_GIT_CHECK_IGNORE_TIMEOUT_MS` (default
-2500 ms, `0` disables it) and continue with no ignored names.
+searches accumulate live Git processes. Both also kill a Git ignore read
+(`check-ignore`, or the `ls-files` of a name that reads as a pattern) that has
+not exited within `OPENCHAMBER_GIT_CHECK_IGNORE_TIMEOUT_MS` (default 2500 ms,
+`0` disables it) and continue without the answer it would have given.
 `git-process.test.js` exercises both
 paths with real OS pipes, twelve concurrent checks, and 2 MiB of diagnostics
 per child. Successful completion must preserve ignore filtering and reap all
@@ -241,6 +265,10 @@ twelve children. Workspace search applies the same timeout and fallback to its
 ### Why repository discovery hides linked worktrees of the root repository
 
 A linked worktree inside the project (`.worktrees/feature`, with a `.git` file pointing back into the root's `.git/worktrees`) is another checkout of the root repository, so listing it gave the Changes panel a second group for the same repository under another name, with its own branch and commit box. The walk compares common git directories (the `commondir` a linked worktree's git directory names) and drops a match together with its subtree, whose submodules are copies of the root's. The check runs on the server, where the `.git` file can be read, rather than in the client, which only sees paths. The rejected alternative is hiding every `.git` file: submodules use one too and are real repositories to commit in. A linked worktree of another repository, or one inside a project folder that is no repository, stays listed: there it is the only checkout the project shows.
+
+### Why repository discovery skips folders a repository ignores
+
+Clones that tools and scripts leave in an ignored folder (`tmp/`, caches, vendored checkouts) are no work of the project, yet each one with changes got its own group in the Changes panel. The maintainer called that a bug, so the walk asks each repository it enters for its ignored folders and does not walk into them; a nested repository's own ignore rules apply below it. The answer comes from one `ls-files --directory` per repository (46 ms on this repository with a 17 GB ignored `tmp/`), which collapses wholly ignored folders and leaves the walk's folder budget for the rest; per-folder `check-ignore` would start a process for every listed folder. The rejected alternative is listing ignored repositories too, for a parent repository that ignores child clones on purpose: rare, and the child is still one click away as a project of its own. A folder that is no repository has no ignore rules to apply, so a plain folder of projects keeps every repository.
 
 ### Why repository discovery reads the folders outside repositories first
 
@@ -290,7 +318,7 @@ specifiers, including the converted `../path-realpath-cache.ts` helper.
 ### Why download filenames retain an ASCII fallback
 
 RFC 5987 clients receive the encoded full name through `filename*`; older clients
-receive the same name with every non-ASCII character removed through `filename`.
+receive an ASCII `filename` without control characters, quotes or backslashes.
 The ASCII Unicode property expresses the original byte-range filter without a
 control-character regular expression.
 
@@ -333,13 +361,17 @@ The expiry timer releases output when no client reads it. A host can sleep past 
 
 Automatic Git path queries reuse the directory's environment variables without rerunning its environment command. Other exec commands may refresh that state while retaining the terminal's augmented PATH.
 
-### Why raw responses serve single ranges and not multipart bodies
+### Why raw and preview responses serve single ranges
 
 The media viewer's consumers request single spans, so multi-range headers receive the whole file without multipart machinery. Streaming keeps large recordings and PDFs out of server memory; empty files bypass range streams, files open before span headers commit, and response closure destroys the stream because `pipe()` alone can leave a paused source holding its file handle.
 
 ### Why text writes overwrite the file in place and not truncate it or rename a temporary file
 
 `/api/fs/write` saves files the user edits in the Files panel, so it writes the way an editor does: it opens the existing file, overwrites its bytes from the start, then truncates the old tail. A reader never sees the file empty, which is what the earlier `O_TRUNC` race broke. A same-directory temporary file renamed over the target was the previous design; it creates and renames entries in the folder, and watchers on the project (watchexec, dev servers) see that as a change of the folder itself, pass it through their extension filters and restart on every save. It also replaced the file with a new one, losing its mode (an executable script lost `+x`) and its hard links. A new file is created with `wx`, so a dangling link cannot create its target outside the workspace. Writes to one path run one after another inside the server, because two interleaved writes would let the later truncate pad or cut the other's bytes. The route also handles saves of one requested path in the order they arrived, path checks included: those checks take varying time, so without that a save could reach the write queue ahead of an earlier one, and the earlier content would end up on disk. The cost is that a reader in the middle of a write can see the new start with the old tail, and a crash or a full disk then leaves a partly written file, as in other editors; the Files panel keeps the draft and shows the save error, so saving again recovers it. The unchanged-content check runs inside the same queue, so it sees the result of every earlier save to that path. OpenChamber's own state files never go through this route and keep their atomic writers. Reads still retry an unexpectedly empty result when the preceding stat reports content, because other programs can truncate between stat and read. New uploads publish a flushed same-directory temporary file through a no-replace hard link so a racing destination remains intact.
+
+### Why a save keeps the file's encoding and not UTF-8
+
+A save that re-encodes a Windows-1252 file as UTF-8 rewrites every accented byte on lines the user never touched, and a file that was read with replacement characters loses those bytes for good. So the write reads the file again, detects its encoding the same way the read did, and encodes in it. Windows-1252 maps each byte it defines to one character and back, so untouched lines keep their bytes. Detection stays conservative: a file that is valid UTF-8 is always UTF-8, and Windows-1252 is rejected when the file has a byte Windows-1252 leaves undefined, a control byte other than tab, line breaks, form feed, end-of-file (`0x1A`) and escape, three non-ASCII letters in a row, which is how Cyrillic, Greek or Japanese text in a legacy code page reads as Windows-1252, or one of `£ ¥ ¯ ³ ¹ ¿` right after a letter, which is how the Polish letters `Ł Ą Ż ł ą ż` of Windows-1250 read (`za¿ó³æ`). Bytes would survive a save of such a file, but its text is shown wrong and its own letters cannot be typed, so it opens read-only. The cost is that a Windows-1252 file writing `m³` opens read-only too; Spanish `¿Qué` stays editable because the `¿` follows no letter. Such a file is `unknown`: shown, never written. The server detects on every write and compares with the encoding the client read the file in, refusing a mismatch: a file read while another program was writing it, or recoded on disk since, would otherwise have its decoded text written back in another encoding. A client that sends no encoding gets the detected one. The Files view's git change marks compare against `getFileDiff` in `../git/service.ts`, which decodes both sides with the same detection, so a Windows-1252 file shows no changed lines it does not have. The table is written here because Node's `TextDecoder` has no encoder for legacy code pages and the project adds no dependency for one. A UTF-8 byte order mark is the first character of the text `GET /api/fs/read` sends, and the browser drops a leading mark when it decodes the response (`Response.text()`), so the Files editor saves its text without the mark. The write therefore puts the mark back in front when the file on disk starts with one and the saved text does not; text that starts with U+FEFF is written as it is. The cost is that no save removes a file's mark, which the editor never shows anyway. Decoding the read with `ignoreBOM` in the client was the alternative: every reader of the files API would then get U+FEFF as the first character of its text.
 
 ### Why New File has its own route and not a flag on the save
 
@@ -363,11 +395,19 @@ Cross-built desktop apps require the target architecture's staged binary because
 
 ### Why bare-name lookups share a workspace listing and not one Git process per name
 
-Git startup and Windows untracked-file walks make repeated name lookups expensive, so concurrent requests share a short-lived workspace listing. A deadline and output-size cap bound the work and retained data; Git failure or a non-repository directory yields no match.
+Git startup and Windows untracked-file walks make repeated name lookups expensive, so concurrent requests share a short-lived workspace listing. A deadline and output-size cap bound the work and retained data. The route answers 500 when no listing succeeds: Git fails, the folder is not a repository, or the listing exceeds either limit. The click then shows "Couldn't open" and not "not found".
 
 ### Why Windows folder reveal uses the default handler and not Explorer selection
 
 Opening a folder through its default handler respects replacement file managers. File selection inside a folder remains Explorer-specific. `windows-shell-open.ts` runs both through PowerShell `Start-Process`, and the desktop app's project header button imports the same helper so every way to open a project folder lands in the same file manager.
+
+### Why Windows folder reveal restores a hidden Explorer window
+
+When Explorer already has a hidden window for a folder, ShellExecute routes the folder to that window without showing it, so clicking a folder link appears to do nothing. After `Start-Process`, `openWindowsFolder` looks in `Shell.Application.Windows()` for a hidden window that belongs to `explorer.exe` and shows the same folder, and calls `Shell.Application.Open(path)`, which shows that window again. Paths are compared decoded, so names with spaces or `#` match.
+
+The check runs only when the `Directory` and `Folder` registrations in `HKEY_CLASSES_ROOT` positively name Explorer: the default verb's whole command is the Windows `explorer.exe`, and its `DelegateExecute`, which Windows prefers over the command, is absent or the shell's own folder handler, which stock Windows registers next to the Explorer command (`STOCK_EXPLORER_DELEGATE_EXECUTE`). Stock Windows gives `Directory` the default verb `none` and no `open`, so `Folder` decides there. A command that only mentions `explorer.exe` can belong to a replacement such as Directory Opus, so any other or unreadable registration leaves the default launch alone.
+
+A failed `Start-Process` ends the script with a nonzero exit, and the caller reports it. Everything after a successful launch is best effort and exits 0, because the folder has already been handed to its handler.
 
 ### Why the Windows reveal path travels in an environment variable and not in the command text
 
@@ -390,12 +430,27 @@ The Git service validates a selected commit identity before planning or spawning
 - Workspace authorization accepts both the configured managed paths and their filesystem-confirmed canonical roots. Canonical lookup runs only when lexical workspace/managed-root checks fail. One failed managed-root lookup cannot reject an independently authorized root or worktree. Path comparisons remain case-sensitive on POSIX: distinct Linux directories named `chats` and `Chats` never become aliases through string folding. Shared UI keeps exact root membership for classification and directory cleanup.
 - Filesystem `EPERM`/`EACCES` failures use the stable `reason: "os-permission"` response marker. Workspace-boundary policy denials must not use that marker because a native folder picker cannot remediate them.
 - `GET /api/fs/directory-stat?path=...` uses one `stat` without listing contents or resolving project topology. It follows the same authenticated directory-discovery path policy as `/api/fs/list`, including targets outside the active workspace. A directory returns `{ isDirectory: true }`; `ENOENT` returns `not-found`, and a file or `ENOTDIR` returns `not-directory`. Permission and other failures remain distinct from a missing path. VS Code explicitly returns 501, so the shared client treats its probe as unknown.
-- HTML previews are untrusted content. `POST /api/fs/preview` (normal API auth, body `{ path }`, workspace resolved like any read) mints a grant `{ grant, expiresAt }` for one page. A page outside the workspace is asked for with `allowOutsideWorkspace=true`, as the editor reads it; its grant's base and read root are the page's own folder. `GET /api/fs/preview/<grant>/<absolute path>` serves the page and its files: the grant sits in the path, so the page's relative URLs carry it and no session credential appears in a URL the page can read. `core-routes.js` lets these GETs past API auth; the route itself rejects an unknown or expired grant with 403. A grant fixes the workspace base at mint time (the page's project, or the managed root it lives in) and lapses after ten idle minutes; every served file extends it. Every answer carries `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads`, so the page is an opaque-origin document even when opened in its own tab, and the Files view frame has no `allow-same-origin`. Embedding (images, stylesheets, classic scripts) works anywhere the grant's base allows. Reading bytes from script (`fetch`, fonts, module scripts) is a CORS request from origin `null`, answered with `Access-Control-Allow-Origin: null` only inside the grant's read root: the page's project, or for a page inside a managed root, the page's own folder. Other files under `~/.config/openchamber` stay unreadable to the page. Every HTML file served this way carries `preview-bridge.js` as the first script of its head, so the Files view can run its annotation overlay in the page: the bridge evaluates code posted by the frame's parent and posts the result back. It runs in the page's own sandbox, so it can do only what the page's scripts already can. The same tag first replaces `localStorage`, `sessionStorage` and `document.cookie`, which throw in an opaque origin, with in-memory storage and an empty cookie. It is inserted into the bytes after `<head>`, `<html>` or the doctype, never before the doctype, which would switch the page to quirks mode; UTF-16 pages go out unchanged.
+- HTML previews are untrusted content. Authenticated `POST /api/fs/preview` takes `{ path }` and returns `{ grant, expiresAt }`. The read root is the project, or the page's own folder for a managed base or a page opened outside the workspace with `allowOutsideWorkspace=true`. The grant expires after ten idle minutes.
+- `GET /api/fs/preview/<grant>/<absolute path>` needs no session. Relative URLs carry the grant. Every request, including embeds and inline reads, must stay under the grant's base and resolve inside its canonical read root. Other managed roots confer no access. A boundary violation or invalid grant returns 403. CORS alone cannot protect bytes from a client holding the URL.
+- Preview assets use the raw route's single-range stream under the preview sandbox and 100 MiB file limit. HTML always returns the full document because injecting the annotation bridge changes its byte offsets.
+- Preview files use `sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads` without `allow-same-origin`, even in a separate tab. `Access-Control-Allow-Origin: null` lets the opaque page fetch permitted assets. The first script in HTML is `preview-bridge.js`. It runs the parent's annotation code in that sandbox and substitutes in-memory storage and an empty cookie for APIs that throw on opaque origins. Injection follows the head, html or doctype anchor to preserve standards mode and skips UTF-16 pages.
+- Raw HTML and XHTML download as attachments. Raw HTML, XML, SVG and JavaScript responses carry `sandbox` and `nosniff` even for byte ranges. SVG stays embeddable as an image. Both routes retain the server's frame restrictions.
 - `GET /api/fs/raw` answers one `Range: bytes=…` span with `206`, `Content-Range` and a stream from disk (`byte-range.js` reduces the header to a span). Media elements send a span on every seek, and Chromium and WebKit refuse to seek without a `206`, so the viewer's audio and video players depend on this. A whole-file request streams from disk the same way, so a large PDF or recording never sits in server memory. The MIME table (`FILE_MIME_MAP`) is shared with `/api/fs/preview` and covers images, PDF, audio, video, fonts, CSV/TSV and Mermaid.
 - File read, raw and stat routes accept outside paths with `allowOutsideWorkspace=true` under the normal server authentication and OS permissions. They do not require a separate file grant. Legacy grant parameters are ignored. Workspace-scoped reads resolve symlinks after checking the requested path. Write, delete, rename and mkdir canonicalize the parent directory, and the existing target for write, before the boundary check, so a directory symlink inside the workspace cannot carry the operation outside it. Renaming or deleting a symlink acts on the link itself, not on its target.
 - Read, raw and stat preserve whitespace in absolute file targets. These paths are already resolved filenames; applying pasted-directory cleanup would read a different file. Relative and tilde inputs keep directory normalization, and workspace and symlink authorization remain unchanged.
 - `GET /api/fs/stat?optional=true` answers `{ path, exists: false }` without error logging for `ENOENT`, `ENOTDIR`, `EINVAL`, and `ENAMETOOLONG` from the target's `realpath` or `stat`. Chat-token probes can produce invalid paths or invalid ASAR names, so these expected misses stay quiet. Unexpected failures such as `EIO`, `EMFILE`, and internal errors still log and return `500`; OS permission errors remain `403`. Without `optional=true`, a missing path returns `404` and other non-permission failures log and return `500`. VS Code's local filesystem proxy is unchanged and retains its own error mapping.
 - If adding new `/api/fs/*` endpoints, add them in `routes.js` and extend this document.
 - `routes.js` and the sibling modules it imports load with Node built-ins only: `routes.test.js` imports a copy of them in a bare Node process without `node_modules`, the way a packaged desktop build once failed to load them. A new sibling module goes into that test's copy list and takes its value guards from `../shared/guards.js` rather than from a dependency.
+- `GET /api/fs/list?respectGitignore=true` and icon discovery leave out the entries `listIgnoredPathsWithin` in `../git/ignored-paths.ts` names, all reads of one folder within one time limit: each entry is checked against the ignore rules by its own name, and a tracked file or a folder that holds one stays listed. See *Why a name that reads as a pattern gets a second, literal check* in `../git/DOCUMENTATION.md`.
 - `GET /api/fs/list` may resolve symlinks with `realpath` to read directory contents, but the response `path` and each entry `path` must stay in the caller's requested path space (`path.join(requestedPath, name)`). Returning real paths breaks file-tree expansion for directories reached through workspace symlinks.
 - `POST /api/fs/upload` accepts one `application/octet-stream` body with `path` and optional `overwrite=true` query parameters. The body streams into a same-directory temp file with a 100 MiB default cap configurable through `OPENCHAMBER_FS_UPLOAD_MAX_BYTES`; failed and oversized uploads clean up that temp file. An oversized body is rejected with `413` carrying `reason: 'too-large'` and the effective `maxBytes`, so a client can name the limit it hit. A path that resolves outside the workspace is rejected with `403` carrying `reason: 'outside-workspace'`. New files commit through an atomic no-replace link, existing files return `409` unless overwrite is explicit, directory targets are rejected, and the destination parent resolves before writing so uploads cannot escape through workspace symlinks.
+
+### Why reverted folders are removed by creation time inside the reverted turns
+
+Git snapshots contain no empty folders. Cleanup uses the creation time of the folder and its descendants to remove only empty trees made during one of the reverted turns. One span from the first turn to the last would also remove folders created between turns. Parents of files OpenCode deleted only have to be newer than the first reverted turn: restoring and reverting again can recreate those parents after the turns ended. Parents of removed ignored or untracked folders still use the individual turn windows. Git lists candidates, and the project boundary, canonical paths, creation time support and walk budget limit the cleanup.
+
+An ignored folder can contain files the user added during the same turn, and Git cannot recover them. Cleanup keeps any tree containing a file or a symlink, and removes eligible empty trees with bottom-up `rmdir` so a file arriving after the walk stops its removal. Populated folders can still be deleted explicitly from Files or the editor.
+
+### Why the restore check precedes cleanup
+
+OpenCode may replace a directory when checking out a snapshot file, or remove it recursively if the selected path is absent from the snapshot. Both operations can destroy ignored files before cleanup runs. Check the current filesystem for every restore path before issuing any restore in the cascade. The check does not depend on Git's current ignore rules or on whether a path exists in the target tree.

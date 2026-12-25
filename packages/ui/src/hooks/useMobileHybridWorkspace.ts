@@ -1,21 +1,20 @@
 import React from 'react';
 import { WORK_STATUS_COLUMN_WIDTH } from '@/components/chat/work-status/useWorkStatusVisibility';
-import { hasReceivedPages, useReceivedPagesStore } from '@/components/chat/sharePages/received/receivedPagesStore';
-import { useRightSlotStore } from '@/components/layout/rightSlot';
+import { setChatCovered, useRightSlotStore } from '@/components/layout/rightSlot';
 import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigation';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
-import { phoneGuestPanelModes } from '@/lib/guests/phone';
-import { useGuestsStore } from '@/lib/guests/store';
+import { useOpenUntilSettled } from '@/hooks/useOpenUntilSettled';
+import { runAfterGuestPageLeave } from '@/lib/guests/page-dirty';
 import { useMobileChatInsets } from '@/lib/mobileChatInsets';
-import { connectMobileWorkspaceOpener, shownMobileWorkspaceTabs, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
-import { isPluginContextPanelMode } from '@/lib/surfaces/modes';
-import { afterDelay } from '@/lib/timing/afterDelay';
-import { getZoneView, isZoneShown, resolveZoneActiveTab } from '@/lib/workspace/zones';
+import { connectMobileWorkspaceOpener, type MobileWorkspaceRequest, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
+import type { ContextPanelMode } from '@/lib/surfaces/modes';
+import { canZoneExpand, isZoneShown, railDockOf, resolveZoneActiveTab, shownContextModes } from '@/lib/workspace/zones';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
 import { RAIL_WIDTH_PX, resolveHybridWorkspaceGeometry } from '@/apps/hybridWorkspaceGeometry';
 import type { MobileChangesCommitRequest } from '@/apps/mobileChangesCommitRequest';
 import {
+  contextModeForWorkspaceTab,
   normalizeWorkspaceDrawerOpen,
   resolveTopmostOpenContextZone,
   resolveWorkspaceOpenIntent,
@@ -34,19 +33,44 @@ const subscribeViewportWidth = (onStoreChange: () => void): (() => void) => {
 
 const readViewportWidth = (): number => globalThis.window?.innerWidth ?? 0;
 
+const showContextSurface = (directoryKey: string, mode: ContextPanelMode): void => {
+  const state = useUIStore.getState();
+  if (shownContextModes(state.contextPanelByDirectory[directoryKey], state.contextSurfaceZones).has(mode)) return;
+  state.openContextSurface(directoryKey, mode);
+};
+
+const showWorkspaceRequest = (directoryKey: string, request: MobileWorkspaceRequest): void => {
+  const state = useUIStore.getState();
+  if (request.tab === 'status') {
+    state.setWorkStatusPanelEnabled(true);
+  } else if (request.tab === 'changes') {
+    showContextSurface(directoryKey, 'git');
+  } else {
+    showContextSurface(directoryKey, contextModeForWorkspaceTab(request.tab));
+  }
+};
+
 export function useMobileHybridWorkspace({
   direction,
   sidebarWidth,
-  liveRightResizeWidth,
+  resizeWidth,
   legacyWorkspacePanelWidth,
+  runOverviewOpen,
+  openDrawer,
+  closeGuestPage,
+  closeSurface,
   setWorkspaceOpen,
   setWorkspaceTab,
   setChangesRequest,
 }: {
   direction: 'ltr' | 'rtl';
   sidebarWidth: number;
-  liveRightResizeWidth: number;
+  resizeWidth: number;
   legacyWorkspacePanelWidth: number;
+  runOverviewOpen: boolean;
+  openDrawer: () => void;
+  closeGuestPage: () => void;
+  closeSurface: () => void;
   setWorkspaceOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setWorkspaceTab: React.Dispatch<React.SetStateAction<MobileWorkspaceTab>>;
   setChangesRequest: React.Dispatch<React.SetStateAction<{ diff: MobileChangesInitialDiff } | { commit: MobileChangesCommitRequest } | null>>;
@@ -60,127 +84,102 @@ export function useMobileHybridWorkspace({
   const directoryKey = effectiveDirectory ? normalizeContextPanelDirectoryKey(effectiveDirectory) : '';
   const contextPanelState = useUIStore((state) => (directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined));
   const contextSurfaceZones = useUIStore((state) => state.contextSurfaceZones);
+  const rightZoneExpands = useUIStore((state) => state.expandedContextZone === 'right' && canZoneExpand(contextPanelState, state, 'right'));
   const workStatusReserved = useRightSlotStore((state) => state.workStatusReserved);
-  const chatCovered = useRightSlotStore((state) => state.chatCovered);
-  const contextEditorVisible = useUIStore((state) => state.contextEditorVisible);
-  const contextEditorTreeVisible = useUIStore((state) => state.contextEditorTreeVisible);
+  const workStatusBesidePanel = useRightSlotStore((state) => state.workStatusBesidePanel);
+  const railDock = railDockOf(contextSurfaceZones);
+  const railWidth = railDock === 'bottom' ? 0 : RAIL_WIDTH_PX;
 
-  const rightZoneView = contextPanelState ? getZoneView(contextPanelState, 'right') : null;
-  const activeContextTab = contextPanelState
-    ? resolveZoneActiveTab(contextPanelState, contextSurfaceZones, 'right')
-    : null;
-  const panelIsOpen = isHybridTablet && Boolean(rightZoneView?.isOpen && activeContextTab);
+  const panelIsOpen = isHybridTablet && isZoneShown(contextPanelState, contextSurfaceZones, 'right');
   const leftPanelIsOpen = isHybridTablet && isZoneShown(contextPanelState, contextSurfaceZones, 'left');
   const bottomPanelIsOpen = isHybridTablet && isZoneShown(contextPanelState, contextSurfaceZones, 'bottom');
   const anyContextPanelIsOpen = panelIsOpen || leftPanelIsOpen || bottomPanelIsOpen;
-  const hasOpenEditorFile = Boolean(contextPanelState?.tabs.some((tab) => tab.mode === 'file' && tab.targetPath));
-  const showsContextEditor = hasOpenEditorFile && (contextEditorVisible || !contextEditorTreeVisible);
-  const contextFileTreeOnly = activeContextTab?.mode === 'file' && !showsContextEditor;
-  const isExpandedHybridPanel = panelIsOpen && Boolean(rightZoneView?.expanded && !contextFileTreeOnly);
+  const isExpandedHybridPanel = panelIsOpen && rightZoneExpands;
+  const panelHeldOverChat = useOpenUntilSettled(isExpandedHybridPanel);
+  const panelCoversChat = isHybridTablet && panelHeldOverChat;
 
-  const [hybridPanelUnexpanding, setHybridPanelUnexpanding] = React.useState(false);
-  const wasExpandedHybridPanelRef = React.useRef(isExpandedHybridPanel);
-  React.useEffect(() => {
-    if (!isHybridTablet || isExpandedHybridPanel) {
-      setHybridPanelUnexpanding(false);
-    } else if (wasExpandedHybridPanelRef.current) {
-      setHybridPanelUnexpanding(true);
-    }
-    wasExpandedHybridPanelRef.current = isExpandedHybridPanel;
-  }, [isExpandedHybridPanel, isHybridTablet]);
-  React.useEffect(() => {
-    if (!hybridPanelUnexpanding) return undefined;
-    return afterDelay(350, () => setHybridPanelUnexpanding(false));
-  }, [hybridPanelUnexpanding]);
+  const chatCovered = isHybridTablet && runOverviewOpen;
+  React.useLayoutEffect(() => {
+    setChatCovered(chatCovered);
+    return () => setChatCovered(false);
+  }, [chatCovered]);
 
   const viewportWidth = React.useSyncExternalStore(subscribeViewportWidth, readViewportWidth, () => 0);
-
-  const hybridGeometry = resolveHybridWorkspaceGeometry({
+  const workStatusShown = workStatusReserved && !chatCovered && (!panelIsOpen || workStatusBesidePanel);
+  const { workspacePanelWidth, chatInsetEnd } = resolveHybridWorkspaceGeometry({
     isHybridTablet,
     panelIsOpen,
     isExpanded: isExpandedHybridPanel,
-    resizeWidth: liveRightResizeWidth,
+    resizeWidth,
     legacyWorkspacePanelWidth,
     viewportWidth,
     sidebarWidth,
-    workStatusReserved,
-    chatCovered,
-    workStatusColumnWidth: WORK_STATUS_COLUMN_WIDTH,
+    railWidth,
+    workStatusWidth: workStatusShown ? WORK_STATUS_COLUMN_WIDTH : 0,
   });
 
-  const contextPanelEmbeddedWidth = isHybridTablet && (panelIsOpen || (workStatusReserved && !chatCovered))
-    ? hybridGeometry.workspacePanelWidth
-    : liveRightResizeWidth;
-
   React.useEffect(() => {
-    const insetAtLogicalEnd = hybridGeometry.chatInsetEnd;
     useMobileChatInsets.setState({
-      left: direction === 'rtl' ? insetAtLogicalEnd : sidebarWidth,
-      right: direction === 'rtl' ? sidebarWidth : insetAtLogicalEnd,
+      left: direction === 'rtl' ? chatInsetEnd : sidebarWidth,
+      right: direction === 'rtl' ? sidebarWidth : chatInsetEnd,
     });
     return () => useMobileChatInsets.setState({ left: 0, right: 0 });
-  }, [direction, hybridGeometry.chatInsetEnd, sidebarWidth]);
+  }, [chatInsetEnd, direction, sidebarWidth]);
 
-  const pinExpandedPanelToLeftResize = React.useCallback((aside: HTMLElement | null, liveWidth: number) => {
-    if (!aside || !isExpandedHybridPanel) return;
-    const nextWidth = Math.max(0, (globalThis.window?.innerWidth ?? 0) - liveWidth - RAIL_WIDTH_PX);
-    aside.style.width = `${nextWidth}px`;
-    aside.style.minWidth = `${nextWidth}px`;
-    aside.style.maxWidth = `${nextWidth}px`;
-    aside.style.setProperty('--oc-ipad-sidebar-width', `${nextWidth}px`);
-  }, [isExpandedHybridPanel]);
+  const expandedWidthBesideSidebar = React.useCallback((liveSidebarWidth: number): number | null => (
+    isExpandedHybridPanel ? Math.max(0, readViewportWidth() - liveSidebarWidth - railWidth) : null
+  ), [isExpandedHybridPanel, railWidth]);
 
   const openContextSurface = useUIStore((state) => state.openContextSurface);
   const openContextPanelTab = useUIStore((state) => state.openContextPanelTab);
   const openContextDiff = useUIStore((state) => state.openContextDiff);
   const closeContextZone = useUIStore((state) => state.closeContextZone);
 
+  const dockedPanelIsOpen = railDock === 'bottom' ? bottomPanelIsOpen : panelIsOpen;
+  const dockedMode = contextPanelState
+    ? resolveZoneActiveTab(contextPanelState, contextSurfaceZones, railDock)?.mode
+    : undefined;
   const openWorkspace = React.useCallback(() => {
     const intent = resolveWorkspaceOpenIntent({
       isHybridTablet,
-      panelIsOpen,
+      panelIsOpen: dockedPanelIsOpen,
       directoryKey,
-      activeContextMode: activeContextTab?.mode,
+      activeContextMode: dockedMode,
     });
-    if (intent.type === 'none') return;
-    if (intent.type === 'context-panel') {
-      openContextSurface(intent.directoryKey, intent.mode);
-      return;
-    }
-
-    const { mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs } = useUIStore.getState();
-    const extensions = phoneGuestPanelModes(useGuestsStore.getState().guests);
-    const shown = shownMobileWorkspaceTabs(mobileWorkspaceTabOrder, mobileWorkspaceHiddenTabs, extensions);
-    const pagesShown = hasReceivedPages(useReceivedPagesStore.getState());
-    setWorkspaceTab((current) => (shown.some((id) => id === current) || (current === 'pages' && pagesShown) ? current : shown[0]));
-    setWorkspaceOpen(true);
-  }, [activeContextTab?.mode, directoryKey, isHybridTablet, openContextSurface, panelIsOpen, setWorkspaceOpen, setWorkspaceTab]);
+    if (intent.type === 'drawer') openDrawer();
+    else if (intent.type === 'context-panel') openContextSurface(intent.directoryKey, intent.mode);
+  }, [directoryKey, dockedMode, dockedPanelIsOpen, isHybridTablet, openContextSurface, openDrawer]);
 
   const openFilesSurface = React.useCallback(() => {
     if (isHybridTablet) {
-      if (directoryKey) openContextPanelTab(directoryKey, { mode: 'file' });
+      if (directoryKey) showContextSurface(directoryKey, 'file');
       return;
     }
     setChangesRequest(null);
     setWorkspaceTab('files');
     setWorkspaceOpen(true);
-  }, [directoryKey, isHybridTablet, openContextPanelTab, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
+  }, [directoryKey, isHybridTablet, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
 
   const openChangesSurface = React.useCallback((diff: MobileChangesInitialDiff | null = null) => {
     if (isHybridTablet) {
-      if (directoryKey) {
-        if (diff?.path) {
-          openContextDiff(directoryKey, diff.path, diff.staged);
-        } else {
-          openContextPanelTab(directoryKey, { mode: 'diff' });
-        }
-      }
+      if (!directoryKey) return;
+      if (diff?.path) openContextDiff(directoryKey, diff.path, diff.staged);
+      else openContextPanelTab(directoryKey, { mode: 'diff' });
       return;
     }
     setChangesRequest(diff ? { diff } : null);
     setWorkspaceTab('changes');
     setWorkspaceOpen(true);
   }, [directoryKey, isHybridTablet, openContextDiff, openContextPanelTab, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
+
+  const showWorkspaceTab = React.useCallback((tab: MobileWorkspaceTab) => {
+    if (isHybridTablet) {
+      if (directoryKey) showWorkspaceRequest(directoryKey, { tab });
+      return;
+    }
+    setWorkspaceTab(tab);
+    setWorkspaceOpen(true);
+  }, [directoryKey, isHybridTablet, setWorkspaceOpen, setWorkspaceTab]);
 
   const closeHybridPanel = React.useCallback(() => {
     if (!directoryKey) return;
@@ -201,48 +200,44 @@ export function useMobileHybridWorkspace({
 
   const hybridOpenerRef = React.useRef({ isHybridTablet, directoryKey });
   hybridOpenerRef.current = { isHybridTablet, directoryKey };
-  React.useEffect(() => connectMobileWorkspaceOpener((request) => {
-    useUIStore.getState().setOpenGuestPage(null);
-    const { isHybridTablet: hybrid, directoryKey: dirKey } = hybridOpenerRef.current;
-    if (hybrid) {
-      if (!dirKey) return;
-      if (request.tab === 'files') {
-        openContextPanelTab(dirKey, { mode: 'file' });
-      } else if (request.tab === 'changes') {
-        if (request.commit) openContextSurface(dirKey, 'git');
-        else openContextPanelTab(dirKey, { mode: 'diff' });
-      } else if (request.tab === 'status') {
-        openContextSurface(dirKey, 'git');
-      } else if (
-        request.tab === 'terminal'
-        || request.tab === 'notes'
-        || request.tab === 'pages'
-        || isPluginContextPanelMode(request.tab)
-      ) {
-        openContextPanelTab(dirKey, { mode: request.tab });
+  React.useEffect(() => {
+    let mounted = true;
+    const disconnect = connectMobileWorkspaceOpener((request, revalidate) => runAfterGuestPageLeave(() => {
+      if (!mounted) return false;
+      closeGuestPage();
+      if (request.tab !== 'changes' && request.closeSurface) closeSurface();
+      const { isHybridTablet: hybrid, directoryKey: hybridDirectoryKey } = hybridOpenerRef.current;
+      if (hybrid) {
+        if (!hybridDirectoryKey) return false;
+        showWorkspaceRequest(hybridDirectoryKey, request);
+        return true;
       }
-      return;
-    }
-    if (request.tab === 'changes' && request.commit) {
-      setChangesRequest({ commit: { scope: 'commit', directory: request.commit.directory } });
-    }
-    setWorkspaceTab(request.tab);
-    setWorkspaceOpen(true);
-  }), [openContextPanelTab, openContextSurface, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
+      if (request.tab === 'changes' && request.commit) setChangesRequest({ commit: { scope: 'commit', directory: request.commit.directory } });
+      setWorkspaceTab(request.tab);
+      setWorkspaceOpen(true);
+      return true;
+    }, revalidate));
+    return () => {
+      mounted = false;
+      disconnect();
+    };
+  }, [closeGuestPage, closeSurface, setChangesRequest, setWorkspaceOpen, setWorkspaceTab]);
 
   return {
     isHybridTablet,
+    railDock,
     panelIsOpen,
+    leftPanelIsOpen,
     anyContextPanelIsOpen,
     isExpandedHybridPanel,
-    hybridPanelUnexpanding,
-    setHybridPanelUnexpanding,
-    hybridGeometry,
-    contextPanelEmbeddedWidth,
-    pinExpandedPanelToLeftResize,
+    panelCoversChat,
+    chatCovered,
+    workspacePanelWidth,
+    expandedWidthBesideSidebar,
     openWorkspace,
     openFilesSurface,
     openChangesSurface,
+    showWorkspaceTab,
     closeHybridPanel,
     closeTopmostHybridPanel,
   };

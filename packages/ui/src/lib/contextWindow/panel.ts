@@ -6,6 +6,10 @@ import { generateUuid } from '@/lib/uuid';
 import { openDetachedGuestSurface, type GuestOpenSurfaceResult } from '@/lib/guests/open-surface';
 import type { AttachedFile } from '@/stores/types/sessionTypes';
 import { HostRequestError, resolveHostRequestErrorCode } from '@openchamber/sdk';
+import { setComposerFocusForwarder } from '@/components/chat/composer/editor/dom';
+import { isElectronShell } from '@/lib/desktop';
+import { setOwnerComposerForwarder } from './ownerComposer';
+import { contextWindowRuntimeKey } from './runtime';
 import { contextWindowOwnerId } from './role';
 import { setSharedFieldsListener } from './storage';
 import { contextWindowMessageSchema, openContextWindowChannel, type ContextWindowFollowState, type ContextWindowMessage } from './protocol';
@@ -44,7 +48,7 @@ const runRoutedAction = (action: RoutedContextAction, args: readonly unknown[]):
   // SAFETY: the owner posts the arguments of a call to this same action (routing.ts), copied by the channel's structured clone.
   const run = useUIStore.getState()[action] as (...values: readonly unknown[]) => void;
   try {
-    run(...args);
+    void Promise.resolve(run(...args)).catch((error) => console.warn(`[context-window] ${action} failed`, error));
   } catch (error) {
     console.warn(`[context-window] ${action} failed`, error);
   }
@@ -122,6 +126,9 @@ export const startContextWindowPanel = (): (() => void) => {
   openInOwner = sessionOpens.open;
   const localAddAttachedFile = useInputStore.getState().addAttachedFile;
   useInputStore.setState({ addAttachedFile: attachments.addAttachedFile });
+  setOwnerComposerForwarder((write) => post(write.kind === 'text'
+    ? { kind: 'pending-text', ownerId, text: write.text }
+    : { ...write, ownerId, runtimeKey: contextWindowRuntimeKey() }));
 
   let cancelClose: (() => void) | null = null;
   const ownerBack = () => {
@@ -178,6 +185,11 @@ export const startContextWindowPanel = (): (() => void) => {
   };
 
   post({ kind: 'panel-hello', ownerId });
+  setComposerFocusForwarder(() => {
+    if (!document.hasFocus()) return;
+    post({ kind: 'focus-composer', ownerId });
+    if (!isElectronShell()) window.opener?.focus();
+  });
   sendReturned = () => post({ kind: 'panel-returned', ownerId });
   setSharedFieldsListener((fields) => post({ kind: 'prefs', ownerId, fields }));
   const onPageHide = () => post({ kind: 'panel-gone', ownerId });
@@ -186,10 +198,12 @@ export const startContextWindowPanel = (): (() => void) => {
   return () => {
     sendReturned = null;
     openInOwner = null;
+    setComposerFocusForwarder(null);
     setSharedFieldsListener(null);
     ownerBack();
     window.removeEventListener('pagehide', onPageHide);
     useInputStore.setState({ addAttachedFile: localAddAttachedFile });
+    setOwnerComposerForwarder(null);
     channel.close();
   };
 };

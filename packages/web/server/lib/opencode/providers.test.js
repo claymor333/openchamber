@@ -31,6 +31,18 @@ describe('custom provider config persistence', () => {
     fs.rmSync(projectDir, { recursive: true, force: true });
   });
 
+  test('discovery works without static models and switching to manual clears it', () => {
+    writeJson(path.join(projectDir, '.opencode', 'opencode.json'), {});
+    const base = { name: 'Gateway', settings: { baseURL: 'https://example.com/v1' }, env: ['GW_KEY'] };
+    const discovery = { format: 'openrouter', path: '/catalog' };
+    const save = (fields) => upsertProviderConfig('gateway', { ...base, ...fields }, projectDir, 'project');
+    const { path: file } = save({ discovery, models: {} });
+    expect(getProviderSources('gateway', projectDir).config.discovery).toEqual(discovery);
+    expect(() => save({ discovery: { format: 'openai', path: '//other.example' }, models: {} })).toThrow();
+    save({ discovery: null, models: { m: { name: 'My model' } } });
+    expect(readJson(file).providers.gateway.discovery).toBeUndefined();
+  });
+
   test('validateCustomProviderConfig rejects invalid endpoint and credentials shape', () => {
     expect(validateCustomProviderConfig('Bad Id', {
       name: 'X',
@@ -178,6 +190,81 @@ describe('custom provider config persistence', () => {
     }
   });
 
+  test('a form save of a hand-written Gemini entry changes only the edited field', () => {
+    const configPath = path.join(projectDir, '.opencode', 'opencode.json');
+    const entry = {
+      name: 'Gemini Proxy',
+      package: '@opencode/ai/providers/google',
+      env: ['GEMINI_KEY'],
+      settings: { baseURL: 'https://gemini.example.com/v1beta' },
+      compatibility: { maxTokensField: 'max_tokens' },
+      models: {
+        pro: {
+          modelID: 'pro',
+          name: 'Pro',
+          releaseDate: '2026-01',
+          limit: { context: 1_000_000, output: 65_536 },
+          capabilities: { reasoning: { supported: true, effort: ['low', 'high'] }, tools: true, input: ['text'], output: ['text'] },
+          variants: [{ id: 'high', settings: { thinkingConfig: { thinkingLevel: 'high' } } }],
+          ownNote: 'kept',
+        },
+      },
+      ownNote: 'kept',
+    };
+    writeJson(configPath, { providers: { gemini: entry } });
+
+    const { config } = getProviderSources('gemini', projectDir);
+    const formSave = {
+      ...config,
+      models: { pro: { ...config.models.pro, limit: { context: 900_000, output: 65_536 } } },
+    };
+    upsertProviderConfig('gemini', formSave, projectDir, 'project');
+
+    const expected = structuredClone(entry);
+    expected.models.pro.limit.context = 900_000;
+    expect(readJson(configPath).providers.gemini).toEqual(expected);
+  });
+
+  test('a package outside the supported list is accepted only as the one the entry already stores', () => {
+    const configPath = path.join(projectDir, '.opencode', 'opencode.json');
+    const save = (providerId, packageName, scope = 'project') => upsertProviderConfig(providerId, {
+      name: 'Gemini Proxy',
+      package: packageName,
+      env: ['GEMINI_KEY'],
+      settings: { baseURL: 'https://gemini.example.com/v1beta' },
+      models: { pro: { name: 'Pro' } },
+    }, projectDir, scope);
+    writeJson(configPath, { providers: { gemini: {
+      name: 'Gemini Proxy',
+      package: '@opencode/ai/providers/google',
+      settings: { baseURL: 'https://gemini.example.com/v1beta' },
+      models: { pro: { name: 'Pro' } },
+    } } });
+
+    expect(() => save('fresh', '@opencode/ai/providers/google')).toThrow('@ai-sdk/openai');
+    expect(() => save('gemini', '@opencode/ai/providers/amazon-bedrock')).toThrow('@ai-sdk/openai');
+    expect(() => save('gemini', 'aisdk:@example/evil')).toThrow('@ai-sdk/openai');
+    expect(readJson(configPath).providers.fresh).toBeUndefined();
+    expect(readJson(configPath).providers.gemini.package).toBe('@opencode/ai/providers/google');
+
+    // Another file holding the entry does not vouch for the package in the file being written.
+    const customPath = path.join(projectDir, 'custom-opencode.json');
+    const previousEnv = process.env.OPENCODE_CONFIG;
+    process.env.OPENCODE_CONFIG = customPath;
+    try {
+      expect(() => save('gemini', '@opencode/ai/providers/google', 'custom')).toThrow('@ai-sdk/openai');
+      expect(fs.existsSync(customPath)).toBe(false);
+    } finally {
+      if (previousEnv === undefined) delete process.env.OPENCODE_CONFIG;
+      else process.env.OPENCODE_CONFIG = previousEnv;
+    }
+
+    save('gemini', '@opencode/ai/providers/google');
+    expect(readJson(configPath).providers.gemini.package).toBe('@opencode/ai/providers/google');
+    save('gemini', 'aisdk:@ai-sdk/openai');
+    expect(readJson(configPath).providers.gemini.package).toBe('aisdk:@ai-sdk/openai');
+  });
+
   test('upsertProviderConfig writes and round-trips project config', () => {
     const result = upsertProviderConfig('campus-llm', {
       name: 'Campus LLM',
@@ -266,6 +353,43 @@ describe('custom provider config persistence', () => {
     expect(written.disabled_providers).toEqual(['other']);
   });
 
+  test.each([true, false])('saving a legacy provider migrates setCacheKey=%s and keeps other settings', (setCacheKey) => {
+    const configPath = path.join(projectDir, '.opencode', 'opencode.json');
+    const baseURL = 'https://gateway.example.test/v1';
+    const form = { name: 'Gateway', package: 'aisdk:@ai-sdk/openai', env: ['GATEWAY_KEY'], settings: { baseURL }, models: { m: { name: 'M' } } };
+    writeJson(configPath, {
+      provider: {
+        gateway: { npm: '@ai-sdk/openai', options: { baseURL, timeout: 45_000, setCacheKey } },
+      },
+    });
+
+    upsertProviderConfig('gateway', form, projectDir, 'project');
+    const saved = readJson(configPath).providers.gateway;
+    expect(saved.package).toBe('aisdk:@ai-sdk/openai');
+    expect(saved.settings).toEqual({ baseURL, timeout: 45_000 });
+    expect(saved.compatibility).toEqual({ supportsPromptCacheKey: setCacheKey });
+    upsertProviderConfig('gateway', form, projectDir, 'project');
+    expect(readJson(configPath).providers.gateway).toEqual(saved);
+  });
+
+  test('saving a v2 provider removes an old leaked option and keeps explicit compatibility', () => {
+    const configPath = path.join(projectDir, '.opencode', 'opencode.json');
+    const baseURL = 'https://gateway.example.test/v1';
+    const compatibility = { supportsPromptCacheKey: false, requireReasoning: true };
+    writeJson(configPath, {
+      providers: {
+        gateway: { settings: { baseURL, setCacheKey: true }, compatibility },
+      },
+    });
+
+    upsertProviderConfig('gateway', {
+      name: 'Gateway', env: ['GATEWAY_KEY'], settings: { baseURL }, models: { m: { name: 'M' } },
+    }, projectDir, 'project');
+    const saved = readJson(configPath).providers.gateway;
+    expect(saved.settings).toEqual({ baseURL });
+    expect(saved.compatibility).toEqual(compatibility);
+  });
+
   test('upsertProviderConfig preserves unmanaged provider and model metadata', () => {
     const configPath = path.join(projectDir, '.opencode', 'opencode.json');
     writeJson(configPath, {
@@ -341,6 +465,38 @@ describe('custom provider config persistence', () => {
         added: { modelID: 'added', name: 'Added model' },
       },
     });
+  });
+
+  test('renaming a model key carries its hidden fields and leaves a sibling on the same provider model alone', () => {
+    const configPath = path.join(projectDir, '.opencode', 'opencode.json');
+    const sibling = { modelID: 'chat', name: 'Fast', limit: { context: 32000, input: 28000 } };
+    const provider = { name: 'Campus LLM', env: ['CAMPUS_KEY'], settings: { baseURL: 'https://llm.example.edu/v1' } };
+    const high = {
+      modelID: 'chat', name: 'High', settings: { effort: 'high' }, releaseDate: '2026-01-01',
+      limit: { context: 16000, output: 4000, input: 12000 },
+    };
+    writeJson(configPath, { providers: { campus: { ...provider, models: { high, fast: sibling } } } });
+    const save = (models) => {
+      upsertProviderConfig('campus', { ...provider, models }, projectDir, 'project');
+      return readJson(configPath).providers.campus.models;
+    };
+    const fast = { modelID: 'chat', name: 'Fast', limit: { context: 32000 } };
+    const renamed = { ...high, limit: { output: 8000, input: 12000 } };
+
+    const rename = {
+      deep: { modelID: 'chat', name: 'High', renamedFrom: 'high', limit: { context: null, output: 8000 } },
+      fast,
+    };
+    expect(save(rename)).toEqual({ deep: renamed, fast: sibling });
+    // The same save again, as after a failed key write: the old key is already gone.
+    expect(save(rename)).toEqual({ deep: renamed, fast: sibling });
+
+    // A new model that takes the key the renamed one left inherits nothing from it.
+    expect(save({
+      deeper: { modelID: 'chat', name: 'High', renamedFrom: 'deep' },
+      deep: { modelID: 'deep', name: 'New' },
+      fast,
+    })).toEqual({ deeper: renamed, deep: { modelID: 'deep', name: 'New' }, fast: sibling });
   });
 
   test('renaming a provider keeps canonical and model compatibility', () => {
@@ -587,6 +743,116 @@ describe('custom provider config persistence', () => {
       flare: { modelID: 'flare', name: 'Flare', type: 'chat' },
       judge: { modelID: 'judge', name: 'Judge', type: 'decision' },
     });
+  });
+
+  test('assigns the OpenAI-compatible image package to OpenAI-protocol image models and clears it when switched back to chat', () => {
+    const configPath = path.join(projectDir, '.opencode', 'opencode.json');
+    upsertProviderConfig('wawa', {
+      name: 'Wawa',
+      package: 'aisdk:@ai-sdk/openai-compatible',
+      env: ['WAWA_KEY'],
+      settings: { baseURL: 'https://wawa.example.com/v1' },
+      models: {
+        paint: { name: 'Paint', type: 'image' },
+        chat: { name: 'Chat' },
+      },
+    }, projectDir, 'project');
+
+    expect(readJson(configPath).providers.wawa.models).toEqual({
+      paint: {
+        modelID: 'paint',
+        name: 'Paint',
+        type: 'image',
+        package: '@opencode/ai/providers/openai-compatible/images',
+      },
+      chat: { modelID: 'chat', name: 'Chat' },
+    });
+
+    upsertProviderConfig('wawa', {
+      name: 'Wawa',
+      package: 'aisdk:@ai-sdk/openai-compatible',
+      env: ['WAWA_KEY'],
+      settings: { baseURL: 'https://wawa.example.com/v1' },
+      models: {
+        paint: { name: 'Paint', type: 'chat' },
+        chat: { name: 'Chat' },
+      },
+    }, projectDir, 'project');
+
+    expect(readJson(configPath).providers.wawa.models.paint).toEqual({
+      modelID: 'paint',
+      name: 'Paint',
+      type: 'chat',
+    });
+
+    writeJson(configPath, {
+      providers: {
+        wawa: {
+          name: 'Wawa',
+          package: 'aisdk:@ai-sdk/openai-compatible',
+          env: ['WAWA_KEY'],
+          settings: { baseURL: 'https://wawa.example.com/v1' },
+          models: {
+            customImg: { modelID: 'customImg', name: 'Custom Image', type: 'image', package: '@opencode/ai/providers/openrouter/images' },
+          },
+        },
+      },
+    });
+
+    upsertProviderConfig('wawa', {
+      name: 'Wawa',
+      package: 'aisdk:@ai-sdk/openai-compatible',
+      env: ['WAWA_KEY'],
+      settings: { baseURL: 'https://wawa.example.com/v1' },
+      models: {
+        customImg: { name: 'Custom Image Renamed', type: 'image' },
+      },
+    }, projectDir, 'project');
+
+    expect(readJson(configPath).providers.wawa.models.customImg).toEqual({
+      modelID: 'customImg',
+      name: 'Custom Image Renamed',
+      type: 'image',
+      package: '@opencode/ai/providers/openrouter/images',
+    });
+
+    upsertProviderConfig('claude-gw', {
+      name: 'Claude Gateway',
+      package: 'aisdk:@ai-sdk/anthropic',
+      env: ['CLAUDE_KEY'],
+      settings: { baseURL: 'https://claude.example.com/v1' },
+      models: { paint: { name: 'Paint', type: 'image' } },
+    }, projectDir, 'project');
+
+    expect(readJson(configPath).providers['claude-gw'].models.paint).toEqual({
+      modelID: 'paint',
+      name: 'Paint',
+      type: 'image',
+    });
+  });
+
+  test('switching a provider to Anthropic Messages removes only the default image package', () => {
+    const configPath = path.join(projectDir, '.opencode', 'opencode.json');
+    const save = (packageName) => upsertProviderConfig('wawa', {
+      name: 'Wawa',
+      package: packageName,
+      env: ['WAWA_KEY'],
+      settings: { baseURL: 'https://wawa.example.com/v1' },
+      models: { paint: { name: 'Paint', type: 'image' }, custom: { name: 'Custom', type: 'image' } },
+    }, projectDir, 'project');
+    const savedPackages = () => {
+      const { paint, custom } = readJson(configPath).providers.wawa.models;
+      return { paint: paint.package, custom: custom.package };
+    };
+    const customPackage = '@opencode/ai/providers/openrouter/images';
+    const defaultPackage = '@opencode/ai/providers/openai-compatible/images';
+    writeJson(configPath, { providers: { wawa: { models: { custom: { package: customPackage } } } } });
+
+    save('aisdk:@ai-sdk/openai');
+    expect(savedPackages()).toEqual({ paint: defaultPackage, custom: customPackage });
+
+    save('aisdk:@ai-sdk/anthropic');
+    expect(savedPackages()).toEqual({ paint: undefined, custom: customPackage });
   });
 
   test('accepts a native v2 payload and keeps the entry in providers', () => {

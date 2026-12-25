@@ -7,6 +7,7 @@ import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useComposerDraftTarget } from '@/hooks/useComposerAddress';
 import { useInlineCommentDraftStore } from '@/stores/useInlineCommentDraftStore';
 import { focusChatInput } from '@/components/chat/composer/editor/dom';
+import { rangeWithinContainer } from '@/components/chat/message/selectionOwner';
 import { collectSelectionOverlayRects } from '@/lib/selectionOverlayRects';
 import { getTypeToCommentText } from '@/lib/typeToComment';
 import { InlineCommentInput } from './InlineCommentInput';
@@ -30,6 +31,7 @@ export function FilePreviewCommentMenu({ containerRef, filePath, fileContent }: 
   const [commentMode, setCommentMode] = React.useState(false);
   const [initialCommentText, setInitialCommentText] = React.useState('');
   const commentModeRef = React.useRef(false);
+  const hasCommentTextRef = React.useRef(false);
   const menuRef = React.useRef<HTMLDivElement>(null);
   const selectionRangeRef = React.useRef<Range | null>(null);
   const [highlightRects, setHighlightRects] = React.useState<DOMRect[] | null>(null);
@@ -39,6 +41,7 @@ export function FilePreviewCommentMenu({ containerRef, filePath, fileContent }: 
     setSelectedText('');
     setCommentMode(false);
     commentModeRef.current = false;
+    hasCommentTextRef.current = false;
     selectionRangeRef.current = null;
     setHighlightRects(null);
   }, []);
@@ -50,13 +53,13 @@ export function FilePreviewCommentMenu({ containerRef, filePath, fileContent }: 
     const handleSelectionChange = () => {
       if (commentModeRef.current) return;
       const selection = window.getSelection();
-      const text = selection?.toString().trim() ?? '';
-      if (!selection || !text || selection.rangeCount === 0) {
+      if (!selection || selection.rangeCount === 0) {
         hide();
         return;
       }
-      const range = selection.getRangeAt(0);
-      if (!container.contains(range.commonAncestorContainer)) {
+      const range = rangeWithinContainer(container, selection.getRangeAt(0));
+      const text = range?.toString().trim() ?? '';
+      if (!range || !text) {
         hide();
         return;
       }
@@ -70,7 +73,7 @@ export function FilePreviewCommentMenu({ containerRef, filePath, fileContent }: 
       // SAFETY: a pointer event target inside the document is always a Node;
       // `contains` only needs that.
       if (menuRef.current?.contains(event.target as Node)) return;
-      if (commentModeRef.current) {
+      if (commentModeRef.current && !hasCommentTextRef.current) {
         hide();
       }
     };
@@ -146,6 +149,7 @@ export function FilePreviewCommentMenu({ containerRef, filePath, fileContent }: 
   const openComment = React.useCallback((initialText: string) => {
     if (!selectedText) return;
     setInitialCommentText(initialText);
+    hasCommentTextRef.current = initialText.trim().length > 0;
     setCommentMode(true);
     commentModeRef.current = true;
     updateHighlightRects();
@@ -211,6 +215,7 @@ export function FilePreviewCommentMenu({ containerRef, filePath, fileContent }: 
   const commentInput = (
     <InlineCommentInput
       initialText={initialCommentText}
+      onTextChange={(text) => { hasCommentTextRef.current = text.trim().length > 0; }}
       fileLabel={filePath}
       lineRange={lineRange ? { start: lineRange.start, end: lineRange.end } : undefined}
       onSave={saveComment}

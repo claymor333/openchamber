@@ -5,28 +5,36 @@ import { turnMessageState } from '../../../timeline/turnMessageRows';
 import { el, syncAttribute, syncClass } from '../dom';
 import type { NativeContext, NativeView } from '../types';
 import { createNativeAssistantMessage, type AssistantMessageInput } from '../assistant/assistantMessage';
-import { assistantRowInput, foldActivityOf, turnAssistantInputs } from '../assistant/assistantRowInput';
+import { assistantRowInput } from '../assistant/assistantRowInput';
 import { createNativeUserMessage, type NativeUserMessage } from '../user/userMessage';
+import { groupAllKey } from '../../../lib/turns/timelineRows';
 import { EarlierLinesView, GroupLineView, TurnLineView } from './lines';
 import { TimelineNoticeView, isNoticeEntry } from './timelineNotice';
 import { TurnFoldView } from './turnFold';
 import { TurnItemView } from './turnItem';
-import { TurnPagesView } from './turnPages';
 
 const INDENT_PX = 20;
 const LINE_OFFSET_PX = 8;
 
-const nestedRow = (depth: number) => {
+const nestedRow = (depth: number, onLineClick: (level: number) => void) => {
     const outer = el('div', 'relative w-full');
     if (depth > 0) {
-        const overlay = el('div', 'pointer-events-none absolute inset-0', { 'aria-hidden': 'true' });
+        const overlay = el('div', 'pointer-events-none absolute inset-0 z-10', { 'aria-hidden': 'true' });
         const column = el('div', 'chat-message-column h-full');
         const lines = el('div', 'relative h-full');
         for (let level = 0; level < depth; level += 1) {
+            const target = el('span', 'pointer-events-auto absolute inset-y-0 cursor-pointer');
+            target.style.insetInlineStart = `${level * INDENT_PX + LINE_OFFSET_PX - 6}px`;
+            target.style.width = '12px';
+            target.addEventListener('click', (event) => {
+                event.stopPropagation();
+                onLineClick(level);
+            });
             const line = el('span', 'absolute inset-y-0 w-px');
-            line.style.insetInlineStart = `${level * INDENT_PX + LINE_OFFSET_PX}px`;
+            line.style.insetInlineStart = '6px';
             line.style.backgroundColor = 'var(--tools-border)';
-            lines.appendChild(line);
+            target.appendChild(line);
+            lines.appendChild(target);
         }
         column.appendChild(lines);
         overlay.appendChild(column);
@@ -46,7 +54,6 @@ type Content =
     | { kind: 'assistant'; view: NativeView<AssistantMessageInput> }
     | { kind: 'user'; view: NativeUserMessage }
     | { kind: 'fold'; view: TurnFoldView }
-    | { kind: 'pages'; view: TurnPagesView }
     | { kind: 'notice'; view: TimelineNoticeView };
 
 export class RowView {
@@ -54,6 +61,11 @@ export class RowView {
     private inner: HTMLDivElement | null = null;
     private wrapper: HTMLDivElement | null = null;
     private content: Content | null = null;
+    private lastLiveKey: string | null = null;
+    private lastLiveMessage: ChatMessageEntry | null = null;
+    private lastLiveParts: ChatMessageEntry['parts'] | null = null;
+    private lastLiveActiveId: string | null = null;
+    private lastLivePhase: TimelineRowContextValue['activeStreamingPhase'] = null;
 
     constructor(private readonly element: HTMLElement, private row: RenderRow, private env: TimelineRowContextValue, private context: NativeContext) {
         this.render(this.entry());
@@ -63,11 +75,36 @@ export class RowView {
         this.row = row;
         this.env = env;
         this.context = context;
+        this.lastLiveKey = null;
         this.render(this.entry());
     }
 
-    refreshLive(): void {
-        if (this.isLive()) this.render(this.entry());
+    refreshLive(): boolean {
+        if (!this.isLive()) return false;
+        const { row } = this;
+        if (row.kind === 'turn-head' || row.kind === 'turn-line' || row.kind === 'earlier-lines') return false;
+        const entry = this.entry();
+        if (row.kind === 'turn-message' && entry.kind === 'turn') {
+            const activeId = this.env.activeStreamingMessageId;
+            const phase = this.env.activeStreamingPhase;
+            const message = turnMessageState(entry.turn, activeId).assistantById.get(row.messageId) ?? null;
+            if (
+                this.lastLiveKey === row.key
+                && message === this.lastLiveMessage
+                && (message?.parts ?? null) === this.lastLiveParts
+                && activeId === this.lastLiveActiveId
+                && phase === this.lastLivePhase
+            ) {
+                return false;
+            }
+            this.lastLiveKey = row.key;
+            this.lastLiveMessage = message;
+            this.lastLiveParts = message?.parts ?? null;
+            this.lastLiveActiveId = activeId;
+            this.lastLivePhase = phase;
+        }
+        this.render(entry);
+        return true;
     }
 
     private isLive(): boolean {
@@ -113,7 +150,14 @@ export class RowView {
             return;
         }
         if (row.kind === 'turn-group') {
-            const input = { turn: entry.turn, parts: row.parts, open: row.open, onToggle: toggleRow };
+            const { more } = row;
+            const input = {
+                turn: entry.turn,
+                parts: row.parts,
+                open: row.open,
+                onToggle: () => this.env.onToggleTurnActivity(row.key, { open: !row.open }),
+                more: more ? { ...more, onToggle: () => this.env.onToggleTurnActivity(groupAllKey(row.key), { open: !more.open }) } : null,
+            };
             if (this.content?.kind === 'group') this.content.view.update(input, this.context);
             else this.setContent({ kind: 'group', view: new GroupLineView(input, this.context) });
             return;
@@ -136,30 +180,15 @@ export class RowView {
             else this.setContent({ kind: 'head', view: new TurnItemView(input, this.context) });
             return;
         }
-        const { messageInputs, shownPartStreamPhase } = turnAssistantInputs(entry, this.env, live);
         if (row.kind === 'turn-fold') {
             const { turn } = entry;
-            const expansion = this.env.turnExpansion.get(turn.turnId);
             const input = {
-                turn, expanded: expansion === true, closed: expansion === false,
-                hasLaterAssistant: entry.hasLaterAssistant === true, finalMessageId: row.finalMessageId,
-                onToggle: () => this.env.onToggleTurnActivity(turn.turnId), messageInputs, shownPartStreamPhase,
+                turn, expanded: this.env.turnExpansion.get(turn.turnId) === true, hiddenItems: row.hiddenItems, live: row.live === true,
+                onToggle: (event: MouseEvent) => this.env.onToggleTurnActivity(turn.turnId, event.altKey ? { deep: true } : undefined),
             };
             if (this.content?.kind === 'fold') this.content.view.update(input, this.context);
             else this.setContent({ kind: 'fold', view: new TurnFoldView(input, this.context) });
             return;
-        }
-        const { pages } = foldActivityOf(entry.turn);
-        if (pages.length === 0) {
-            this.clearContent();
-            return;
-        }
-        const input = { pages, shownPartStreamPhase };
-        if (this.content?.kind === 'pages') this.content.view.update(input, this.context);
-        else {
-            const view = new TurnPagesView();
-            view.update(input, this.context);
-            this.setContent({ kind: 'pages', view });
         }
     }
 
@@ -228,7 +257,11 @@ export class RowView {
             this.element.replaceChildren(...(native ? [native] : []));
             return;
         }
-        const { outer, inner } = nestedRow(depth);
+        const { outer, inner } = nestedRow(depth, (level) => {
+            if (this.row.kind === 'ungrouped') return;
+            const key = this.row.lineKeys?.[level];
+            if (key) this.env.onToggleTurnActivity(key, { open: false });
+        });
         this.depth = depth;
         this.inner = inner;
         this.wrapper = wrapped ? el('div', 'relative w-full') : null;

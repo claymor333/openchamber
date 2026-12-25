@@ -10,6 +10,19 @@ export const buildSessionDeepLinkUrl = (sessionId: string | undefined, messageId
   return messageId ? `${session}&message=${encodeURIComponent(messageId)}` : session;
 };
 
+const PANEL_QUESTION_PAGE = /^workflow:panel:([^:]+):/;
+
+export const workflowRunOfQuestion = (sessionId: string | undefined, askId: string | null) => (
+  !sessionId && askId ? PANEL_QUESTION_PAGE.exec(askId)?.[1] : undefined
+);
+
+export const buildQuestionDeepLinkUrl = (sessionId: string | undefined, askId: string | null, directory?: string | undefined) => {
+  const runId = askId ? PANEL_QUESTION_PAGE.exec(askId)?.[1] : undefined;
+  if (!sessionId && runId && directory) return `/?workflowRun=${encodeURIComponent(runId)}&workflowDir=${encodeURIComponent(directory)}`;
+  const url = buildSessionDeepLinkUrl(sessionId);
+  return sessionId && runId ? `${url}&workflowRun=${encodeURIComponent(runId)}` : url;
+};
+
 const messageTargetOf = (info: { id?: unknown } | null | undefined): string | undefined => (
   isString(info?.id) ? info.id : undefined
 );
@@ -28,6 +41,7 @@ export const resolveReplyTarget = async (info: { id?: unknown } | null | undefin
 export const createTurnReplies = (limit: number) => {
   const replyBySession = new Map<string, string>();
   return {
+    peek: (sessionId: string) => replyBySession.get(sessionId),
     remember(sessionId: string, messageId: string) {
       if (!sessionId) return;
       replyBySession.delete(sessionId);

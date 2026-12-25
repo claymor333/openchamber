@@ -5,11 +5,12 @@ vi.mock('@openchamber/ui/lib/runtime-auth', () => ({
   getRuntimeExtraHeadersSync: vi.fn(() => ({})),
   refreshLocalRuntimeUrlAuthToken: vi.fn(() => Promise.resolve()),
   refreshRuntimeUrlAuthToken: vi.fn(() => Promise.resolve()),
+  setRuntimeAuthEndpoint: vi.fn(),
   setRuntimeBearerToken: vi.fn(),
   setRuntimeExtraHeaders: vi.fn(),
 }));
 vi.mock('@openchamber/ui/lib/runtime-fetch', () => ({ installRuntimeFetchBridge: vi.fn() }));
-const runtimeChangeSubscribers: Array<(detail: { runtimeKey: string }) => void> = [];
+const runtimeChangeSubscribers: Array<(detail: { runtimeKey: string; privateRelay?: boolean }) => void> = [];
 vi.mock('@openchamber/ui/lib/runtime-switch', () => ({
   getRuntimeApiBaseUrl: vi.fn(() => ''),
   getRuntimeKey: vi.fn(() => 'local'),
@@ -25,6 +26,7 @@ vi.mock('@openchamber/ui/lib/runtime-url', () => ({ configureRuntimeUrlResolver:
 vi.mock('@openchamber/ui/lib/opencode/client', () => ({ opencodeClient: { reconnectToRuntimeBaseUrl: vi.fn() } }));
 vi.mock('./api', () => ({ createWebAPIs: vi.fn() }));
 
+import { refreshRuntimeUrlAuthToken, setRuntimeAuthEndpoint } from '@openchamber/ui/lib/runtime-auth';
 import { initializeRuntimeEndpoint } from '@openchamber/ui/lib/runtime-switch';
 import { restoreDesktopRelayRuntime } from '@openchamber/ui/lib/desktopRelayRestore';
 import { createConfiguredWebAPIs, readRuntimeBootstrapConfig } from './runtimeConfig';
@@ -77,6 +79,7 @@ describe('readRuntimeBootstrapConfig', () => {
       runtimeHeaders: { 'x-openchamber-relay': 'relay-value' },
       relayHostId: 'remote-host',
       explicitRuntime: false,
+      runtimeKey: '',
     });
   });
 
@@ -95,6 +98,7 @@ describe('readRuntimeBootstrapConfig', () => {
       runtimeHeaders: undefined,
       relayHostId: '',
       explicitRuntime: false,
+      runtimeKey: '',
     });
   });
 });
@@ -133,16 +137,26 @@ describe('createConfiguredWebAPIs', () => {
     expect(restoreDesktopRelayRuntime).not.toHaveBeenCalled();
   });
 
-  test('a relay-capable explicit window still restores through its injected host id', () => {
+  test('a relay-capable explicit window still restores through its injected host id without refreshing URL auth against local', () => {
     const current = makeWindow();
     current.__OPENCHAMBER_API_BASE_URL__ = 'http://127.0.0.1:3901';
     current.__OPENCHAMBER_LOCAL_ORIGIN__ = 'http://127.0.0.1:3901';
+    current.__OPENCHAMBER_CLIENT_TOKEN__ = 'paired-secret';
+    current.__OPENCHAMBER_RUNTIME_HEADERS__ = { 'X-Paired': 'secret' };
     current.__OPENCHAMBER_RELAY_HOST_ID__ = 'relay-host';
     current.__OPENCHAMBER_EXPLICIT_RUNTIME__ = true;
     installWindow(current);
 
     createConfiguredWebAPIs();
 
+    expect(setRuntimeAuthEndpoint).toHaveBeenCalledWith({
+      apiBaseUrl: '',
+      clientToken: '',
+      requestHeaders: {},
+      runtimeChanged: false,
+      relayPending: true,
+    });
+    expect(refreshRuntimeUrlAuthToken).not.toHaveBeenCalled();
     expect(restoreDesktopRelayRuntime).toHaveBeenCalledWith('relay-host', { reconnectActive: true });
   });
 
@@ -157,7 +171,36 @@ describe('createConfiguredWebAPIs', () => {
     expect(restoreDesktopRelayRuntime).toHaveBeenCalledWith();
   });
 
-  test('reports the runtime key to the desktop shell at boot and on switch', async () => {
+  test('rehydrates the window-specific runtime identity with its endpoint', () => {
+    const current = makeWindow();
+    current.__OPENCHAMBER_API_BASE_URL__ = 'https://old.example';
+    current.__OPENCHAMBER_RUNTIME_KEY__ = 'host:old';
+    current.__OPENCHAMBER_RUNTIME_HEADERS__ = { 'X-Old': 'old-secret' };
+    current.__OPENCHAMBER_WINDOW_RUNTIME__ = {
+      apiBaseUrl: 'https://switched.example/prefix',
+      clientToken: '',
+      requestHeaders: {},
+      localOrigin: '',
+      relayHostId: '',
+      runtimeKey: 'host:switched',
+      explicitRuntime: true,
+    };
+    installWindow(current);
+
+    createConfiguredWebAPIs();
+
+    expect(initializeRuntimeEndpoint).toHaveBeenCalledWith({
+      apiBaseUrl: 'https://switched.example/prefix',
+      runtimeKey: 'host:switched',
+    });
+    // Naming the endpoint is what stops the fallback to the injected headers of the old server.
+    expect(setRuntimeAuthEndpoint).toHaveBeenCalledWith({
+      apiBaseUrl: 'https://switched.example/prefix', clientToken: '', requestHeaders: {}, runtimeChanged: false,
+    });
+    expect(restoreDesktopRelayRuntime).not.toHaveBeenCalled();
+  });
+
+  test('reports the runtime key and transport to the desktop shell', () => {
     const invoke = vi.fn(() => Promise.resolve());
     const current = makeWindow();
     current.__OPENCHAMBER_API_BASE_URL__ = 'http://127.0.0.1:3901';
@@ -167,11 +210,11 @@ describe('createConfiguredWebAPIs', () => {
 
     createConfiguredWebAPIs();
 
-    expect(invoke).toHaveBeenCalledWith('desktop_set_window_runtime_key', { runtimeKey: 'local' });
-    runtimeChangeSubscribers.at(-1)?.({ runtimeKey: 'host:abc123' });
-    await vi.waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith('desktop_set_window_runtime_key', { runtimeKey: 'host:abc123' });
-    });
+    expect(invoke).toHaveBeenCalledWith('desktop_set_window_runtime_key', { runtimeKey: 'local', privateRelay: false });
+    runtimeChangeSubscribers.at(-1)?.({ runtimeKey: 'host:abc123', privateRelay: true });
+    expect(invoke).toHaveBeenLastCalledWith('desktop_set_window_runtime_key', { runtimeKey: 'host:abc123', privateRelay: true });
+    runtimeChangeSubscribers.at(-1)?.({ runtimeKey: 'host:abc123', privateRelay: false });
+    expect(invoke).toHaveBeenLastCalledWith('desktop_set_window_runtime_key', { runtimeKey: 'host:abc123', privateRelay: false });
   });
 
   test('skips the runtime key report when the desktop bridge is absent', () => {

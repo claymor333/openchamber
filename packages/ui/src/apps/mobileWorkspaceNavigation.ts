@@ -1,3 +1,4 @@
+import type { MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextPanelMode } from '@/lib/surfaces/modes';
 import type { ContextZone } from '@/lib/workspace/zones';
 
@@ -21,6 +22,15 @@ export const resolveWorkspaceOpenIntent = (input: {
     directoryKey: input.directoryKey,
     mode: input.activeContextMode ?? 'git',
   };
+};
+
+export const contextModeForWorkspaceTab = (tab: Exclude<MobileWorkspaceTab, 'status' | 'changes'>): ContextPanelMode => {
+  switch (tab) {
+    case 'files': return 'file';
+    case 'preview': return 'browser';
+    case 'lead': return 'subagents';
+    default: return tab;
+  }
 };
 
 export const normalizeWorkspaceDrawerOpen = (open: boolean, isHybridTablet: boolean): boolean =>

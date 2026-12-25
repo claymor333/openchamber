@@ -15,6 +15,7 @@ Object.assign(globalThis, {
   Node: dom.Node,
   HTMLElement: dom.HTMLElement,
   MouseEvent: dom.MouseEvent,
+  PointerEvent: dom.PointerEvent,
   getComputedStyle: dom.getComputedStyle.bind(dom),
   requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0),
   cancelAnimationFrame: (id: number) => clearTimeout(id),
@@ -96,13 +97,13 @@ const pressLineNumber = (editor: InstanceType<typeof EditorView>, line: number, 
 
 const moveTo = (clientX: number, clientY: number) => {
   act(() => {
-    window.dispatchEvent(new MouseEvent('mousemove', { clientX, clientY, buttons: 1 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY, buttons: 1 }));
   });
 };
 
 const release = () => {
   act(() => {
-    window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { button: 0 }));
   });
 };
 
@@ -175,6 +176,30 @@ describe('useLineNumberDragSelection', () => {
     expect(drag?.isDragReleaseClick()).toBe(false);
   });
 
+  test('a tap, whose mouse events follow pointerup, selects its line and ends the drag', async () => {
+    const editor = await render();
+    release();
+    pressLineNumber(editor, 3);
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+    });
+    expect(selection).toEqual({ start: 3, end: 3 });
+    expect(drag?.isDragging).toBe(false);
+  });
+
+  test('releasing another mouse button does not end the drag', async () => {
+    const editor = await render();
+    pressLineNumber(editor, 3);
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 2 }));
+    });
+    expect(drag?.isDragging).toBe(true);
+    moveTo(5, lineY(editor, 6));
+    expect(selection).toEqual({ start: 3, end: 6 });
+    release();
+    expect(drag?.isDragging).toBe(false);
+  });
+
   test('scrolls while the pointer is held below the editor and extends to the lines it reveals', async () => {
     const editor = await render();
     pressLineNumber(editor, 4);
@@ -220,7 +245,7 @@ describe('useLineNumberDragSelection', () => {
     const editor = await render();
     pressLineNumber(editor, 2);
     act(() => {
-      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 20, clientY: lineY(editor, 6), buttons: 0 }));
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: 20, clientY: lineY(editor, 6), buttons: 0 }));
     });
     expect(drag?.isDragging).toBe(false);
     expect(selection).toEqual({ start: 2, end: 2 });

@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { SimpleMarkdownRenderer } from '@/components/chat/MarkdownRenderer';
 import { isDelimitedTableFile, isArchiveFile, isDataFile, isOfficePreviewFile } from '@/lib/toolHelpers';
 import { MAX_OFFICE_PREVIEW_BYTES } from '@/lib/fileOpenLimits';
+import { startFileDownload } from '@/lib/fileDownloadManager';
 import { BinaryArtifact } from '../previews/BinaryArtifact';
 import { ArchiveArtifact } from '../previews/ArchiveArtifact';
 import { NotebookArtifact } from '../previews/NotebookArtifact';
@@ -19,7 +20,7 @@ import { type useFileFreshness } from './useFileFreshness';
 import { type useFileKinds } from './useFileKinds';
 import { type useFileAssets } from './useFileAssets';
 import { TableArtifact, DataFileArtifact, OfficeArtifact } from './LazyFileArtifacts';
-import { type useFileDraft } from './useFileSaving';
+import { type useFileDraft, type useFileSaving } from './useFileSaving';
 import { type useFileDocument } from './useFileDocument';
 import { type useFileImageNavigation } from './useFileImageNavigation';
 import { type useFileImageFullscreen } from './useFileImageFullscreen';
@@ -28,23 +29,26 @@ import { type useFileTabs } from './useFileTabs';
 import { type useFileViewModes } from './useFilePreviewModes';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import { useI18n } from '@/lib/i18n';
+import { RAW_ASSET_READ_FAILED, RAW_ASSET_TOO_LARGE } from '../useRawAssetUrl';
 
-export function useArtifactPreview({ draft, fileAssets, fileDocument, fileFreshness, fileKinds, imageFullscreen, imageNavigation, layout, tabs, viewModes, files, t }: {
-  draft: Pick<ReturnType<typeof useFileDraft>, 'draftContent' | 'setDraftContent'>;
-  fileAssets: Pick<ReturnType<typeof useFileAssets>, 'assetAuthErrorFallback' | 'binaryFileActions' | 'downloadButton' | 'imageSrc' | 'isPdfAssetAuthLoading' | 'loadDataBytes' | 'loadOfficeBytes' | 'maxDataBytes' | 'pdfSrc' | 'rawAsset' | 'saveOfficeBytes' | 'tableDelimiter'>;
+export function useArtifactPreview({ draft, fileSaving, fileAssets, fileDocument, fileFreshness, fileKinds, imageFullscreen, imageNavigation, layout, tabs, viewModes, files, t }: {
+  draft: Pick<ReturnType<typeof useFileDraft>, 'draftContent'>;
+  fileSaving: Pick<ReturnType<typeof useFileSaving>, 'editDraft'>;
+  fileAssets: Pick<ReturnType<typeof useFileAssets>, 'binaryFileActions' | 'downloadButton' | 'imageSrc' | 'isPdfAssetAuthLoading' | 'loadDataBytes' | 'loadOfficeBytes' | 'maxDataBytes' | 'pdfPositionKey' | 'pdfSrc' | 'pdfUpdateAvailable' | 'rawAsset' | 'reloadPdfAsset' | 'saveOfficeBytes' | 'tableDelimiter'>;
   fileDocument: Pick<ReturnType<typeof useFileDocument>, 'artifactSize' | 'fileContent' | 'fileContentRevision' | 'fileError' | 'fileLoading'>;
   fileFreshness: Pick<ReturnType<typeof useFileFreshness>, 'reloadSelectedFile'>;
   fileKinds: Pick<ReturnType<typeof useFileKinds>, 'canEdit' | 'isMermaid' | 'isNotebook' | 'isSelectedFont' | 'isSelectedImage' | 'isSelectedMedia' | 'isSelectedPdf' | 'isSelectedVideo' | 'isSvgSource' | 'isTable' | 'isUnsupportedBinary'>;
   imageFullscreen: Pick<ReturnType<typeof useFileImageFullscreen>, 'available' | 'setOpen'>;
   imageNavigation: Pick<ReturnType<typeof useFileImageNavigation>, 'imageNeighbors'>;
   layout: Pick<ReturnType<typeof useFileLayout>, 'suppressFileLoadingIndicator'>;
-  tabs: Pick<ReturnType<typeof useFileTabs>, 'selectedFile' | 'selectedFileIsOutsideWorkspace'>;
+  tabs: Pick<ReturnType<typeof useFileTabs>, 'selectedFile' | 'selectedFileIsOutsideWorkspace' | 'selectedFileReadOptions'>;
   viewModes: Pick<ReturnType<typeof useFileViewModes>, 'mermaidViewMode' | 'tableViewMode'>;
   files: ReturnType<typeof useRuntimeAPIs>['files'];
   t: ReturnType<typeof useI18n>['t'];
 }) {
-  const { draftContent, setDraftContent } = draft;
-  const { assetAuthErrorFallback, binaryFileActions, downloadButton, imageSrc, isPdfAssetAuthLoading, loadDataBytes, loadOfficeBytes, maxDataBytes, pdfSrc, rawAsset, saveOfficeBytes, tableDelimiter } = fileAssets;
+  const { draftContent } = draft;
+  const { editDraft } = fileSaving;
+  const { binaryFileActions, downloadButton, imageSrc, isPdfAssetAuthLoading, loadDataBytes, loadOfficeBytes, maxDataBytes, pdfPositionKey, pdfSrc, pdfUpdateAvailable, rawAsset, reloadPdfAsset, saveOfficeBytes, tableDelimiter } = fileAssets;
   const { artifactSize, fileContent, fileContentRevision, fileError, fileLoading } = fileDocument;
   const { reloadSelectedFile } = fileFreshness;
   const { canEdit, isMermaid, isNotebook, isSelectedFont, isSelectedImage, isSelectedMedia, isSelectedPdf, isSelectedVideo, isSvgSource, isTable, isUnsupportedBinary } = fileKinds;
@@ -80,17 +84,34 @@ export function useArtifactPreview({ draft, fileAssets, fileDocument, fileFreshn
       });
     }
     if (isSelectedPdf) {
-      return <PdfArtifact src={pdfSrc} name={file.name} sizeBytes={artifactSize} download={downloadButton} />;
+      return (
+        <PdfArtifact
+          src={pdfSrc}
+          name={file.name}
+          sizeBytes={artifactSize}
+          download={downloadButton}
+          positionKey={pdfPositionKey}
+          updateAvailable={pdfUpdateAvailable}
+          onReload={reloadPdfAsset}
+        />
+      );
     }
     if (isSelectedMedia) {
       return (
         <MediaArtifact
+          key={file.path}
           kind={isSelectedVideo ? 'video' : 'audio'}
           src={pdfSrc}
           renewSrc={rawAsset.renew}
+          tooLarge={rawAsset.tooLarge}
           name={file.name}
           sizeBytes={artifactSize}
-          download={downloadButton}
+          download={rawAsset.tooLarge && files.downloadFile ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => void startFileDownload(files.downloadFile, file.path, tabs.selectedFileReadOptions, t)}>
+              <Icon name="download" className="me-2 size-4" />
+              {t('sidebarFilesTree.menu.download')}
+            </Button>
+          ) : downloadButton}
         />
       );
     }
@@ -142,7 +163,7 @@ export function useArtifactPreview({ draft, fileAssets, fileDocument, fileFreshn
           content={canEdit ? draftContent : fileContent}
           delimiter={tableDelimiter}
           sizeBytes={artifactSize}
-          onContentChange={canEdit ? setDraftContent : undefined}
+          onContentChange={canEdit ? editDraft : undefined}
         />,
       );
     }
@@ -175,11 +196,11 @@ export function useArtifactPreview({ draft, fileAssets, fileDocument, fileFreshn
   const fileLoadingState = suppressFileLoadingIndicator
     ? <div className="h-full" />
     : <ContentLoadingState label={t('filesView.artifact.state.loading')} />;
-  const renderFileErrorState = (file: FileNode) => (
+  const renderFileErrorState = (file: FileNode) => fileError === RAW_ASSET_TOO_LARGE && rawAsset.tooLarge && isSelectedMedia ? renderArtifactPreview(file) : (
     <ContentState
       icon={<Icon name="error-warning" className="size-10 text-[color:var(--status-error)]" />}
       title={t('filesView.artifact.state.readFailed', { name: file.name })}
-      description={fileError && fileError !== assetAuthErrorFallback ? fileError : undefined}
+      description={fileError && fileError !== RAW_ASSET_READ_FAILED && fileError !== RAW_ASSET_TOO_LARGE && fileError !== t('filesView.error.readFileFailed') ? fileError : undefined}
       actions={(
         <Tooltip>
           <TooltipTrigger asChild>

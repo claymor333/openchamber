@@ -7,6 +7,8 @@ export type ScheduledTask = {
   id: string;
   name: string;
   enabled: boolean;
+  runsOn?: string;
+  syncEnabled?: boolean;
   targetSessionId?: string;
   loopFile?: string;
   loopApproval?: 'required' | 'outdated';
@@ -21,6 +23,8 @@ export type ScheduledTask = {
   };
   execution: {
     prompt: string;
+    check?: string;
+    checkOnChange?: boolean;
     providerID?: string;
     modelID?: string;
     useDefaults?: boolean;
@@ -78,6 +82,18 @@ export const fetchScheduledTasks = async (projectID: string): Promise<ScheduledT
     return [];
   }
   return parsed.tasks as ScheduledTask[];
+};
+
+export type TaskCounts = Readonly<Record<string, number>>;
+
+const taskCountsResponseSchema = z.object({ counts: z.record(z.string(), z.number()) });
+
+export const fetchScheduledTaskCounts = async (): Promise<TaskCounts> => {
+  const response = await runtimeFetch('/api/openchamber/scheduled-tasks/counts');
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, 'Failed to count scheduled tasks'));
+  }
+  return taskCountsResponseSchema.parse(await response.json()).counts;
 };
 
 export const upsertScheduledTask = async (projectID: string, task: Partial<ScheduledTask>): Promise<ScheduledTask[]> => {
@@ -183,6 +199,7 @@ const RunNowResponseSchema = z.object({
   sessionId: z.string().min(1).optional().catch(undefined),
   directory: z.string().min(1).optional().catch(undefined),
   persistError: z.string().trim().min(1).optional().catch(undefined),
+  skipped: z.string().trim().min(1).optional().catch(undefined),
 });
 
 const BusyResponseSchema = z.object({ busy: z.enum(['running', 'queued']) });
@@ -197,7 +214,7 @@ export class ScheduledTaskBusyError extends Error {
 export const runScheduledTaskNow = async (
   projectID: string,
   taskID: string,
-): Promise<{ sessionId?: string; directory?: string; persistError?: string }> => {
+): Promise<{ sessionId?: string; directory?: string; persistError?: string; skipped?: string }> => {
   const safeProjectID = ensureProjectID(projectID);
   const safeTaskID = ensureProjectID(taskID);
   const response = await runtimeFetch(`/api/projects/${encodeURIComponent(safeProjectID)}/scheduled-tasks/${encodeURIComponent(safeTaskID)}/run`, {

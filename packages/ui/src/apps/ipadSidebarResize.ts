@@ -12,11 +12,11 @@ export function useIpadSidebarResize(
   storageKey: string,
   defaultWidth: number,
   maxWidth: number = IPAD_SIDEBAR_MAX_WIDTH,
-  onLiveWidth?: (width: number) => void,
+  writeLiveWidth?: (width: number) => boolean,
 ) {
   const asideRef = React.useRef<HTMLElement | null>(null);
-  const onLiveWidthRef = React.useRef(onLiveWidth);
-  onLiveWidthRef.current = onLiveWidth;
+  const writeLiveWidthRef = React.useRef(writeLiveWidth);
+  writeLiveWidthRef.current = writeLiveWidth;
   const [width, setWidth] = React.useState(() => {
     if (typeof window === 'undefined') return defaultWidth;
     const stored = Number.parseInt(window.localStorage.getItem(storageKey) ?? '', 10);
@@ -34,16 +34,14 @@ export function useIpadSidebarResize(
   ), [maxWidth]);
 
   const applyLiveWidth = React.useCallback((nextWidth: number) => {
+    if (writeLiveWidthRef.current?.(nextWidth)) return;
     const aside = asideRef.current;
     if (!aside) return;
     aside.style.width = `${nextWidth}px`;
     aside.style.minWidth = `${nextWidth}px`;
     aside.style.maxWidth = `${nextWidth}px`;
     aside.style.setProperty('--oc-ipad-sidebar-width', `${nextWidth}px`);
-    if (side === 'left') {
-      onLiveWidthRef.current?.(nextWidth);
-    }
-  }, [side]);
+  }, []);
 
   const handlePointerDown = React.useCallback((event: React.PointerEvent) => {
     try {
@@ -94,7 +92,7 @@ export function useIpadSidebarResize(
     onPointerCancel: handlePointerEnd,
   }), [handlePointerDown, handlePointerEnd, handlePointerMove]);
 
-  return { asideRef, width, isResizing, handleProps, liveWidthRef };
+  return { asideRef, width, isResizing, handleProps };
 }
 
 

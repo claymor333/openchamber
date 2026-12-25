@@ -1,11 +1,13 @@
 import { EditorView } from '@codemirror/view';
 import { focusChatInput } from '@/components/chat/composer/editor/dom';
+import { sendToOwnerComposer } from '@/lib/contextWindow/ownerComposer';
 import {
   formatCodeSelectionMarkdown,
   rangeToMarkdown,
   trimSelectionValue,
   wrapMarkdownSelectionForChat,
 } from '@/components/chat/message/selectionMarkdown';
+import { resolveShadowSelectionRange } from '@/components/chat/message/shadowSelection';
 import { useInputStore } from '@/sync/input-store';
 import { useUIStore } from '@/stores/useUIStore';
 import { shortcutRegistry } from '@/lib/shortcuts';
@@ -66,6 +68,23 @@ export const dismissActiveSelectionToolbar = (): boolean => {
   releaseSelectionToolbar(registration);
   registration.dismiss();
   return true;
+};
+
+type TerminalSelectionForChat = (target: EventTarget | null) => (() => void) | null;
+
+const terminalSelectionsForChat = new Set<TerminalSelectionForChat>();
+
+export const registerTerminalSelectionForChat = (readAttachment: TerminalSelectionForChat): (() => void) => {
+  terminalSelectionsForChat.add(readAttachment);
+  return () => { terminalSelectionsForChat.delete(readAttachment); };
+};
+
+export const readTerminalSelectionAttachment: TerminalSelectionForChat = (target) => {
+  for (const readAttachment of terminalSelectionsForChat) {
+    const attach = readAttachment(target);
+    if (attach) return attach;
+  }
+  return null;
 };
 
 const isInsideChatComposer = (node: Node | null): boolean => {
@@ -170,7 +189,7 @@ const captureDomSelection = (): string | null => {
   }
 
   const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+  if (!selection || selection.rangeCount === 0) {
     return null;
   }
 
@@ -179,12 +198,14 @@ const captureDomSelection = (): string | null => {
     return null;
   }
 
-  const plainText = trimSelectionValue(selection.toString());
+  const selectionText = selection.toString();
+  const plainText = trimSelectionValue(selectionText);
   if (!plainText) {
     return null;
   }
 
-  const markdown = rangeToMarkdown(range, plainText);
+  const selectionRange = resolveShadowSelectionRange(range, plainText) ?? range;
+  const markdown = rangeToMarkdown(range, selectionText, selectionRange);
   selection.removeAllRanges();
   return wrapMarkdownSelectionForChat(markdown);
 };
@@ -201,7 +222,7 @@ export const addSelectionToChat = (options?: { focusWhenEmpty?: boolean }): bool
 
   useUIStore.getState().setSessionSwitcherOpen(false);
 
-  if (markdown) {
+  if (markdown && !sendToOwnerComposer({ kind: 'text', text: markdown })) {
     useInputStore.getState().setPendingInputText(markdown, 'append');
   }
 

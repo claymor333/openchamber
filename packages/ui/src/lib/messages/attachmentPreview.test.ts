@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { FilePart } from '@/lib/opencode/model';
 import type { RuntimeAPIs } from '@/lib/api/types';
 import { registerRuntimeAPIs } from '@/contexts/runtimeAPIRegistry';
+import { userMarkdownCodeRanges } from '@/components/chat/message/parts/userTextPartContent';
 import {
+    attachmentCitationsOutsideCode,
     collectOpenableAttachmentNames,
     decodeDataUrlText,
     findAttachmentPart,
@@ -26,6 +28,27 @@ const file = (over: Partial<FilePart> = {}): FilePart => ({
 });
 
 describe('what opening a sent attachment does', () => {
+    test('a held recording uses its File while inline and saved recordings keep distinct video sources', () => {
+        const filename = 'Take (1).mp4';
+        const held = new File(['video'], filename, { type: 'video/mp4' });
+        const inline = 'data:video/mp4;base64,AA==';
+        const path = `/repo/${filename}`;
+        const note = (text: string) => `data:text/plain;base64,${btoa(text)}`;
+        const target = (url: string, mime = 'text/plain', handle?: File) => {
+            const result = resolveAttachmentOpenTarget({ filename, mime, url, file: handle }, []);
+            return result?.kind === 'popup' ? result.popup.video : undefined;
+        };
+        expect(target('', 'video/mp4', held)).toEqual({ file: held });
+        expect(target(inline, 'video/mp4')).toEqual({ url: inline });
+        expect(target('file:///repo/Take%20(1).mp4')).toEqual({ path });
+        expect(target(note(`File saved on disk: [${filename}](<${path}>) (11 s)\nDetails`))).toEqual({ path });
+        expect(target(note(`File on disk: ${path} (15 MB). Its content is not in this message. Read it.`))).toEqual({ path, reference: 'disk' });
+        expect(target(note(`File on disk: ${path} (15 MB) (11 s). Its content is not in this message.`))).toEqual({ path, reference: 'disk' });
+        expect(target(note(`See [${filename}](<${path}>)`))).toBeUndefined();
+        expect(target(note(`File saved on disk: [${filename}](</repo/../private.mp4>)`))).toBeUndefined();
+        expect(target('https://example.com/clip.mp4', 'video/mp4')).toBeUndefined();
+    });
+
     test('a pasted text opens its decoded text in the content dialog', () => {
         const pasted = file();
         const target = resolveAttachmentOpenTarget(pasted, [pasted]);
@@ -53,6 +76,10 @@ describe('what opening a sent attachment does', () => {
         expect(target.popup.image?.url).toBe(second.url);
         expect(target.popup.image?.gallery?.map((entry) => entry.filename)).toEqual(['image-1.png', 'image-2.png']);
         expect(target.popup.image?.index).toBe(1);
+
+        const copy = file({ mime: 'image/png', filename: 'copy-of-image-1.png', url: first.url });
+        const copied = resolveAttachmentOpenTarget(copy, [first, copy]);
+        expect(copied?.kind === 'popup' && copied.popup.image?.index).toBe(1);
     });
 
     test('a file attached by path opens that file, wherever its bytes were sent', () => {
@@ -156,4 +183,14 @@ describe('matching a citation to its attachment', () => {
         expect(decodeDataUrlText('data:text/plain;base64,aGk=')).toBe('hi');
         expect(decodeDataUrlText('https://example.com/x.txt')).toBeNull();
     });
+});
+
+test('only a matching fence closes code for plain attachment citations', () => {
+    const text = '````text\n~~~\n[note.txt]\n```\n[note.txt]\n````\n[note.txt]';
+    expect(attachmentCitationsOutsideCode(text, ['note.txt'], userMarkdownCodeRanges(text)).get('note.txt')).toEqual([false, false, true]);
+});
+
+test('inline, indented and unclosed code citations do not count as prose', () => {
+    const text = '`[note.txt]` and [note.txt]\n\n    [note.txt]\n\n~~~\n[note.txt]';
+    expect(attachmentCitationsOutsideCode(text, ['note.txt'], userMarkdownCodeRanges(text)).get('note.txt')).toEqual([false, true, false, false]);
 });

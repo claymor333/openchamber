@@ -16,7 +16,7 @@ import { setRequestsInFlightTrackingEnabled } from '@/stores/utils/requestsInFli
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 // useEventStream removed — replaced by SyncProvider + SyncBridge
 import { useMenuActions } from '@/hooks/useMenuActions';
-import { useGuestInstallLinks } from '@/hooks/useGuestInstallLinks';
+import { useInstallLinks } from '@/hooks/useInstallLinks';
 import { useSessionStatusBootstrap } from '@/hooks/useSessionStatusBootstrap';
 import { useTraySync } from '@/hooks/useTraySync';
 import { useGlobalSessionsPolling } from '@/hooks/useGlobalSessionsPolling';
@@ -35,13 +35,13 @@ import { useEnterprisePolicySync } from '@/hooks/useEnterprisePolicySync';
 import { useRelayLimitToast } from '@/hooks/useRelayLimitToast';
 import { useRoutingSync } from '@/hooks/useRoutingSync';
 import { useIntegrationCatalogPrefetch } from '@/hooks/useIntegrationCatalogPrefetch';
-import { usePwaInstallPrompt } from '@/hooks/usePwaInstallPrompt';
+import { useBrowserPwaInstallPrompt } from '@/hooks/usePwaInstallPrompt';
 import { useWindowTitle } from '@/hooks/useWindowTitle';
 import { useRootScrollLock } from '@/hooks/useRootScrollLock';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { useServerAvailabilityStore } from '@/lib/serverAvailability';
 import { isDesktopLocalOriginActive, isDesktopShell, restartDesktopApp, invokeDesktop, getMiniChatRuntimeArgs, openSessionInOwningHostWindow, takePendingDesktopSessionLinks } from '@/lib/desktop';
-import { isDesktopSafeStart } from '@/lib/desktopSafeStart';
+import { useDesktopStartNotices } from '@/hooks/useDesktopStartNotices';
 import { runPendingDesktopHostActions } from '@/lib/desktopHostActions';
 import {
   getInjectedBootOutcome,
@@ -54,7 +54,7 @@ import {
 } from '@/lib/desktopBoot';
 import type { RecoveryVariant } from '@/components/onboarding/DesktopConnectionRecovery';
 import { useSessionUIStore } from '@/sync/session-ui-store';
-import { openSession, openSessionLink } from '@/lib/router/openSessionFromRoute';
+import { openSession, openSessionForNotice, openSessionLink } from '@/lib/router/openSessionFromRoute';
 import { parseRoute } from '@/lib/router';
 import { beginLastSessionRestore, type LastSessionRestoreResult } from '@/sync/last-session-restore';
 import { markSessionViewed } from '@/sync/notification-store';
@@ -214,7 +214,7 @@ type AppProps = {
 };
 
 function App({ apis }: AppProps) {
-  useGuestInstallLinks();
+  useInstallLinks();
   React.useEffect(() => startDiagnosticCapture(), []);
   React.useEffect(() => {
     markStartupTrace('App:mounted');
@@ -272,17 +272,7 @@ function App({ apis }: AppProps) {
     });
   }, [bootInjectionStatus, isInitialized, t]);
 
-  // The desktop shell reloaded the window without its saved layout after
-  // repeated crashes; say so, or the closed panels look like a lost setting.
-  const safeStartNoticeShownRef = React.useRef(false);
-  React.useEffect(() => {
-    if (!isInitialized || !isDesktopSafeStart() || safeStartNoticeShownRef.current) return;
-    safeStartNoticeShownRef.current = true;
-    toast.info(t('desktopSafeStart.title'), {
-      description: t('desktopSafeStart.description'),
-      duration: Infinity,
-    });
-  }, [isInitialized, t]);
+  useDesktopStartNotices(isInitialized);
 
   React.useEffect(() => {
     setStreamPerfMemoryDebugEnabled(showMemoryDebug);
@@ -517,7 +507,7 @@ function App({ apis }: AppProps) {
       if (openSessionInOwningHostWindow(sessionId, String(detail?.runtimeKey ?? '').trim(), messageId)) return;
       // A session event carries the owning directory; a link carries none and
       // lets the opener resolve it from the global session list.
-      void openSession(sessionId, { directory, messageId, requireKnownSession: detail?.requireKnownSession === true });
+      void openSessionForNotice(sessionId, { directory, messageId, requireKnownSession: detail?.requireKnownSession === true });
     };
 
     window.addEventListener('openchamber:open-session', handler as EventListener);
@@ -677,7 +667,7 @@ function App({ apis }: AppProps) {
   // Desktop windows on a relay host; the phone has its own handling in MobileApp.
   useRelayLimitToast();
   useIntegrationCatalogPrefetch(isInitialized && isConnected, runtimeEndpointEpoch);
-  usePwaInstallPrompt();
+  useBrowserPwaInstallPrompt(isInitialized && isConnected && (!bootView || bootViewIsMain));
 
   useWindowTitle();
 
