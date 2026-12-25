@@ -29,7 +29,7 @@ import { ContextMenu } from '@base-ui/react/context-menu';
 import { ContextMenu as ContextMenuRoot, ContextMenuContent } from '@/components/ui/context-menu';
 import type { Session } from '@/lib/opencode/model';
 
-import { contextSessionMenuSlots, type SessionMenuSlots } from '@/components/session/sidebar/sessions/sessionMenuSlots';
+import { contextSessionMenuSlots, touchContextSessionMenuSlots, type SessionMenuSlots } from '@/components/session/sidebar/sessions/sessionMenuSlots';
 import { Icon } from '@/components/icon/Icon';
 import { cn } from '@/lib/utils';
 import { isRightToLeft, useI18n } from '@/lib/i18n';
@@ -67,6 +67,7 @@ export type SessionTabMenuArgs = {
   isActive: boolean;
   select: () => void;
   closeOtherTabs: () => void;
+  touch: boolean;
   components: SessionMenuSlots;
 };
 
@@ -136,7 +137,8 @@ const SessionTabItem: React.FC<{
     isActive,
     select: () => onSelect(tab),
     closeOtherTabs: () => closeOtherTabs(tab.id),
-    components: contextSessionMenuSlots,
+    touch: touch !== undefined,
+    components: touch ? touchContextSessionMenuSlots : contextSessionMenuSlots,
   };
 
   const closeButton = suppressControls ? null : (

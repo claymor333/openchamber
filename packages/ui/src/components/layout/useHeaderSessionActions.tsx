@@ -125,7 +125,7 @@ export function useHeaderSessionActions({ currentSessionId, sessionTitle, shownT
     onDelete: () => setPendingDeleteSessionId(sessionId),
   }), [exportSession, runRetentionAction]);
 
-  const renderTabMenu = React.useCallback(({ session, open, isActive, select, closeOtherTabs, components }: SessionTabMenuArgs) => {
+  const renderTabMenu = React.useCallback(({ session, open, isActive, select, closeOtherTabs, touch, components }: SessionTabMenuArgs) => {
     const { Item, Separator } = components;
     return (
       <>
@@ -139,6 +139,7 @@ export function useHeaderSessionActions({ currentSessionId, sessionTitle, shownT
           {...menuActions(session.id)}
           open={open}
           slots={components}
+          touch={touch}
           onRename={() => { if (!isActive) select(); requestRename(session.id); }}
         />
       </>

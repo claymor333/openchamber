@@ -97,7 +97,12 @@ beforeEach(async () => {
       <I18nProvider>
         <ThemeSystemContext.Provider value={themeSystem}>
           <SyncRuntimeContext.Provider value={sync}>
-            <SessionTabsStrip renderMenu={({ session }) => <span data-menu-of={session.id} />} suppressActiveTabControls={renaming} touch={touch}>
+            <SessionTabsStrip renderMenu={({ session, touch: onTouch, components: { Item, Sub, SubTrigger } }) => (
+              <div data-menu-of={session.id} data-menu-touch={onTouch}>
+                <Item>Row</Item>
+                <Sub><SubTrigger>Submenu</SubTrigger></Sub>
+              </div>
+            )} suppressActiveTabControls={renaming} touch={touch}>
               <span>Active title</span>
             </SessionTabsStrip>
           </SyncRuntimeContext.Provider>
@@ -371,3 +376,16 @@ test('on the tablet an open session without a stored tab comes into view and ope
   await act(async () => open?.click());
   expect(pressed).toEqual([open]);
 });
+
+for (const [where, touch] of [['tablet', TOUCH], ['desktop', undefined]] as const) {
+  test(`the rows of the tab menu ${touch ? 'are 40 px high' : 'keep their height'} on the ${where}`, async () => {
+    await renderStrip(false, touch);
+    await act(async () => {
+      tabFace('waiting').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 20 }));
+    });
+    expect(document.querySelector('[data-menu-touch]')?.getAttribute('data-menu-touch')).toBe(String(touch !== undefined));
+    const rows = [...document.querySelectorAll('[role="menuitem"]')];
+    expect(rows.map((row) => row.textContent)).toEqual(['Row', 'Submenu']);
+    expect(rows.map((row) => row.classList.contains('min-h-10'))).toEqual(rows.map(() => touch !== undefined));
+  });
+}
