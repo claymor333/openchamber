@@ -1,11 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, setDefaultTimeout, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 /**
- * Android Back on the whole tablet app, on real modules. Only the network and
- * the native App plugin, which delivers the button, are stubbed.
+ * Back on the whole tablet app, on real modules. The network is stubbed,
+ * Android's button comes over Capacitor's native bridge, and the browser's
+ * history is replaced: Happy DOM reloads the document on Back instead of
+ * traversing.
  */
 
 // Loading the whole app takes seconds on a busy machine.
@@ -14,19 +16,29 @@ setDefaultTimeout(60_000);
 const DIRECTORY = '/work/repo';
 
 let backButton: (() => void) | null = null;
+let listening: () => void = () => {};
 let minimized = 0;
-mock.module('@capacitor/app', () => ({
-  App: {
-    addListener: async (name: string, handler: () => void) => {
-      if (name === 'backButton') backButton = handler;
-      return { remove: async () => {} };
-    },
-    minimizeApp: async () => { minimized += 1; },
-    getState: async () => ({ isActive: true }),
-    getInfo: async () => ({ version: '1.0.0', build: '1' }),
-    getLaunchUrl: async () => undefined,
+/** Capacitor's native bridge, offering the one plugin that delivers Android's Back button. */
+const bridge = {
+  PluginHeaders: [{ name: 'App', methods: [
+    { name: 'addListener', rtype: 'callback' }, { name: 'removeListener', rtype: 'promise' },
+    { name: 'minimizeApp', rtype: 'promise' }, { name: 'getState', rtype: 'promise' },
+    { name: 'getInfo', rtype: 'promise' }, { name: 'getLaunchUrl', rtype: 'promise' },
+  ] }],
+  nativeCallback: (_plugin: string, _method: string, options: { eventName: string }, callback: () => void) => {
+    if (options.eventName === 'backButton') {
+      backButton = callback;
+      listening();
+    }
+    return options.eventName;
   },
-}));
+  nativePromise: async (_plugin: string, method: string) => {
+    if (method === 'minimizeApp') minimized += 1;
+    if (method === 'getState') return { isActive: true };
+    if (method === 'getInfo') return { version: '1.0.0', build: '1' };
+    return undefined;
+  },
+};
 
 const dom = new Window({ url: 'http://localhost/mobile.html', width: 1468, height: 917 });
 const originals = new Map<string, PropertyDescriptor | undefined>();
@@ -47,14 +59,18 @@ const load = async () => {
 };
 let app: Awaited<ReturnType<typeof load>>;
 
-const settle = async (ms = 50) => {
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
-};
+const settle = () => act(async () => {});
 const button = (label: string) => document.querySelector<HTMLButtonElement>(`header button[aria-label="${label}"]`);
-const until = async (ready: () => boolean) => {
-  for (let turn = 0; turn < 200 && !ready(); turn += 1) await settle(20);
-  if (!ready()) throw new Error(`The app never got there: ${document.body.innerHTML.replace(/<svg.*?<\/svg>/gs, '').slice(0, 1500)} back=${backButton !== null} connected=${app.useConfigStore.getState().isConnected}`);
-};
+/** Resolves with the first render in which the header offers the button. */
+const shown = (label: string) => new Promise<void>((resolve) => {
+  if (button(label)) return resolve();
+  const observer = new MutationObserver(() => {
+    if (!button(label)) return;
+    observer.disconnect();
+    resolve();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+});
 const press = async (element: HTMLElement | null) => {
   if (!element) throw new Error('Nothing to press');
   await act(async () => element.click());
@@ -69,8 +85,80 @@ const workspaceButton = () => document.querySelector<HTMLButtonElement>('.oc-hea
 const panelIsOpen = () => workspaceButton()?.getAttribute('aria-label') === 'Close panel';
 const switcherIsOpen = () => button('Open session switcher')?.getAttribute('aria-expanded') === 'true';
 
+type EntryState = { __openchamberBackGuard?: boolean; __openchamberRoutePosition?: number } | null;
+let entries: EntryState[] = [null];
+let index = 0;
+const traverse = (delta: number) => queueMicrotask(() => {
+  if (index + delta < 0) return;
+  index += delta;
+  dom.dispatchEvent(new dom.PopStateEvent('popstate'));
+});
+Object.defineProperty(dom, 'history', { configurable: true, value: {
+  get state() { return entries[index]; },
+  pushState: (state: EntryState) => { entries.splice(index + 1); entries.push(state); index += 1; },
+  replaceState: (state: EntryState) => { entries[index] = state; },
+  back: () => traverse(-1),
+} });
+
+/** The same build answers as the Android app or as a page in a browser. */
+const host: Window & { Capacitor?: typeof bridge & { isNativePlatform?: () => boolean; getPlatform?: () => string } } = dom;
+const mountApp = async ({ native }: { native: boolean }) => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  const { createWebAPIs } = await import('../../../web/src/api');
+  const apis = createWebAPIs();
+  host.Capacitor = undefined;
+  app.useUIStore.setState({ hybridTabletUIEnabled: true, sessionTabsEnabled: false });
+  // No server answers here, so the connection declared below stays as declared.
+  app.useConfigStore.setState({ initializeApp: async () => {}, isConnected: false });
+  await act(async () => root.render(<app.I18nProvider><app.ThemeSystemProvider><app.MobileApp apis={apis} /></app.ThemeSystemProvider></app.I18nProvider>));
+  // The app mounts as a web page; as the Android app it answers as one from here on.
+  if (native) host.Capacitor = { ...bridge, isNativePlatform: () => true, getPlatform: () => 'android' };
+  const registered = new Promise<void>((resolve) => { listening = resolve; });
+  await act(async () => {
+    app.useDirectoryStore.setState({ currentDirectory: DIRECTORY });
+    // `hasEverConnected` keeps the shell up when the unanswered event stream drops.
+    app.useConfigStore.setState({ isConnected: true, isInitialized: true, hasEverConnected: true, connectionPhase: 'connected' });
+  });
+  // Outside `act`, so the app renders while the test waits for it.
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', false);
+  await shown('Open session switcher');
+  if (native) await registered;
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  await settle();
+};
+
+const unmountApp = async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  backButton = null;
+  entries = [null];
+  index = 0;
+};
+
+const closeLayers = async () => {
+  await act(async () => app.useUIStore.setState({ hybridTabletUIEnabled: true, runOverviewKey: null }));
+  await settle();
+  if (switcherIsOpen()) await press(button('Open session switcher'));
+  if (panelIsOpen()) await press(workspaceButton());
+};
+
+const setHybrid = async (enabled: boolean) => {
+  await act(async () => app.useUIStore.setState({ hybridTabletUIEnabled: enabled }));
+  await settle();
+};
+const history = () => `${index}/${entries.length}`;
+const overviewKey = () => app.useUIStore.getState().runOverviewKey;
+const openOverview = async () => {
+  await act(async () => app.useUIStore.getState().setRunOverviewKey('run'));
+  await settle();
+};
+
 beforeAll(async () => {
   dom.localStorage.setItem('lastDirectory', DIRECTORY);
+  // Capacitor reads the bridge once, as it loads.
+  Object.assign(dom, { Capacitor: { ...bridge } });
   const missing = Object.entries(Object.getOwnPropertyDescriptors(dom))
     .filter(([name]) => !(name in globalThis) && /^[A-Za-z]/.test(name))
     .map(([name, descriptor]): [string, unknown] => [name, descriptor.get ? descriptor.get.call(dom) : descriptor.value]);
@@ -84,28 +172,9 @@ beforeAll(async () => {
   }
   Reflect.set(dom, '__OPENCHAMBER_SURFACE__', 'mobile');
   app = await load();
-
-  const container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
-  const { createWebAPIs } = await import('../../../web/src/api');
-  const apis = createWebAPIs();
-  app.useUIStore.setState({ hybridTabletUIEnabled: true, sessionTabsEnabled: false });
-  // No server answers here, so the connection the test declares below stays as declared.
-  app.useConfigStore.setState({ initializeApp: async () => {} });
-  await act(async () => root.render(<app.I18nProvider><app.ThemeSystemProvider><app.MobileApp apis={apis} /></app.ThemeSystemProvider></app.I18nProvider>));
-  // The app mounted as a web page; from here on it answers as the Android app.
-  Object.assign(dom, { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' } });
-  await act(async () => {
-    app.useDirectoryStore.setState({ currentDirectory: DIRECTORY });
-    // `hasEverConnected` keeps the shell up when the unanswered event stream drops.
-    app.useConfigStore.setState({ isConnected: true, isInitialized: true, hasEverConnected: true, connectionPhase: 'connected' });
-  });
-  await until(() => button('Open session switcher') !== null && backButton !== null);
 });
 
 afterAll(async () => {
-  await act(async () => root.unmount());
   await dom.happyDOM.abort();
   for (const [name, descriptor] of originals) {
     if (descriptor) Object.defineProperty(globalThis, name, descriptor);
@@ -114,11 +183,10 @@ afterAll(async () => {
 });
 
 describe('Android Back on the tablet', () => {
+  beforeAll(() => mountApp({ native: true }));
+  afterAll(unmountApp);
   beforeEach(async () => {
-    await act(async () => app.useUIStore.setState({ hybridTabletUIEnabled: true, runOverviewKey: null }));
-    await settle();
-    if (switcherIsOpen()) await press(button('Open session switcher'));
-    if (panelIsOpen()) await press(workspaceButton());
+    await closeLayers();
     minimized = 0;
   });
 
@@ -135,10 +203,51 @@ describe('Android Back on the tablet', () => {
   });
 
   test('with the hybrid layout off, Back still passes the session switcher by', async () => {
-    await act(async () => app.useUIStore.setState({ hybridTabletUIEnabled: false }));
-    await settle();
+    await setHybrid(false);
     await press(button('Open session switcher'));
     await androidBack();
     expect([switcherIsOpen(), minimized]).toEqual([true, 1]);
+  });
+
+  test('closes the run overview before the panel beside it', async () => {
+    await press(workspaceButton());
+    await openOverview();
+    expect([overviewKey(), panelIsOpen()]).toEqual(['run', true]);
+
+    await androidBack();
+    expect([overviewKey(), panelIsOpen(), minimized]).toEqual([null, true, 0]);
+  });
+
+  test('with the hybrid layout off, Back still leaves the app from a run overview', async () => {
+    await setHybrid(false);
+    await openOverview();
+    await androidBack();
+    expect([overviewKey(), minimized]).toEqual(['run', 1]);
+  });
+});
+
+describe('browser Back on the tablet', () => {
+  beforeAll(() => mountApp({ native: false }));
+  afterAll(unmountApp);
+  beforeEach(closeLayers);
+
+  const browserBack = async () => {
+    await act(async () => window.history.back());
+    await settle();
+  };
+
+  test('closes the run overview and stays on the page', async () => {
+    const before = index;
+    await openOverview();
+    await browserBack();
+    expect([overviewKey(), index]).toEqual([null, before]);
+  });
+
+  test('with the hybrid layout off, the run overview holds no Back step', async () => {
+    await setHybrid(false);
+    const before = history();
+    await openOverview();
+    expect(history()).toBe(before);
+    expect(overviewKey()).toBe('run');
   });
 });

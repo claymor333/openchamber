@@ -74,7 +74,7 @@ import { useUpdateStore } from '@/stores/useUpdateStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { SyncProvider } from '@/sync/sync-context';
 
-import { useMobileWorkspaceBack } from './useMobileWorkspaceBack';
+import { useMobileShellBack } from './useMobileWorkspaceBack';
 import { MobileHybridBottomPanel, MobileHybridWorkspaceAside, MobileHybridWorkspaceShell } from './MobileHybridWorkspaceAside';
 import { MobileWorkspaceDrawer } from './MobileWorkspaceDrawer';
 import { SyncAppEffects } from './AppEffects';
@@ -319,7 +319,7 @@ const MobileShell: React.FC<{
 
   const { settingsBackRef, previewBackRef, parentSessionBackRef, registerSettingsBackHandler, registerPreviewBackHandler, registerParentSessionBack } = useMobileBackHandlers();
 
-  const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileWorkspaceBack({
+  const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileShellBack({
     statusCardIsOpen, openZones: { right: panelIsOpen, left: leftPanelIsOpen, bottom: bottomPanelIsOpen }, closeZone: closeHybridZone,
     workspaceOpen, workspaceTab, previewBackRef, closeWorkspace, sessionsSheetOpen, setSessionsSheetOpen,
   });

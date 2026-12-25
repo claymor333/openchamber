@@ -1,6 +1,7 @@
 import React from 'react';
 import type { MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextZone } from '@/lib/workspace/zones';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useUIStore } from '@/stores/useUIStore';
 import { resolveMobileWorkspaceBackIntent, resolveTopmostOpenContextZone } from './mobileWorkspaceNavigation';
 
@@ -37,4 +38,16 @@ export const useMobileWorkspaceBack = ({
   }, [closeWorkspace, closeZone, intent, previewBackRef, setSessionsSheetOpen, statusCardIsOpen, topmostZone, workspaceTab]);
 
   return { workspaceLayerOpen: statusCardIsOpen || intent !== 'none', closeWorkspaceLayer };
+};
+
+export const useMobileShellBack = (layers: Parameters<typeof useMobileWorkspaceBack>[0]) => {
+  const { isHybridTablet } = useHybridTabletLayout();
+  const runOverviewIsOpen = useUIStore((state) => isHybridTablet && state.runOverviewKey !== null);
+  const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileWorkspaceBack(layers);
+  const closeShellLayer = React.useCallback(() => {
+    if (!runOverviewIsOpen) return closeWorkspaceLayer();
+    useUIStore.getState().setRunOverviewKey(null);
+    return true;
+  }, [closeWorkspaceLayer, runOverviewIsOpen]);
+  return { workspaceLayerOpen: runOverviewIsOpen || workspaceLayerOpen, closeWorkspaceLayer: closeShellLayer };
 };
