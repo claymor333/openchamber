@@ -55,7 +55,9 @@ let openComment: ReturnType<typeof useOpenCommentSource>['open'];
 type Drawer = { changes: ChangesRequest; tab: MobileWorkspaceTab; open: boolean };
 let drawer: Drawer;
 let panelWidth: number;
-let workspace: { isOpen: boolean; open: () => void; toggle: () => void };
+let workspaceIsOpen: boolean;
+let openWorkspaceBySwipe: () => void;
+let tapWorkspaceButton: () => void;
 let root: Root;
 
 const Callers: React.FC = () => {
@@ -77,7 +79,9 @@ const Shell: React.FC<{ direction: 'ltr' | 'rtl' }> = ({ direction }) => {
     setWorkspaceOpen: setOpen, setWorkspaceTab: setTab, setChangesRequest: setChanges,
   });
   panelWidth = workspacePanelWidth;
-  workspace = { isOpen: dockedPanelIsOpen, open: openWorkspace, toggle: toggleWorkspace };
+  workspaceIsOpen = dockedPanelIsOpen;
+  openWorkspaceBySwipe = openWorkspace;
+  tapWorkspaceButton = toggleWorkspace;
   const actions = React.useMemo<MobileAppActions>(() => ({
     openChanges: ({ diffPath, staged, scope, turnId, sessionId, directory } = {}) => {
       openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId, sessionId, directory } : null);
@@ -136,11 +140,11 @@ test('the workspace button closes the docked sidebar and brings back the same ta
       useUIStore.setState({ contextPanelByDirectory: {}, contextSurfaceZones, expandedContextZone });
       await act(async () => useUIStore.getState().openContextSurface(DIRECTORY, 'git'));
       await act(async () => useUIStore.getState().openContextSurface(DIRECTORY, 'notes'));
-      expect(workspace.isOpen).toBe(true);
-      await act(async () => workspace.toggle());
-      expect(workspace.isOpen).toBe(false);
-      await act(async () => workspace.toggle());
-      expect(workspace.isOpen).toBe(true);
+      expect(workspaceIsOpen).toBe(true);
+      await act(async () => tapWorkspaceButton());
+      expect(workspaceIsOpen).toBe(false);
+      await act(async () => tapWorkspaceButton());
+      expect(workspaceIsOpen).toBe(true);
       const panel = useUIStore.getState().contextPanelByDirectory[DIRECTORY];
       expect(panel && resolveZoneActiveTab(panel, contextSurfaceZones, zone)?.mode).toBe('notes');
     }
@@ -153,27 +157,27 @@ test('with a run overview over the chat the workspace button returns to the chat
   useUIStore.setState({ contextSurfaceZones: withRailDock({}, 'bottom') });
   const covered = () => useUIStore.getState().runOverviewKey !== null;
   await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
-  await act(async () => workspace.toggle());
-  expect([covered(), workspace.isOpen]).toEqual([false, true]);
+  await act(async () => tapWorkspaceButton());
+  expect([covered(), workspaceIsOpen]).toEqual([false, true]);
   await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
-  expect(workspace.isOpen).toBe(false);
-  await act(async () => workspace.toggle());
-  expect([covered(), workspace.isOpen]).toEqual([false, true]);
+  expect(workspaceIsOpen).toBe(false);
+  await act(async () => tapWorkspaceButton());
+  expect([covered(), workspaceIsOpen]).toEqual([false, true]);
 
   useUIStore.setState({ contextSurfaceZones: {}, contextPanelByDirectory: {} });
   await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
-  await act(async () => workspace.toggle());
-  expect([covered(), workspace.isOpen]).toEqual([true, true]);
+  await act(async () => tapWorkspaceButton());
+  expect([covered(), workspaceIsOpen]).toEqual([true, true]);
   await act(async () => useUIStore.setState({ runOverviewKey: null }));
 });
 
 test('a swipe that opens the workspace never closes it, and phones keep the drawer', async () => {
   await mount(true);
-  await act(async () => workspace.open());
-  await act(async () => workspace.open());
-  expect(workspace.isOpen).toBe(true);
+  await act(async () => openWorkspaceBySwipe());
+  await act(async () => openWorkspaceBySwipe());
+  expect(workspaceIsOpen).toBe(true);
   await act(async () => useUIStore.setState({ hybridTabletUIEnabled: false }));
-  await act(async () => workspace.toggle());
+  await act(async () => tapWorkspaceButton());
   expect(drawer.open).toBe(true);
 });
 
