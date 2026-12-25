@@ -447,7 +447,7 @@ export const SessionTabsStrip: React.FC<{
     return () => observer.disconnect();
   }, [updateEdges, tabIds, tabs.length, showDraftTab, currentSessionId]);
 
-  React.useEffect(() => {
+  const revealActiveTab = React.useCallback(() => {
     const node = scrollRef.current;
     const tab = node?.querySelector<HTMLElement>('[data-active-session-tab]');
     if (!node || !tab) return;
@@ -455,7 +455,22 @@ export const SessionTabsStrip: React.FC<{
     if (delta === 0) return;
     node.scrollLeft += delta;
     updateEdges();
-  }, [currentSessionId, updateEdges]);
+  }, [updateEdges]);
+  React.useEffect(revealActiveTab, [currentSessionId, revealActiveTab]);
+
+  const revealsOnResize = touch !== undefined;
+  React.useEffect(() => {
+    const node = scrollRef.current;
+    if (!revealsOnResize || !node || !globalThis.ResizeObserver) return;
+    let width = node.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (node.clientWidth === width) return;
+      width = node.clientWidth;
+      revealActiveTab();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [revealActiveTab, revealsOnResize]);
 
   const maskImage = edges.left && edges.right
     ? `linear-gradient(to right, transparent, black ${SESSION_TAB_EDGE_FADE_PX}px, black calc(100% - ${SESSION_TAB_EDGE_FADE_PX}px), transparent)`

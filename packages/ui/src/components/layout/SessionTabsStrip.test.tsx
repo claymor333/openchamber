@@ -303,3 +303,35 @@ test('without the touch controls the close button waits for a hover, as on the d
   expect(tab('waiting').querySelector('[aria-label="Close tab"]')?.className).toContain('opacity-0');
   expect(tabFace('other').hasAttribute('aria-haspopup')).toBe(false);
 });
+
+for (const [where, touch, expected] of [['tablet', TOUCH, 268], ['desktop', undefined, 0]] as const) {
+  test(`on the ${where} a strip that gets narrower ${touch ? 'keeps' : 'does not scroll to'} the active tab`, async () => {
+    const observers = new Map<Element, Set<() => void>>();
+    Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, writable: true, value: class {
+      constructor(private readonly notify: () => void) {}
+      observe(element: Element) { observers.set(element, (observers.get(element) ?? new Set()).add(this.notify)); }
+      disconnect() { for (const notifiers of observers.values()) notifiers.delete(this.notify); }
+    } });
+    await renderStrip(false, touch);
+    const scroller = host.querySelector<HTMLElement>('.session-tabs-scroll');
+    if (!scroller) throw new Error('Expected the scroller of the tabs');
+    let width = 900;
+    Object.defineProperty(scroller, 'clientWidth', { get: () => width });
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, width, 40);
+    tab('other').getBoundingClientRect = () => new DOMRect(568 - scroller.scrollLeft, 0, 176, 40);
+    const resizeTo = (next: number) => act(async () => {
+      width = next;
+      for (const notify of [...observers.get(scroller) ?? []]) notify();
+    });
+
+    scroller.scrollLeft = 0;
+    await resizeTo(880);
+    expect(scroller.scrollLeft).toBe(0);
+    await resizeTo(500);
+    expect(scroller.scrollLeft).toBe(expected);
+
+    scroller.scrollLeft = 0;
+    await resizeTo(500);
+    expect(scroller.scrollLeft).toBe(0);
+  });
+}
