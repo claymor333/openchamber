@@ -697,14 +697,16 @@
       "surfaces": [
         "web",
         "desktop",
-        "vscode"
+        "vscode",
+        "mobile"
       ]
     },
     "sessionTabsPerWorkspace": {
       "scope": "profile",
       "surfaces": [
         "web",
-        "desktop"
+        "desktop",
+        "mobile"
       ]
     },
     "allowPromptingSubagentSessions": {

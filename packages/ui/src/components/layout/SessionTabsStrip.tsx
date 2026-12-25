@@ -15,6 +15,7 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragMoveEvent,
   type Modifier,
 } from '@dnd-kit/core';
 import {
@@ -28,7 +29,7 @@ import { ContextMenu } from '@base-ui/react/context-menu';
 import { ContextMenu as ContextMenuRoot, ContextMenuContent } from '@/components/ui/context-menu';
 import type { Session } from '@/lib/opencode/model';
 
-import { contextSessionMenuSlots, type SessionMenuSlots } from '@/components/session/sidebar/sessions/sessionMenuSlots';
+import { contextSessionMenuSlots, touchContextSessionMenuSlots, type SessionMenuSlots } from '@/components/session/sidebar/sessions/sessionMenuSlots';
 import { Icon } from '@/components/icon/Icon';
 import { cn } from '@/lib/utils';
 import { isRightToLeft, useI18n } from '@/lib/i18n';
@@ -50,10 +51,12 @@ import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
 import { getLeadAvatar } from '@/lib/sessionLead';
 import { LeadAvatarIcon } from '@/components/session/LeadAvatarIcon';
+import { useActiveTabInView } from '@/hooks/useActiveTabInView';
 import { useIsSessionAiRenamePending } from '@/sync/use-session-ai-rename';
 import { useMultiRunMemberIds } from '@/lib/multirun/useMultiRuns';
 import { SessionProjectIcon } from './SessionProjectIcon';
 import { SESSION_TAB_EDGE_FADE_PX, sessionTabRevealDelta } from './sessionTabReveal';
+import { isFingerMenuEvent, isTouchDrag, leftTheHold, openTabMenuAfterHold, TOUCH_TAB_HOLD, type SessionTabsTouch } from './sessionTabTouch';
 
 const restrictToXAxis: Modifier = ({ transform }) => ({ ...transform, y: 0 });
 
@@ -65,6 +68,7 @@ export type SessionTabMenuArgs = {
   isActive: boolean;
   select: () => void;
   closeOtherTabs: () => void;
+  touch: boolean;
   components: SessionMenuSlots;
 };
 
@@ -95,8 +99,9 @@ const SessionTabItem: React.FC<{
   closeOtherTabs: (id: string) => void;
   onMenuOpenChangeComplete?: (open: boolean) => void;
   menuReturnsFocus?: () => boolean;
+  touch?: SessionTabsTouch;
   children?: React.ReactNode;
-}> = ({ tab, tabNumber, isActive, isPreview, suppressControls, onSelect, onPin, onClose, renderMenu, closeOtherTabs, onMenuOpenChangeComplete, menuReturnsFocus, children }) => {
+}> = ({ tab, tabNumber, isActive, isPreview, suppressControls, touch, onSelect, onPin, onClose, renderMenu, closeOtherTabs, onMenuOpenChangeComplete, menuReturnsFocus, children }) => {
   const { t } = useI18n();
   const shortcutOverrides = useUIStore((state) => state.shortcutOverrides);
   const tabPrefix = getEffectiveShortcutPrefix('switch_session_tab', shortcutOverrides);
@@ -133,14 +138,41 @@ const SessionTabItem: React.FC<{
     isActive,
     select: () => onSelect(tab),
     closeOtherTabs: () => closeOtherTabs(tab.id),
-    components: contextSessionMenuSlots,
+    touch: touch !== undefined,
+    components: touch ? touchContextSessionMenuSlots : contextSessionMenuSlots,
   };
+
+  const closeButton = suppressControls ? null : (
+    <Tooltip>
+    <TooltipTrigger asChild>
+    <button
+      type="button"
+      aria-label={t('header.sessionTabs.closeTab')}
+      onClick={(event) => { event.stopPropagation(); onClose(tab.id); }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onTouchStart={touch ? (event) => event.stopPropagation() : undefined}
+      onMouseDown={touch ? (event) => event.stopPropagation() : undefined}
+      className={touch
+        ? '-me-2 flex h-10 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:text-foreground'
+        : 'absolute inset-0 flex items-center justify-center rounded text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/session-tab:opacity-100'}
+    >
+      <Icon name="close" className={touch ? 'size-4' : 'size-3.5'} />
+    </button>
+    </TooltipTrigger>
+    <TooltipContent side="bottom" sideOffset={6}><TooltipLabelWithShortcut label={t('header.sessionTabs.closeTab')} shortcut={isActive ? formatShortcutForDisplay(isDesktopShell() ? 'mod+w' : getEffectiveShortcutCombo('close_session_tab', shortcutOverrides), '') : undefined} /></TooltipContent>
+    </Tooltip>
+  );
 
   return (
     <div
       ref={setNodeRef}
       style={{ transform: DndCSS.Translate.toString(transform), transition }}
-      className={cn('app-region-no-drag session-tab-slot flex h-7 w-44 shrink-0 touch-none', isDragging && 'z-10 opacity-60')}
+      className={cn(
+        'app-region-no-drag session-tab-slot flex shrink-0',
+        touch ? 'session-tab-touch h-10' : 'h-7 touch-none',
+        touch && suppressControls ? 'w-[min(18rem,100cqw-2.5rem)]' : 'w-44',
+        isDragging && 'z-10 opacity-60',
+      )}
       data-active={isActive ? 'true' : 'false'}
       data-session-tab={tab.id}
       {...(isActive ? { 'data-active-session-tab': true } : {})}
@@ -157,9 +189,10 @@ const SessionTabItem: React.FC<{
         <ContextMenu.Trigger
               render={(triggerProps) => (
                 <div
-                  {...triggerProps}
+                  {...(touch ? touchTriggerProps(triggerProps) : triggerProps)}
                   role="tab"
                   aria-selected={isActive}
+                  {...(touch && isActive ? { 'aria-haspopup': 'dialog' as const, 'aria-expanded': touch.switcherOpen } : {})}
                   tabIndex={isActive ? undefined : 0}
                   onClick={(event) => {
                     if (event.altKey) {
@@ -172,6 +205,7 @@ const SessionTabItem: React.FC<{
                       return;
                     }
                     if (!isActive) onSelect(tab);
+                    else if (!suppressControls) touch?.onActiveTabPress(event.currentTarget);
                   }}
                   onDoubleClick={isPreview ? () => onPin(tab.id) : undefined}
                   onKeyDown={isActive ? undefined : (event) => {
@@ -187,7 +221,7 @@ const SessionTabItem: React.FC<{
                     }
                   }}
                   className={cn(
-                    'session-tab group/session-tab relative flex h-7 w-full min-w-0 select-none items-center rounded-md px-2',
+                    'session-tab group/session-tab relative flex h-full w-full min-w-0 select-none items-center rounded-md px-2',
                     isActive
                       ? 'bg-interactive-selection text-interactive-selection-foreground'
                       : 'cursor-pointer text-muted-foreground hover:bg-interactive-hover hover:text-foreground',
@@ -198,24 +232,9 @@ const SessionTabItem: React.FC<{
                       <SessionProjectIcon
                         directory={resolveGlobalSessionDirectory(tab.session)}
                         projectID={tab.session.projectID || null}
-                        className={cn(!suppressControls && 'group-hover/session-tab:opacity-0 group-has-[:focus-visible]/session-tab:opacity-0')}
+                        className={cn(!touch && !suppressControls && 'group-hover/session-tab:opacity-0 group-has-[:focus-visible]/session-tab:opacity-0')}
                       />
-                      {!suppressControls ? (
-                        <Tooltip>
-                        <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label={t('header.sessionTabs.closeTab')}
-                          onClick={(event) => { event.stopPropagation(); onClose(tab.id); }}
-                          onPointerDown={(event) => event.stopPropagation()}
-                          className="absolute inset-0 flex items-center justify-center rounded text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/session-tab:opacity-100"
-                        >
-                          <Icon name="close" className="size-3.5" />
-                        </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" sideOffset={6}><TooltipLabelWithShortcut label={t('header.sessionTabs.closeTab')} shortcut={isActive ? formatShortcutForDisplay(isDesktopShell() ? 'mod+w' : getEffectiveShortcutCombo('close_session_tab', shortcutOverrides), '') : undefined} /></TooltipContent>
-                        </Tooltip>
-                      ) : null}
+                      {touch ? null : closeButton}
                     </span>
                     {leadAvatar ? (
                       <LeadAvatarIcon sessionId={tab.id} avatar={leadAvatar} className="me-1 size-3 shrink-0" role="img" aria-hidden={false} aria-label={t('sessions.sidebar.session.leadMark')} />
@@ -240,6 +259,8 @@ const SessionTabItem: React.FC<{
                     ) : showDot ? (
                       <SessionActivityIndicator state={turnActivity ?? (isFailed ? 'failed' : 'unread')} className="ms-1.5 shrink-0" />
                     ) : null}
+                    {touch && isActive && !suppressControls ? <SwitcherMark open={touch.switcherOpen} /> : null}
+                    {touch ? closeButton : null}
                   </div>
                 </div>
               )}
@@ -255,13 +276,26 @@ const SessionTabItem: React.FC<{
   );
 };
 
+const SwitcherMark: React.FC<{ open: boolean }> = ({ open }) => (
+  <Icon name="arrow-down-s" className={cn('size-4 shrink-0 transition-transform duration-150', open && 'rotate-180')} />
+);
+
+const touchTriggerProps = ({ onTouchStart: _longPressMenu, onContextMenu, ...props }: React.ComponentProps<'div'>): React.ComponentProps<'div'> => ({
+  ...props,
+  onContextMenu: (event) => {
+    if (isFingerMenuEvent(event.nativeEvent)) event.preventDefault();
+    else onContextMenu?.(event);
+  },
+});
+
 export const SessionTabsStrip: React.FC<{
   renderMenu: (args: SessionTabMenuArgs) => React.ReactNode;
   onMenuOpenChangeComplete?: (open: boolean) => void;
   suppressActiveTabControls?: boolean;
   menuReturnsFocus?: () => boolean;
+  touch?: SessionTabsTouch;
   children: React.ReactNode;
-}> = ({ renderMenu, onMenuOpenChangeComplete, suppressActiveTabControls = false, menuReturnsFocus, children }) => {
+}> = ({ renderMenu, onMenuOpenChangeComplete, suppressActiveTabControls = false, menuReturnsFocus, touch, children }) => {
   const { t, direction } = useI18n();
   // external: https://docs.dndkit.com/presets/sortable/sortable-strategies RTL uses rectangle sorting because horizontal-list sorting assumes later items are farther right.
   const isRtl = direction === 'rtl';
@@ -367,15 +401,25 @@ export const SessionTabsStrip: React.FC<{
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: touch ? TOUCH_TAB_HOLD : { delay: 200, tolerance: 6 } }),
   );
 
+  const holdMovedRef = React.useRef(false);
+  const handleDragStart = React.useCallback(() => { holdMovedRef.current = false; }, []);
+  const handleDragMove = React.useCallback((event: DragMoveEvent) => {
+    if (leftTheHold(event.delta)) holdMovedRef.current = true;
+  }, []);
+  const opensMenuOnHold = touch !== undefined;
   const handleDragEnd = React.useCallback((event: DragEndEvent) => {
     const { active, over } = event;
+    if (opensMenuOnHold && isTouchDrag(event.activatorEvent) && !holdMovedRef.current) {
+      openTabMenuAfterHold(active);
+      return;
+    }
     if (over && active.id !== over.id) {
       reorderTabs(String(active.id), String(over.id));
     }
-  }, [reorderTabs]);
+  }, [opensMenuOnHold, reorderTabs]);
 
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const [edges, setEdges] = React.useState({ left: false, right: false });
@@ -406,7 +450,7 @@ export const SessionTabsStrip: React.FC<{
     return () => observer.disconnect();
   }, [updateEdges, tabIds, tabs.length, showDraftTab, currentSessionId]);
 
-  React.useEffect(() => {
+  const revealActiveTab = React.useCallback(() => {
     const node = scrollRef.current;
     const tab = node?.querySelector<HTMLElement>('[data-active-session-tab]');
     if (!node || !tab) return;
@@ -414,7 +458,14 @@ export const SessionTabsStrip: React.FC<{
     if (delta === 0) return;
     node.scrollLeft += delta;
     updateEdges();
-  }, [currentSessionId, updateEdges]);
+  }, [updateEdges]);
+  useActiveTabInView({
+    scrollerRef: scrollRef,
+    reveal: revealActiveTab,
+    activeId: currentSessionId,
+    followWidth: touch !== undefined,
+    isEditing: suppressActiveTabControls,
+  });
 
   const maskImage = edges.left && edges.right
     ? `linear-gradient(to right, transparent, black ${SESSION_TAB_EDGE_FADE_PX}px, black calc(100% - ${SESSION_TAB_EDGE_FADE_PX}px), transparent)`
@@ -428,8 +479,14 @@ export const SessionTabsStrip: React.FC<{
 
   const showPendingTab = Boolean(currentSessionId) && !tabs.some((tab) => tab.id === currentSessionId);
 
+  const currentTabPress = touch ? {
+    'aria-haspopup': 'dialog' as const,
+    'aria-expanded': touch.switcherOpen,
+    onClick: (event: React.MouseEvent<HTMLElement>) => touch.onActiveTabPress(event.currentTarget),
+  } : undefined;
+
   return (
-    <div className="flex h-full min-w-0 flex-1 items-center" role="tablist" aria-label={t('header.sessionTabs.stripAria')}>
+    <div className={cn('flex h-full min-w-0 flex-1 items-center', touch && '@container')} role="tablist" aria-label={t('header.sessionTabs.stripAria')}>
       <div
         ref={scrollRef}
         onScroll={updateEdges}
@@ -443,6 +500,8 @@ export const SessionTabsStrip: React.FC<{
             sensors={sensors}
             collisionDetection={closestCenter}
             modifiers={[restrictToXAxis]}
+            onDragStart={handleDragStart}
+            onDragMove={handleDragMove}
             onDragEnd={handleDragEnd}
           >
             <SortableContext items={tabIdsInOrder} strategy={isRtl ? rectSortingStrategy : horizontalListSortingStrategy}>
@@ -461,6 +520,7 @@ export const SessionTabsStrip: React.FC<{
                   closeOtherTabs={handleCloseOthers}
                   onMenuOpenChangeComplete={onMenuOpenChangeComplete}
                   menuReturnsFocus={menuReturnsFocus}
+                  touch={touch}
                 >
                   {tab.id === currentSessionId ? children : null}
                 </SessionTabItem>
@@ -471,7 +531,8 @@ export const SessionTabsStrip: React.FC<{
             <div
               role="tab"
               aria-selected
-              className="app-region-no-drag session-tab-slot flex h-7 w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2 text-interactive-selection-foreground"
+              {...currentTabPress}
+              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2 text-interactive-selection-foreground', touch ? 'session-tab-touch h-10' : 'h-7')}
               data-active="true"
               data-active-session-tab
             >
@@ -481,16 +542,20 @@ export const SessionTabsStrip: React.FC<{
                   {draftFirstLine || t('sessions.switcher.draftTitle')}
                 </span>
               </div>
+              {touch ? <SwitcherMark open={touch.switcherOpen} /> : null}
             </div>
           ) : null}
           {showPendingTab ? (
             <div
               role="tab"
               aria-selected
-              className="app-region-no-drag session-tab-slot flex h-7 w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2"
+              {...currentTabPress}
+              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2', touch ? 'session-tab-touch h-10' : 'h-7')}
               data-active="true"
+              data-active-session-tab={touch ? true : undefined}
             >
               <div className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">{children}</div>
+              {touch ? <SwitcherMark open={touch.switcherOpen} /> : null}
             </div>
           ) : null}
         </div>
@@ -501,9 +566,12 @@ export const SessionTabsStrip: React.FC<{
             type="button"
             onClick={openNewSessionHere}
             aria-label={t('sessions.sidebar.header.actions.newSession')}
-            className="app-region-no-drag ms-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              'app-region-no-drag inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              touch ? 'size-10 touch-manipulation' : 'ms-1 size-6',
+            )}
           >
-            <Icon name="add" className="size-4" />
+            <Icon name="add" className={touch ? 'size-5' : 'size-4'} />
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={6}>

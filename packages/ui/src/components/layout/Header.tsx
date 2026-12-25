@@ -24,7 +24,6 @@ import { useOpenProjectLabel } from '@/components/session/useOpenProjectLabel';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useGitBranchLabel } from '@/stores/useGitStore';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
-import { archiveUndoToastOptions, collectSessionSubtreeIds, deleteSessionsAfterUndo } from '@/components/session/sidebar/sessions/sessionSubtreeActions';
 import { streamPerfCount } from '@/stores/utils/streamDebug';
 
 import { useDesktopWindowControlsLayout } from '@/hooks/useDesktopWindowControlsLayout';
@@ -39,12 +38,10 @@ import { useDraftRemoteTarget } from '@/lib/locations/useDraftRemoteTarget';
 import { panelContentDirectory } from '@/lib/spaces/space-creation-requests';
 import { HeaderPlaceMark } from '@/components/session/spaces/HeaderPlaceMark';
 import { SessionSwitcherDropdown } from '@/components/session/SessionSwitcherDropdown';
-import { SessionTabsStrip, type SessionTabMenuArgs } from './SessionTabsStrip';
-import { SessionMenuItemHint } from '@/components/session/SessionMenuItemHint';
-import { MoveSessionDialog } from '@/components/session/MoveSessionDialog';
+import { SessionTabsStrip } from './SessionTabsStrip';
+import { useHeaderSessionActions } from './useHeaderSessionActions';
 import { HeaderSessionActionsMenuItems } from './HeaderSessionActionsMenuItems';
 import { dropdownSessionMenuSlots } from '@/components/session/sidebar/sessions/sessionMenuSlots';
-import { useSessionMarkdownExport } from '@/components/session/sidebar/sessions/useSessionMarkdownExport';
 import { HeaderContextUsage } from './HeaderContextUsage';
 import { HeaderProjectControls } from './HeaderProjectControls';
 import { DESKTOP_HEADER_ICON_BUTTON_CLASS, DESKTOP_HEADER_QUIET_ICON_BUTTON_CLASS } from './headerIconButtonClass';
@@ -52,10 +49,7 @@ import { canUseElectronDesktopIPC, getMiniChatRuntimeArgs, invokeDesktop, isDesk
 import { Icon } from "@/components/icon/Icon";
 import { getInlineStartSide, useI18n } from '@/lib/i18n';
 import { useShallow } from 'zustand/react/shallow';
-import { toast } from '@/components/ui';
-import { handleSessionRenameKeyDown } from '@/components/session/sessionRenameKeyboard';
 import { useIsSessionAiRenamePending } from '@/sync/use-session-ai-rename';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useMultiRunTitle } from '@/lib/multirun/useMultiRuns';
 import { titlebarControlsWidthReaderRef } from './titlebarControlsWidth';
@@ -330,94 +324,14 @@ export const Header: React.FC = () => {
     const trimmedTitle = currentSession?.title?.trim();
     return trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : 'Untitled Session';
   }, [activeProjectLabel, currentSession?.title, currentSessionId]);
-  const updateSessionTitle = useSessionUIStore((state) => state.updateSessionTitle);
-  const archiveSessions = useSessionUIStore((state) => state.archiveSessions);
-  const deleteSessions = useSessionUIStore((state) => state.deleteSessions);
-  const [isRenamingHeaderSession, setIsRenamingHeaderSession] = React.useState(false);
   const [isHeaderSessionMenuOpen, setIsHeaderSessionMenuOpen] = React.useState(false);
-  const pendingHeaderRenameRef = React.useRef<string | null>(null);
-  const [headerSessionTitleDraft, setHeaderSessionTitleDraft] = React.useState('');
-  const [moveSessionTarget, setMoveSessionTarget] = React.useState<{ sessionId: string; directory: string } | null>(null);
-  const sessionExport = useSessionMarkdownExport();
-  const [pendingDeleteSessionId, setPendingDeleteSessionId] = React.useState<string | null>(null);
-  const pendingDeleteSessionTitle = useGlobalSessionsStore((state) => (pendingDeleteSessionId
-    ? state.entityById.get(pendingDeleteSessionId)?.title?.trim() || null
-    : null)) ?? t('sessions.sidebar.session.untitled');
-  const headerRenameFormRef = React.useRef<HTMLFormElement | null>(null);
-  const headerRenameOpenRef = React.useRef(false);
-  headerRenameOpenRef.current = isRenamingHeaderSession;
-
-
-  const beginHeaderSessionRename = React.useCallback(() => {
-    if (!currentSessionId) return;
-    headerRenameOpenRef.current = true;
-    setHeaderSessionTitleDraft(currentSession?.title?.trim() || currentSessionTitle);
-    setIsRenamingHeaderSession(true);
-  }, [currentSession?.title, currentSessionId, currentSessionTitle]);
-
-  const beginHeaderSessionRenameRef = React.useRef(beginHeaderSessionRename);
-  beginHeaderSessionRenameRef.current = beginHeaderSessionRename;
-
-  const focusHeaderRenameInput = React.useCallback((node: HTMLInputElement | null) => {
-    if (!node) return;
-    node.focus();
-    node.select();
-  }, []);
-
-  React.useEffect(() => {
-    setIsHeaderSessionMenuOpen(false);
-    setPendingDeleteSessionId(null);
-    if (currentSessionId && pendingHeaderRenameRef.current === currentSessionId) {
-      pendingHeaderRenameRef.current = null;
-      beginHeaderSessionRenameRef.current();
-      return;
-    }
-    setIsRenamingHeaderSession(false);
-    setHeaderSessionTitleDraft('');
-  }, [currentSessionId]);
-
-  const saveHeaderSessionRename = React.useCallback(async () => {
-    if (!currentSessionId) return;
-    const title = headerSessionTitleDraft.trim();
-    if (title && title !== currentSession?.title?.trim()) {
-      await updateSessionTitle(currentSessionId, title);
-    }
-    setIsRenamingHeaderSession(false);
-  }, [currentSession?.title, currentSessionId, headerSessionTitleDraft, updateSessionTitle]);
-
-  React.useEffect(() => {
-    if (!isRenamingHeaderSession) return;
-    const handleDocumentMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target || !headerRenameFormRef.current?.contains(target)) {
-        void saveHeaderSessionRename();
-      }
-    };
-    document.addEventListener('mousedown', handleDocumentMouseDown);
-    return () => document.removeEventListener('mousedown', handleDocumentMouseDown);
-  }, [isRenamingHeaderSession, saveHeaderSessionRename]);
-
-  const runHeaderRetentionAction = React.useCallback(async (action: 'archive' | 'delete', sessionId: string) => {
-    const ids = [sessionId, ...collectSessionSubtreeIds(sessionId, [], action === 'delete')];
-    const reopenId = useSessionUIStore.getState().currentSessionId === sessionId ? sessionId : null;
-    if (action === 'delete') {
-      const result = await deleteSessionsAfterUndo({ ids, message: t('sessions.sidebar.session.delete.success'), remove: deleteSessions }, t);
-      if (result && result.failedIds.length > 0) toast.error(t('sessions.sidebar.session.delete.error'));
-      return;
-    }
-    const { archivedIds, failedIds } = await archiveSessions(ids);
-    if (failedIds.length > 0) {
-      toast.error(t('sessions.sidebar.session.archive.error'));
-      return;
-    }
-    toast.success(t('sessions.sidebar.session.archive.success'), archiveUndoToastOptions(archivedIds, reopenId, t));
-  }, [archiveSessions, deleteSessions, t]);
-
-  const confirmHeaderDelete = React.useCallback(async () => {
-    if (!pendingDeleteSessionId) return;
-    setPendingDeleteSessionId(null);
-    await runHeaderRetentionAction('delete', pendingDeleteSessionId);
-  }, [pendingDeleteSessionId, runHeaderRetentionAction]);
+  const sessionActions = useHeaderSessionActions({
+    currentSessionId,
+    sessionTitle: currentSession?.title ?? null,
+    shownTitle: currentSessionTitle,
+  });
+  const { isRenaming: isRenamingHeaderSession, beginRename, runRetentionAction } = sessionActions;
+  React.useEffect(() => { setIsHeaderSessionMenuOpen(false); }, [currentSessionId]);
 
   const openGuestPageId = useUIStore((state) => state.openGuestPageId);
   const guestPage = useGuestsStore((state) => state.guests.find((guest) => guest.id === openGuestPageId));
@@ -688,44 +602,15 @@ export const Header: React.FC = () => {
   useKeybinds({
     rename_current_session: () => {
       if (!currentSessionId || isMobile) return false;
-      beginHeaderSessionRename();
+      beginRename();
     },
     archive_current_session: () => {
       if (!currentSessionId || isMobile) return false;
       if (useGlobalSessionsStore.getState().entityById.get(currentSessionId)?.time.archived) return false;
-      void runHeaderRetentionAction('archive', currentSessionId);
+      void runRetentionAction('archive', currentSessionId);
     },
   });
 
-
-  const requestSessionMove = React.useCallback((sessionId: string, directory: string) => {
-    setMoveSessionTarget({ sessionId, directory });
-  }, []);
-  const exportSession = sessionExport.requestExport;
-
-  const renderSessionTabMenu = React.useCallback(({ session, open, isActive, select, closeOtherTabs, components }: SessionTabMenuArgs) => {
-    const { Item, Separator } = components;
-    return (
-      <>
-        <SessionMenuItemHint hint={t('sessions.sidebar.session.menuHint.closeOtherTabs')}>
-          <Item onClick={closeOtherTabs} className="[&>svg]:me-1">
-            <Icon name="close-circle" className="me-1 h-4 w-4" />{t('header.sessionTabs.closeOtherTabs')}
-          </Item>
-        </SessionMenuItemHint>
-        <Separator />
-        <HeaderSessionActionsMenuItems
-          sessionId={session.id}
-          open={open}
-          slots={components}
-          onRename={() => { if (!isActive) select(); pendingHeaderRenameRef.current = session.id; }}
-          onExport={exportSession}
-          onMoveSession={requestSessionMove}
-          onArchive={() => void runHeaderRetentionAction('archive', session.id)}
-          onDelete={() => setPendingDeleteSessionId(session.id)}
-        />
-      </>
-    );
-  }, [exportSession, requestSessionMove, runHeaderRetentionAction, t]);
 
   const renderDesktop = () => (
     <div
@@ -798,44 +683,7 @@ export const Header: React.FC = () => {
               </Tooltip>
             ) : null}
             <div className="flex min-w-0 flex-col justify-center px-1">
-              {isRenamingHeaderSession ? (
-                <form
-                  ref={headerRenameFormRef}
-                  data-session-rename-form="header"
-                  className="flex w-full min-w-0 items-center gap-2 leading-tight"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void saveHeaderSessionRename();
-                  }}
-                >
-                  <input
-                    ref={focusHeaderRenameInput}
-                    value={headerSessionTitleDraft}
-                    onChange={(event) => setHeaderSessionTitleDraft(event.target.value)}
-                    onKeyDown={(event) => handleSessionRenameKeyDown(event, () => setIsRenamingHeaderSession(false))}
-                    placeholder={t('sessions.sidebar.session.menu.rename')}
-                    className="min-w-0 flex-1 bg-transparent typography-ui-label text-[0.875rem] font-normal leading-tight outline-none placeholder:text-muted-foreground"
-                  />
-                  <button
-                    type="submit"
-                    aria-label={t('sessions.sidebar.session.rename.save')}
-                    title={t('sessions.sidebar.session.rename.save')}
-                    className="shrink-0 text-muted-foreground hover:text-foreground"
-                  >
-                    <Icon name="check" className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsRenamingHeaderSession(false)}
-                    aria-label={t('sessions.sidebar.session.rename.cancel')}
-                    title={t('sessions.sidebar.session.rename.cancel')}
-                    className="shrink-0 text-muted-foreground hover:text-foreground"
-                  >
-                    <Icon name="close" className="size-4" />
-                  </button>
-                </form>
-              ) : isNewSessionDraftOpen ? null : (
+              {isRenamingHeaderSession ? sessionActions.renderRenameForm({ inputClassName: 'min-w-0 flex-1 bg-transparent typography-ui-label text-[0.875rem] font-normal leading-tight outline-none placeholder:text-muted-foreground' }) : isNewSessionDraftOpen ? null : (
                 <span dir="auto" className="oc-ui-start-align oc-truncate typography-ui-label text-[0.875rem] font-normal leading-tight text-foreground max-w-full">
                   {currentSessionTitle}
                 </span>
@@ -869,12 +717,7 @@ export const Header: React.FC = () => {
                 <DropdownMenu
                   open={isHeaderSessionMenuOpen}
                   onOpenChange={setIsHeaderSessionMenuOpen}
-                  onOpenChangeComplete={(open) => {
-                    if (!open && pendingHeaderRenameRef.current && pendingHeaderRenameRef.current === currentSessionId) {
-                      pendingHeaderRenameRef.current = null;
-                      beginHeaderSessionRename();
-                    }
-                  }}
+                  onOpenChangeComplete={sessionActions.handleMenuOpenChangeComplete}
                 >
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="xs" className="h-[1.125rem] w-6 px-0 text-muted-foreground hover:bg-transparent hover:text-foreground" aria-label={t('header.sessionActions.openAria')}>
@@ -883,14 +726,10 @@ export const Header: React.FC = () => {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="min-w-[190px]">
                     <HeaderSessionActionsMenuItems
-                      sessionId={currentSessionId}
+                      {...sessionActions.menuActions(currentSessionId)}
                       open={isHeaderSessionMenuOpen}
                       slots={dropdownSessionMenuSlots}
-                      onRename={() => { pendingHeaderRenameRef.current = currentSessionId; }}
-                      onExport={exportSession}
-                      onMoveSession={requestSessionMove}
-                      onArchive={() => void runHeaderRetentionAction('archive', currentSessionId)}
-                      onDelete={() => setPendingDeleteSessionId(currentSessionId)}
+                      onRename={() => sessionActions.requestRename(currentSessionId)}
                     />
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -900,55 +739,13 @@ export const Header: React.FC = () => {
         ) : (
           <div className="flex h-full min-w-0 flex-1 items-center gap-0.5 text-start">
             <SessionTabsStrip
-              renderMenu={renderSessionTabMenu}
+              renderMenu={sessionActions.renderTabMenu}
               suppressActiveTabControls={isRenamingHeaderSession}
-              menuReturnsFocus={() => !headerRenameOpenRef.current}
-              onMenuOpenChangeComplete={(open) => {
-                if (!open && pendingHeaderRenameRef.current && pendingHeaderRenameRef.current === currentSessionId) {
-                  pendingHeaderRenameRef.current = null;
-                  beginHeaderSessionRename();
-                }
-              }}
+              menuReturnsFocus={sessionActions.menuReturnsFocus}
+              onMenuOpenChangeComplete={sessionActions.handleMenuOpenChangeComplete}
             >
             <div className="flex min-w-0 flex-col justify-center">
-              {isRenamingHeaderSession ? (
-                <form
-                  ref={headerRenameFormRef}
-                  data-session-rename-form="header"
-                  className="flex w-full min-w-0 items-center gap-2 leading-tight"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void saveHeaderSessionRename();
-                  }}
-                >
-                  <input
-                    ref={focusHeaderRenameInput}
-                    value={headerSessionTitleDraft}
-                    onChange={(event) => setHeaderSessionTitleDraft(event.target.value)}
-                    onKeyDown={(event) => handleSessionRenameKeyDown(event, () => setIsRenamingHeaderSession(false))}
-                    placeholder={t('sessions.sidebar.session.menu.rename')}
-                    className="min-w-0 flex-1 bg-transparent text-[0.8125rem] font-medium leading-4 outline-none placeholder:text-muted-foreground"
-                  />
-                  <button
-                    type="submit"
-                    aria-label={t('sessions.sidebar.session.rename.save')}
-                    title={t('sessions.sidebar.session.rename.save')}
-                    className="shrink-0 text-muted-foreground hover:text-foreground"
-                  >
-                    <Icon name="check" className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsRenamingHeaderSession(false)}
-                    aria-label={t('sessions.sidebar.session.rename.cancel')}
-                    title={t('sessions.sidebar.session.rename.cancel')}
-                    className="shrink-0 text-muted-foreground hover:text-foreground"
-                  >
-                    <Icon name="close" className="size-4" />
-                  </button>
-                </form>
-              ) : (
+              {isRenamingHeaderSession ? sessionActions.renderRenameForm({ inputClassName: 'min-w-0 flex-1 bg-transparent text-[0.8125rem] font-medium leading-4 outline-none placeholder:text-muted-foreground' }) : (
                 <span dir="auto" className="block oc-ui-start-align text-[0.8125rem] font-medium leading-4 text-foreground max-w-full">
                   {isNewSessionDraftOpen ? t('sessions.switcher.draftTitle') : currentSessionTitle}
                 </span>
@@ -1024,31 +821,7 @@ export const Header: React.FC = () => {
       >
         {renderDesktop()}
       </header>
-      {moveSessionTarget ? (
-        <MoveSessionDialog
-          open
-          onOpenChange={(open) => { if (!open) setMoveSessionTarget(null); }}
-          sessionId={moveSessionTarget.sessionId}
-          sourceDirectory={moveSessionTarget.directory}
-        />
-      ) : null}
-      {sessionExport.dialog}
-      <Dialog open={pendingDeleteSessionId !== null} onOpenChange={(open) => { if (!open) setPendingDeleteSessionId(null); }}>
-        <DialogContent showCloseButton={false} className="max-w-sm gap-5">
-          <DialogHeader>
-            <DialogTitle>{t('sessions.sidebar.dialogs.deleteSession.title')}</DialogTitle>
-            <DialogDescription>{t('sessions.sidebar.dialogs.deleteSession.single', { sessionTitle: pendingDeleteSessionTitle })}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setPendingDeleteSessionId(null)}>
-              {t('sessions.sidebar.dialogs.cancel')}
-            </Button>
-            <Button variant="destructive" size="sm" onClick={() => void confirmHeaderDelete()}>
-              {t('sessions.sidebar.bulkActions.delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {sessionActions.dialogs}
     </>
   );
 };

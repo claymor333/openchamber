@@ -76,3 +76,15 @@ test('a phone never offers it, and the main window always does', async () => {
   await render('desktop', { width: 1468, height: 917 });
   expect(Boolean(edgeReveal())).toBe(true);
 });
+
+test('session tabs and their separate sets are offered on a tablet only while the hybrid layout is in use', async () => {
+  const tabs = () => document.querySelector('[data-settings-item="appearance.session-tabs"] [role="checkbox"]');
+  const perWorkspace = () => document.querySelector('[aria-label="Toggle separate tabs for each project, worktree and space"]');
+  useUIStore.setState({ sessionTabsEnabled: true });
+  await render('mobile', { width: 1468, height: 917 });
+  expect(Boolean(tabs())).toBe(false);
+  expect(Boolean(perWorkspace())).toBe(false);
+  await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
+  expect(tabs()?.getAttribute('aria-checked')).toBe('true');
+  expect(Boolean(perWorkspace())).toBe(true);
+});

@@ -3172,6 +3172,17 @@ html.desktop-runtime .markdown-content [data-openchamber-file-link="true"] {
   border-radius: 9999px;
   background: var(--border);
 }
+.session-tab-slot.session-tab-touch::before {
+  top: calc(50% - 6px);
+}
+/* On touch a swipe scrolls the tabs only while some are out of view. A strip
+   that fits takes the swipe itself, or the browser would leave the page. */
+.session-tab-touch {
+  touch-action: none;
+}
+.session-tabs-scroll[data-tabs-overflow] .session-tab-touch {
+  touch-action: pan-x;
+}
 .session-tab-slot[data-active='true'] + .session-tab-slot::before,
 .session-tab-slot:not([data-active='true']):hover::before,
 .session-tab-slot:not([data-active='true']):hover + .session-tab-slot::before {

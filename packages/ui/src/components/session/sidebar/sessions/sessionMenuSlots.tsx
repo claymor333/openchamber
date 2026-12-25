@@ -60,3 +60,15 @@ export const contextSessionMenuSlots: SessionMenuSlots = {
     );
   },
 };
+
+const TOUCH_ROW_CLASS = 'min-h-10';
+
+export const touchContextSessionMenuSlots: SessionMenuSlots = {
+  ...contextSessionMenuSlots,
+  Item: ({ className, ...props }: React.ComponentProps<typeof ContextMenuItem>) => (
+    <ContextMenuItem className={cn(TOUCH_ROW_CLASS, className)} {...props} />
+  ),
+  SubTrigger: ({ className, ...props }: React.ComponentProps<typeof ContextMenuSubTrigger>) => (
+    <ContextMenuSubTrigger className={cn(TOUCH_ROW_CLASS, className)} {...props} />
+  ),
+};

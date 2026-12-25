@@ -351,7 +351,7 @@ const PanelsAndLinksSection: React.FC = () => {
 
   return (
     <SettingsSection title={t('settings.layout.general.panels.title')} contentClassName={SETTINGS_OPTION_STACK_CLASS}>
-      {!isMobile ? (
+      {!isMobile || isHybridTablet ? (
         <SettingsCheckboxRow
           checked={sessionTabsEnabled}
           onChange={setSessionTabsEnabled}
@@ -361,7 +361,7 @@ const PanelsAndLinksSection: React.FC = () => {
           settingsItem="appearance.session-tabs"
         />
       ) : null}
-      {!isMobile && sessionTabsEnabled ? (
+      {(!isMobile || isHybridTablet) && sessionTabsEnabled ? (
         <SettingsCheckboxRow
           checked={sessionTabsPerWorkspace}
           onChange={setSessionTabsPerWorkspace}

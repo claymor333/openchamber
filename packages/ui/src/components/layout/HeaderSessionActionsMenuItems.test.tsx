@@ -89,13 +89,14 @@ afterAll(async () => {
   }
 });
 
-const renderMenu = async (menuSlots = slots) => {
+const renderMenu = async (menuSlots = slots, touch = false) => {
   await act(async () => root.render(
     <I18nProvider>
       <HeaderSessionActionsMenuItems
         sessionId="target"
         open={false}
         slots={menuSlots}
+        touch={touch}
         onRename={noop}
         onExport={noop}
         onMoveSession={noop}
@@ -245,4 +246,13 @@ test('offers restore for an archived subsession whose parent is active', async (
   useGlobalSessionsStore.getState().upsertSession({ ...session('target', 2), parentID: 'parent' });
   await renderMenu();
   expect(retentionButton()?.textContent).toBe('Restore');
+});
+
+test('the read row names its mouse shortcut on the desktop and not on touch', async () => {
+  useGlobalSessionsStore.getState().upsertSession(session('target'));
+  const readRow = () => [...document.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Mark as'))?.textContent;
+  await renderMenu();
+  expect(readRow()).toBe('Mark as unreadAlt + Click');
+  await renderMenu(slots, true);
+  expect(readRow()).toBe('Mark as unread');
 });

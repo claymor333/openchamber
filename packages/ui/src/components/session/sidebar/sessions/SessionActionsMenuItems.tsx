@@ -3,12 +3,12 @@ import { toast } from '@/components/ui';
 import { Icon } from '@/components/icon/Icon';
 import { ArrowsMerge } from '@/components/icons/ArrowsMerge';
 import { GuestIcon } from '@/components/layout/GuestRailIcon';
+import { useOpenInNewTab } from '@/components/session/useOpenInNewTab';
 import { SessionAiRenameMenuItem } from '@/components/session/SessionAiRenameMenuItem';
 import { SessionReadMenuItem } from '@/components/session/SessionReadMenuItem';
 import { openSessionInSidePanel } from '@/components/session/sessionSidePanel';
 import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
 import { useGuestActions } from '@/hooks/useGuestSurfaces';
-import { guardGuestPageLeave } from '@/lib/guests/page-dirty';
 import { copySessionId, copySessionLink } from '@/lib/sessionClipboard';
 import { canUseElectronDesktopIPC, getMiniChatRuntimeArgs, invokeDesktop, isVSCodeRuntime } from '@/lib/desktop';
 import { guestSessionActions, type GuestActionEntry } from '@/lib/guests/actions';
@@ -42,7 +42,6 @@ import {
 } from '@/lib/worktrees/sessionWorktreeMove';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSessionFoldersStore } from '@/stores/useSessionFoldersStore';
-import { useSessionTabsStore } from '@/stores/useSessionTabsStore';
 import { useSessionWarmingStore, useSessionWarmUntil } from '@/stores/useSessionWarmingStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { useSessionTurnActivity } from '@/sync/global-session-status';
@@ -199,16 +198,7 @@ export function SessionActionsMenuItems({
     });
   };
 
-  const sessionTabsEnabled = useUIStore((state) => state.sessionTabsEnabled);
-  const hasKeptTab = useSessionTabsStore((state) => state.tabIds.includes(session.id) && state.previewTabId !== session.id);
-  const canOpenInNewTab = !isVSCode && !archived && sessionTabsEnabled && !hasKeptTab;
-  const openInNewTab = () => {
-    guardGuestPageLeave(() => {
-      useUIStore.getState().closeMainSurfaces();
-      useSessionTabsStore.getState().pinTab(session.id);
-      if (!isCurrentSession) useSessionUIStore.getState().setCurrentSession(session.id, directory);
-    });
-  };
+  const openInNewTab = useOpenInNewTab(session.id, directory, archived);
 
   const [worktreeTargets, setWorktreeTargets] = React.useState<SessionWorktreeMenuTarget[]>([]);
   const [worktreeTargetsLoadFailed, setWorktreeTargetsLoadFailed] = React.useState(false);
@@ -465,7 +455,7 @@ export function SessionActionsMenuItems({
   const machineSource = canMoveToMachine ? projectPath ?? currentWorktree?.projectDirectory ?? directory : null;
 
   const openTargets = [
-    canOpenInNewTab ? {
+    openInNewTab ? {
       key: 'new-tab',
       icon: <Icon name="add" className="me-1 h-4 w-4" />,
       label: t('sessions.sidebar.session.menu.openInNewTabTarget'),

@@ -24,6 +24,7 @@ type HeaderSessionActionsMenuItemsProps = {
   sessionId: string;
   open: boolean;
   slots: SessionMenuSlots;
+  touch?: boolean;
   onRename: () => void;
   onExport: (session: Session, directory: string | null) => void;
   onMoveSession: (sessionId: string, directory: string) => void;
@@ -35,6 +36,7 @@ export function HeaderSessionActionsMenuItems({
   sessionId,
   open,
   slots,
+  touch,
   onRename,
   onExport,
   onMoveSession,
@@ -94,6 +96,7 @@ export function HeaderSessionActionsMenuItems({
       directory={directory}
       open={open}
       slots={slots}
+      touch={touch}
       archived={archived}
       pinned={pinned}
       work={canTrackWork ? {
