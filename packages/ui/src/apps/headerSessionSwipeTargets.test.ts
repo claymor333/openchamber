@@ -8,7 +8,7 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useGlobalSyncStore } from '@/sync/global-sync-store';
 import { useSessionUIStore } from '@/sync/session-ui-store';
-import { readSwipeTargets } from './headerSessionSwipeTargets';
+import { readSwipeTargets, swipeTargetPlace } from './headerSessionSwipeTargets';
 
 const ROOT = '/repo';
 const GONE = '/trees/deleted';
@@ -82,5 +82,27 @@ describe('sessions a header swipe can reach', () => {
     list('new', session('new', 3), session('machine-chat', 2, onMachine('/srv/chats/2026-01-01')));
     useSessionDisplayStore.setState({ showChatsSection: false });
     expect(readSwipeTargets(5).previous).toBeNull();
+  });
+
+  test('reaches a project that only another machine has, after the projects of this computer', () => {
+    pairMachine({ directory: onMachine('/srv/notes'), path: '/srv/notes', name: 'Notes' });
+    list('new', session('new', 3), { ...session('remote', 4, onMachine('/srv/notes')), projectID: 'opencode-notes' }, { ...session('remote-old', 1, onMachine('/srv/notes')), projectID: 'opencode-notes' });
+    const target = readSwipeTargets(5).next;
+    expect(target?.session.id).toBe('remote');
+    expect(target && swipeTargetPlace(target, 'Chats')).toEqual(['Notes']);
+    useSessionUIStore.setState({ currentSessionId: 'remote' });
+    expect(next()).toBe('remote-old');
+    useSessionDisplayStore.setState({ showOtherMachines: false });
+    useSessionUIStore.setState({ currentSessionId: 'new' });
+    expect(next()).toBeNull();
+  });
+
+  test('puts a machine\'s copy of a project after this computer when the list is split by computer', () => {
+    pairMachine({ directory: onMachine('/srv/repo'), path: '/srv/repo', name: 'Repo', hubProjectDirectory: ROOT });
+    useProjectsStore.setState({ projects: [{ id: 'one', path: ROOT, label: 'Repo' }, { id: 'two', path: '/second', label: 'Second' }] });
+    list('new', session('new', 3), session('copy', 2, onMachine('/srv/repo')), { ...session('second', 1, '/second'), projectID: 'opencode-second' });
+    expect(next()).toBe('copy');
+    useSessionDisplayStore.setState({ splitByComputer: true });
+    expect(next()).toBe('second');
   });
 });

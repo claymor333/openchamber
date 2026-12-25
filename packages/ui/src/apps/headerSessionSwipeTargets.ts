@@ -1,7 +1,8 @@
 import { filedSessionIds, goneFolderArchivedIds, goneFolderCandidates } from '@/components/session/sidebar/list/goneFolderArchive';
 import { partitionSidebarSessions, projectSidebarActiveSessions, unknownSessionFolders, withGoneFolders, withoutHiddenMachines } from '@/components/session/sidebar/list/sessionCollection';
 import { buildKnownSessionDirectories } from '@/components/session/sidebar/list/sessionListDirectories';
-import { machineWorksOf } from '@/components/session/sidebar/list/machineProjects';
+import { machineProjectLabelAt } from '@/components/session/sidebar/list/machineProjects';
+import { readSidebarMachines } from '@/components/session/sidebar/list/useMachineProjects';
 import { rankByLatestActivity, sortProjectsByOrder } from '@/components/session/sidebar/list/projectSort';
 import { createSessionOwnershipIndex } from '@/components/session/sidebar/sessions/sessionOwnership';
 import { getChatsRootFromDirectory } from '@/lib/chatDirectories';
@@ -38,11 +39,12 @@ export const readSwipeTargets = (limit: number): SwipeTargets => {
   const { spaces, journey } = useSpacesStore.getState();
   const ranks = useSessionOrderingStore.getState().rankById;
   const sessions = withoutHiddenMachines(withoutPendingRemovals(activeSessions, usePendingSessionRemovalStore.getState().ids), showOtherMachines);
-  const sortedProjects = sortProjectsByOrder(projects, projectSortOrder, manualProjectOrder).flatMap((project) => {
+  const machines = readSidebarMachines(projects);
+  const sortedProjects = [...sortProjectsByOrder(projects, projectSortOrder, manualProjectOrder), ...machines.projects].flatMap((project) => {
     const normalizedPath = normalizePath(project.path);
     return normalizedPath ? [{ id: project.id, normalizedPath }] : [];
   });
-  const { nodes, reportedCheckouts } = useNodesStore.getState();
+  const { reportedCheckouts } = useNodesStore.getState();
   const { missing } = useFolderPresenceStore.getState();
   const { foldersMap } = useSessionFoldersStore.getState();
   const pinnedIds = useSessionPinnedStore.getState().ids;
@@ -69,7 +71,7 @@ export const readSwipeTargets = (limit: number): SwipeTargets => {
     useGlobalSyncStore.getState().projects,
     mergeSidebarSpaces(spaces, journey),
     nestedSessionOwners,
-    machineWorksOf(nodes, new Set(sortedProjects.map((project) => project.normalizedPath)), showOtherMachines).ownership,
+    machines.works,
     [...sessions, ...archivedSessions],
     missing,
   );
@@ -98,7 +100,7 @@ export const swipeTargetPlace = ({ scope }: SwipeTarget, chatsLabel: string): st
   const { owner, folderName } = scope;
   if (!owner) return [chatsLabel, folderName].filter((part) => part !== null);
   const project = useProjectsStore.getState().projects.find((entry) => entry.id === owner.projectId);
-  const projectLabel = project?.label?.trim() || formatDirectoryName(owner.projectRoot, null);
+  const projectLabel = project?.label?.trim() || machineProjectLabelAt(useNodesStore.getState().nodes, owner.projectRoot) || formatDirectoryName(owner.projectRoot, null);
   const worktree = useSessionUIStore.getState().availableWorktreesByProject.get(owner.projectRoot)
     ?.find((entry) => normalizePath(entry.path) === owner.scopeDirectory);
   const space = owner.spaceId ? useSpacesStore.getState().spaces.get(owner.spaceId)?.name : null;
