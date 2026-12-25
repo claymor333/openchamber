@@ -75,8 +75,8 @@ export const MobileHybridWorkspaceShell: React.FC<{
   isHybridTablet ? (
     <ProjectActionsProvider>
       <div className={cn('flex h-full min-w-0 flex-1', railDock === 'bottom' && 'flex-col')} data-page-scroll-lock="true">
-        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden" data-page-scroll-lock="true" data-workspace-row="true">
-          <div className={cn('flex h-full shrink-0', TOUCH_RESIZE)} style={SAFE_TOP}>
+        <div className={cn('relative flex min-h-0 min-w-0 flex-1 overflow-hidden', TOUCH_RESIZE)} data-page-scroll-lock="true" data-workspace-row="true">
+          <div className="flex h-full shrink-0" style={SAFE_TOP}>
             <ErrorBoundary><ContextPanel zone="left" /></ErrorBoundary>
           </div>
           {children}
@@ -92,5 +92,5 @@ export const MobileHybridWorkspaceShell: React.FC<{
 );
 
 export const MobileHybridBottomPanel: React.FC<{ isHybridTablet: boolean }> = ({ isHybridTablet }) => (
-  isHybridTablet ? <div className={cn('contents', TOUCH_RESIZE)}><ErrorBoundary><ContextPanel zone="bottom" /></ErrorBoundary></div> : null
+  isHybridTablet ? <ErrorBoundary><ContextPanel zone="bottom" /></ErrorBoundary> : null
 );
