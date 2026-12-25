@@ -324,6 +324,7 @@ export interface UIStore {
   sessionTabsPerWorkspace: boolean;
   hybridTabletUIEnabled: boolean;
   mobileUseBottomNavigation: boolean;
+  mobileSessionSwipeLimit: number;
   showOpenCodeUpdateNotifications: boolean;
   agentControlToolEnabled: boolean;
   agentScheduleToolEnabled: boolean;
@@ -608,6 +609,7 @@ export interface UIStore {
   setSessionTabsPerWorkspace: (value: boolean) => void;
   setHybridTabletUIEnabled: (value: boolean) => void;
   setMobileUseBottomNavigation: (value: boolean) => void;
+  setMobileSessionSwipeLimit: (limit: number) => void;
   setSuppressMobilePushWhileDesktopActive: (value: boolean) => void;
   setNotifyOnSubtasks: (value: boolean) => void;
   setDockBadgeEnabled: (value: boolean) => void;

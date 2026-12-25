@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { useI18n } from '@/lib/i18n';
+import { useUIStore } from '@/stores/useUIStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { swipeDirectionOf, type SessionSwipeDirection } from '@/apps/headerSessionSwipe';
 import { readSwipeTargets, swipeTargetPlace, type SwipeTargets } from '@/apps/headerSessionSwipeTargets';
@@ -10,7 +11,6 @@ import { startsAtSwipeEdge } from '@/apps/useEdgeSwipe';
 const SLOP_PX = 8;
 const COMMIT_PX = 72;
 const MAX_TRAVEL_PX = 104;
-const SESSION_LIMIT = 5;
 
 type Gesture = {
   pointerId: number;
@@ -113,7 +113,7 @@ export const useHeaderSessionSwipe = ({ enabled, onSwipeStart, notifyReady = not
       event.currentTarget.setPointerCapture(event.pointerId);
       suppressClickRef.current = true;
       onSwipeStart();
-      gesture.targets = readSwipeTargets(SESSION_LIMIT);
+      gesture.targets = readSwipeTargets(useUIStore.getState().mobileSessionSwipeLimit);
     }
     move(gesture, gesture.targets, displacementX);
   };
@@ -123,7 +123,7 @@ export const useHeaderSessionSwipe = ({ enabled, onSwipeStart, notifyReady = not
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     const direction = gesture.targets ? move(gesture, gesture.targets, event.clientX - gesture.startX) : null;
     const session = direction ? gesture.targets?.[direction]?.session : undefined;
-    const opens = direction !== null && session !== undefined && readSwipeTargets(SESSION_LIMIT)[direction]?.session.id === session.id;
+    const opens = direction !== null && session !== undefined && readSwipeTargets(useUIStore.getState().mobileSessionSwipeLimit)[direction]?.session.id === session.id;
     end(!opens);
     if (opens) void useSessionUIStore.getState().setCurrentSession(session.id, session.directory);
   };

@@ -21,6 +21,15 @@ export function normalizeFileEditorKeymap(value: unknown): FileEditorKeymap {
   return value === 'vim' ? 'vim' : 'default';
 }
 
+export const MIN_MOBILE_SESSION_SWIPE_LIMIT = 1;
+export const MAX_MOBILE_SESSION_SWIPE_LIMIT = 5;
+export const DEFAULT_MOBILE_SESSION_SWIPE_LIMIT = 5;
+
+export const clampMobileSessionSwipeLimit = (limit: number): number =>
+  Number.isNaN(limit)
+    ? DEFAULT_MOBILE_SESSION_SWIPE_LIMIT
+    : Math.min(MAX_MOBILE_SESSION_SWIPE_LIMIT, Math.max(MIN_MOBILE_SESSION_SWIPE_LIMIT, Math.round(limit)));
+
 export const DEFAULT_EDITOR_FONT_SIZE = 12;
 
 export const DEFAULT_CONTEXT_EDITOR_TREE_WIDTH = 208;

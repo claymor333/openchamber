@@ -522,6 +522,18 @@ describe('settings search', () => {
     expect(search({ ...runtimeCtx, isMobile: true, isVSCode: true })).toBeUndefined();
   });
 
+  test('finds the session swipe limit only on mobile', () => {
+    const search = (ctx: typeof runtimeCtx) => buildSettingsSearchResults({
+      query: 'swipe',
+      runtimeCtx: ctx,
+      t,
+      getPageTitle: (page) => page,
+    }).find((result) => result.id === 'appearance.mobile-session-swipe-limit');
+    expect(search({ ...runtimeCtx, isMobile: true })?.page).toBe('appearance');
+    expect(search(runtimeCtx)).toBeUndefined();
+    expect(search({ ...runtimeCtx, isMobile: true, isVSCode: true })).toBeUndefined();
+  });
+
   test('finds session recap and next-message suggestion outside VS Code while keeping new-session starters on every surface', () => {
     for (const [context, assistAvailable] of [
       [runtimeCtx, true],

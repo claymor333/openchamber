@@ -667,6 +667,7 @@ export const LOCAL_DEVICE_KEYS = [
   'alwaysShowScrollbars',
   'hybridTabletUIEnabled',
   'mobileUseBottomNavigation',
+  'mobileSessionSwipeLimit',
   'mobileKeepScreenAwake',
   'questionsInChat',
   'agentMemoryViewedAt',

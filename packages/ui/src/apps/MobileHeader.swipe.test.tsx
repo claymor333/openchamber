@@ -147,6 +147,17 @@ describe('MobileHeader session swipe', () => {
     });
   }
 
+  test('steps over the sessions past the limit', async () => {
+    useProjectsStore.setState({ projects: [{ id: 'one', path: DIR, label: 'Workspace' }, { id: 'two', path: '/second', label: 'Second' }] });
+    useGlobalSessionsStore.getState().upsertSession({ ...session('elsewhere', 0), directory: '/second' });
+    useSessionUIStore.setState({ currentSessionId: 'new' });
+    useUIStore.setState({ mobileSessionSwipeLimit: 1 });
+    await render();
+    await swipe(200, 100);
+    await point('pointerup', 100);
+    expect(opened).toEqual([['elsewhere', '/second']]);
+  });
+
   test('mirrors the directions in a right-to-left language', async () => {
     useI18nStore.setState({ locale: 'ar' });
     await render();

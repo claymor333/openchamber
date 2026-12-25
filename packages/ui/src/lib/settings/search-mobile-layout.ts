@@ -18,6 +18,14 @@ export const MOBILE_LAYOUT_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     isAvailable: (ctx) => ctx.isMobile && !ctx.isVSCode,
   },
   {
+    id: 'appearance.mobile-session-swipe-limit',
+    page: 'appearance',
+    titleKey: 'settings.openchamber.visual.field.mobileSessionSwipeLimit',
+    descriptionKey: 'settings.openchamber.visual.field.mobileSessionSwipeLimitHint',
+    keywords: ['mobile', 'session', 'swipe', 'nearby', 'limit', 'header', 'navigation'],
+    isAvailable: (ctx) => ctx.isMobile && !ctx.isVSCode,
+  },
+  {
     id: 'layout.mobile-workspace-tabs',
     page: 'general',
     titleKey: 'settings.layout.general.mobileTabs.title',
