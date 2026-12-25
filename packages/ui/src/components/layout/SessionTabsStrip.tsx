@@ -167,7 +167,7 @@ const SessionTabItem: React.FC<{
       className={cn(
         'app-region-no-drag session-tab-slot flex shrink-0',
         touch ? 'session-tab-touch h-10' : 'h-7 touch-none',
-        touch && suppressControls ? 'w-72' : 'w-44',
+        touch && suppressControls ? 'w-[min(18rem,100cqw-2.5rem)]' : 'w-44',
         isDragging && 'z-10 opacity-60',
       )}
       data-active={isActive ? 'true' : 'false'}
@@ -459,6 +459,10 @@ export const SessionTabsStrip: React.FC<{
   React.useEffect(revealActiveTab, [currentSessionId, revealActiveTab]);
 
   const revealsOnResize = touch !== undefined;
+  const renamesOnTouch = revealsOnResize && suppressActiveTabControls;
+  React.useEffect(() => {
+    if (renamesOnTouch) revealActiveTab();
+  }, [renamesOnTouch, revealActiveTab]);
   React.useEffect(() => {
     const node = scrollRef.current;
     if (!revealsOnResize || !node || !globalThis.ResizeObserver) return;
@@ -491,7 +495,7 @@ export const SessionTabsStrip: React.FC<{
   } : undefined;
 
   return (
-    <div className="flex h-full min-w-0 flex-1 items-center" role="tablist" aria-label={t('header.sessionTabs.stripAria')}>
+    <div className={cn('flex h-full min-w-0 flex-1 items-center', touch && '@container')} role="tablist" aria-label={t('header.sessionTabs.stripAria')}>
       <div
         ref={scrollRef}
         onScroll={updateEdges}

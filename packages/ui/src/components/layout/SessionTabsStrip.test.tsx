@@ -335,3 +335,17 @@ for (const [where, touch, expected] of [['tablet', TOUCH, 268], ['desktop', unde
     expect(scroller.scrollLeft).toBe(0);
   });
 }
+
+test('on the tablet the wider rename field of the active tab comes into view with its buttons', async () => {
+  await renderStrip(false, TOUCH);
+  const scroller = host.querySelector<HTMLElement>('.session-tabs-scroll');
+  if (!scroller) throw new Error('Expected the scroller of the tabs');
+  let tabWidth = 176;
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 40);
+  tab('other').getBoundingClientRect = () => new DOMRect(200 - scroller.scrollLeft, 0, tabWidth, 40);
+  scroller.scrollLeft = 0;
+
+  tabWidth = 288;
+  await renderStrip(true, TOUCH);
+  expect(scroller.scrollLeft).toBe(112);
+});
