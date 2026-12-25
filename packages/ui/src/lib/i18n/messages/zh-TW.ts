@@ -495,6 +495,8 @@ export const dict: Record<I18nKey, string> = {
   'mobile.nav.changes': '變更',
   'mobile.nav.settings': '設定',
   'mobile.surface.closeAria': '關閉',
+  'mobile.header.swipe.boundary': '沒有相鄰工作階段',
+  'mobile.header.swipe.loading': '工作階段清單仍在載入',
   'mobile.header.openWorkspaceAria': '開啟工作區面板',
   'mobile.header.openWorkspaceWithChangesAria': '開啟工作區面板，有未提交的變更',
   'mobile.header.openMetadataAria': '開啟工作階段中繼資料',

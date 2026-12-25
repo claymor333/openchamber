@@ -3576,6 +3576,8 @@ export const dict = {
   'mobile.connect.notice.relayLimit': "Il relay ha rifiutato la connessione a {label}: troppi dispositivi o riconnessioni. Chiudi OpenChamber su un altro dispositivo o aspetta un minuto, poi tocca {label} per riprovare.",
   'mobile.connect.notice.authExpired': "L’accesso a {label} è scaduto o è stato revocato. Accedi di nuovo.",
   'mobile.connect.recovery.description': "Impossibile connettersi al server salvato. Controlla che sia in esecuzione o scegli un’altra istanza.",
+  'mobile.header.swipe.boundary': 'Nessuna sessione adiacente',
+  'mobile.header.swipe.loading': 'L’elenco delle sessioni è ancora in caricamento',
   'mobile.header.openWorkspaceAria': "Apri il pannello dell’area di lavoro",
   'mobile.header.openWorkspaceWithChangesAria': "Apri il pannello dell’area di lavoro, modifiche non committate",
   'mobile.menu.terminal': "Terminale",

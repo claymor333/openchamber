@@ -495,6 +495,8 @@ export const dict: LocaleDictionary = {
   'mobile.nav.changes': 'Wijzigingen',
   'mobile.nav.settings': 'Instellingen',
   'mobile.surface.closeAria': 'Sluiten',
+  'mobile.header.swipe.boundary': 'Geen aangrenzende sessie',
+  'mobile.header.swipe.loading': 'De sessielijst wordt nog geladen',
   'mobile.header.openWorkspaceAria': 'Werkruimtepaneel openen',
   'mobile.header.openWorkspaceWithChangesAria': 'Werkruimtepaneel openen, niet-gecommitte wijzigingen',
   'mobile.header.openMetadataAria': 'Sessiemetadata openen',

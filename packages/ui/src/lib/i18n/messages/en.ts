@@ -494,6 +494,8 @@ export const dict = {
   'mobile.nav.changes': 'Changes',
   'mobile.nav.settings': 'Settings',
   'mobile.surface.closeAria': 'Close',
+  'mobile.header.swipe.boundary': 'No adjacent session',
+  'mobile.header.swipe.loading': 'Session list is still loading',
   'mobile.header.openWorkspaceAria': 'Open workspace panel',
   'mobile.header.openWorkspaceWithChangesAria': 'Open workspace panel, uncommitted changes',
   'mobile.header.openMetadataAria': 'Open session metadata',

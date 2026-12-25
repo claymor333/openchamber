@@ -505,6 +505,8 @@ export const dict: Record<I18nKey, string> = {
   "mobile.nav.changes": "Alterações",
   "mobile.nav.settings": "Configurações",
   "mobile.surface.closeAria": "Fechar",
+  "mobile.header.swipe.boundary": "Nenhuma sessão adjacente",
+  "mobile.header.swipe.loading": "A lista de sessões ainda está carregando",
   "mobile.header.openWorkspaceAria": "Abrir painel de trabalho",
   "mobile.header.openWorkspaceWithChangesAria": "Abrir painel do workspace, alterações não confirmadas",
   "mobile.header.openMetadataAria": "Abrir metadados da sessão",

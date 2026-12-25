@@ -3582,6 +3582,8 @@ export const dict = {
   'mobile.connect.notice.relayLimit': "Das Relay hat die Verbindung zu {label} abgelehnt: zu viele Geräte oder Neuverbindungen. Schließen Sie OpenChamber auf einem anderen Gerät oder warten Sie eine Minute und tippen Sie dann auf {label}, um es erneut zu versuchen.",
   'mobile.connect.notice.authExpired': 'Der Zugriff auf {label} ist abgelaufen oder wurde widerrufen. Melden Sie sich erneut an.',
   'mobile.connect.recovery.description': 'Verbindung mit dem gespeicherten Server nicht möglich. Prüfen Sie, ob er läuft, oder wählen Sie eine andere Maschine.',
+  'mobile.header.swipe.boundary': 'Keine benachbarte Sitzung',
+  'mobile.header.swipe.loading': 'Sitzungsliste wird noch geladen',
   'mobile.header.openWorkspaceAria': 'Arbeitsbereich öffnen',
   'mobile.header.openWorkspaceWithChangesAria': 'Arbeitsbereich öffnen, nicht committete Änderungen',
   'mobile.menu.terminal': 'Terminal',

@@ -1,0 +1,83 @@
+import { partitionSidebarSessions } from '@/components/session/sidebar/list/sessionCollection';
+import { machineWorksOf } from '@/components/session/sidebar/list/machineProjects';
+import { rankByLatestActivity, sortProjectsByOrder } from '@/components/session/sidebar/list/projectSort';
+import { createSessionOwnershipIndex } from '@/components/session/sidebar/sessions/sessionOwnership';
+import { getChatsRootFromDirectory } from '@/lib/chatDirectories';
+import { useNodesStore } from '@/lib/locations/nodes-store';
+import type { Session } from '@/lib/opencode/model';
+import { normalizePath } from '@/lib/pathNormalization';
+import { orderVisibleRootSessions } from '@/lib/sessionListOrder';
+import { isReviewSession } from '@/lib/sessionReviewMetadata';
+import { mergeSidebarSpaces, useSpacesStore } from '@/lib/spaces/spaces-store';
+import { formatDirectoryName } from '@/lib/utils';
+import { useGitStore } from '@/stores/useGitStore';
+import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
+import { useProjectsStore } from '@/stores/useProjectsStore';
+import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
+import { useSessionFoldersStore } from '@/stores/useSessionFoldersStore';
+import { useSessionPinnedStore } from '@/stores/useSessionPinnedStore';
+import { useGlobalSyncStore } from '@/sync/global-sync-store';
+import { usePendingSessionRemovalStore, withoutPendingRemovals } from '@/sync/session-optimistic-edits';
+import { getSessionLifecycleOrderValue, useSessionOrderingStore } from '@/sync/session-ordering';
+import { useSessionUIStore } from '@/sync/session-ui-store';
+import { buildSwipeScopes, currentSwipeRootId, resolveSwipeTarget, type SessionSwipeDirection, type SwipeTarget } from './headerSessionSwipe';
+
+export type SwipeTargets = Record<SessionSwipeDirection, SwipeTarget | null> & { listLoaded: boolean };
+
+export const readSwipeTargets = (limit: number): SwipeTargets => {
+  const { activeSessions, archivedSessions, entityById, hasLoaded } = useGlobalSessionsStore.getState();
+  const { currentSessionId, availableWorktreesByProject, nestedSessionOwners } = useSessionUIStore.getState();
+  if (!hasLoaded || !currentSessionId) return { next: null, previous: null, listLoaded: hasLoaded };
+
+  const { projects, manualProjectOrder } = useProjectsStore.getState();
+  const { projectSortOrder, showOtherMachines } = useSessionDisplayStore.getState();
+  const { spaces, journey } = useSpacesStore.getState();
+  const ranks = useSessionOrderingStore.getState().rankById;
+  const sessions = withoutPendingRemovals(activeSessions, usePendingSessionRemovalStore.getState().ids);
+  const sortedProjects = sortProjectsByOrder(projects, projectSortOrder, manualProjectOrder).flatMap((project) => {
+    const normalizedPath = normalizePath(project.path);
+    return normalizedPath ? [{ id: project.id, normalizedPath }] : [];
+  });
+  const ownership = createSessionOwnershipIndex(
+    partitionSidebarSessions(sessions, false).projectSessions,
+    sortedProjects,
+    availableWorktreesByProject,
+    false,
+    archivedSessions,
+    useGlobalSyncStore.getState().projects,
+    mergeSidebarSpaces(spaces, journey),
+    nestedSessionOwners,
+    machineWorksOf(useNodesStore.getState().nodes, new Set(sortedProjects.map((project) => project.normalizedPath)), showOtherMachines).ownership,
+  );
+  const roots = orderVisibleRootSessions(sessions, useSessionPinnedStore.getState().ids, ranks).filter((session) => !isReviewSession(session));
+  const scopes = buildSwipeScopes({
+    roots,
+    owners: ownership.bySessionId,
+    projectIds: rankByLatestActivity(sortedProjects, projectSortOrder, (project) => project.id, ownership.sessionsByProject).map((project) => project.id),
+    folders: useSessionFoldersStore.getState().foldersMap,
+    chatsRootOf: (session) => getChatsRootFromDirectory(session.directory),
+    activityOf: (session) => getSessionLifecycleOrderValue(session, ranks),
+  });
+  const positions = new Map(roots.map((session, index) => [session.id, index]));
+  const orderOf = (session: Session) => positions.get(session.id) ?? roots.length;
+  const rootId = currentSwipeRootId(currentSessionId, entityById);
+  return {
+    next: resolveSwipeTarget(scopes, rootId, 'next', limit, orderOf),
+    previous: resolveSwipeTarget(scopes, rootId, 'previous', limit, orderOf),
+    listLoaded: true,
+  };
+};
+
+export const swipeTargetPlace = ({ scope }: SwipeTarget, chatsLabel: string): string[] => {
+  const { owner, folderName } = scope;
+  if (!owner) return [chatsLabel, folderName].filter((part) => part !== null);
+  const project = useProjectsStore.getState().projects.find((entry) => entry.id === owner.projectId);
+  const projectLabel = project?.label?.trim() || formatDirectoryName(owner.projectRoot, null);
+  const worktree = useSessionUIStore.getState().availableWorktreesByProject.get(owner.projectRoot)
+    ?.find((entry) => normalizePath(entry.path) === owner.scopeDirectory);
+  const space = owner.spaceId ? useSpacesStore.getState().spaces.get(owner.spaceId)?.name : null;
+  const branch = useGitStore.getState().directories.get(owner.scopeDirectory)?.status?.current?.trim();
+  const checkout = branch || space || worktree?.branch?.trim()
+    || (owner.kind === 'project' ? null : formatDirectoryName(owner.scopeDirectory, null));
+  return [...new Set([projectLabel, folderName, checkout].filter((part): part is string => Boolean(part)))];
+};

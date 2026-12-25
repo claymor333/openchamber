@@ -495,6 +495,8 @@ export const dict: Record<I18nKey, string> = {
   'mobile.nav.changes': '변경사항',
   'mobile.nav.settings': '설정',
   'mobile.surface.closeAria': '닫기',
+  'mobile.header.swipe.boundary': '인접한 세션 없음',
+  'mobile.header.swipe.loading': '세션 목록을 아직 불러오는 중',
   'mobile.header.openWorkspaceAria': '작업 공간 패널 열기',
   'mobile.header.openWorkspaceWithChangesAria': '워크스페이스 패널 열기, 커밋되지 않은 변경 사항 있음',
   'mobile.header.openMetadataAria': '세션 메타데이터 열기',

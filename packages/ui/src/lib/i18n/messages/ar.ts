@@ -373,6 +373,8 @@ export const dict: Record<I18nKey, string> = {
   'mobile.nav.changes': 'التغييرات',
   'mobile.nav.settings': 'الإعدادات',
   'mobile.surface.closeAria': 'إغلاق',
+  'mobile.header.swipe.boundary': 'لا توجد جلسة مجاورة',
+  'mobile.header.swipe.loading': 'لا تزال قائمة الجلسات قيد التحميل',
   'mobile.header.openWorkspaceAria': 'فتح لوحة مساحة العمل',
   'mobile.header.openWorkspaceWithChangesAria': 'فتح لوحة مساحة العمل، توجد تغييرات غير مودعة',
   'mobile.header.openMetadataAria': 'فتح بيانات الجلسة الوصفية',

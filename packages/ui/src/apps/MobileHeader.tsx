@@ -16,6 +16,8 @@ import { useSessionSelector } from '@/sync/sync-context';
 
 import { MobileSessionMetadataButton } from './MobileSessionMetadata';
 import { MobileSessionSwitcher } from './MobileSessionSwitcher';
+import { SessionSwipePreviewLabel } from './SessionSwipePreviewLabel';
+import { useHeaderSessionSwipe } from '@/hooks/useHeaderSessionSwipe';
 import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
 
 const selectSessionTitle = (session: Session | undefined) => session?.title?.trim() || null;
@@ -95,6 +97,15 @@ export const MobileHeader: React.FC<{
     });
   }, [isBottom]);
 
+  const swipeEnabled = !isHybridTablet && !runOverviewKey && Boolean(currentSessionId);
+  const swipe = useHeaderSessionSwipe({
+    enabled: swipeEnabled,
+    onSwipeStart: () => {
+      setMetadataOpen(false);
+      setSwitcherOpen(false);
+    },
+  });
+
   const toggleSwitcher = React.useCallback(() => {
     if (isBottom) releaseTextFocus();
     setSwitcherOpen((current) => {
@@ -112,8 +123,10 @@ export const MobileHeader: React.FC<{
         className={cn(
           'oc-mobile-header relative z-30 flex shrink-0 items-center gap-1',
           isBottom ? 'bg-background' : 'bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80',
+          swipeEnabled && 'touch-pan-y **:touch-pan-y!',
         )}
         style={isBottom ? undefined : { paddingTop: 'var(--oc-safe-area-top, 0px)' }}
+        {...(swipeEnabled ? swipe.handlers : undefined)}
       >
         <div onMouseDown={isBottom ? keepTextFocus : undefined} className="oc-header-row flex h-[var(--oc-header-height,56px)] w-full items-center gap-1">
           <button
@@ -132,6 +145,7 @@ export const MobileHeader: React.FC<{
             className={cn(
               'flex min-w-0 items-center rounded-lg px-2 py-1.5 text-start transition-colors active:bg-interactive-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               compactTitle ? 'shrink' : 'flex-1',
+              swipeEnabled && 'overflow-clip',
             )}
             aria-label={t('sessions.switcher.openAria')}
             aria-haspopup="dialog"
@@ -139,7 +153,7 @@ export const MobileHeader: React.FC<{
             onClick={toggleSwitcher}
             style={{ touchAction: 'manipulation' }}
           >
-            <span className="flex min-w-0 flex-col items-stretch gap-0.5">
+            <span ref={swipe.surfaceRef} className="oc-session-swipe-title flex min-w-0 flex-col items-stretch gap-0.5">
               <span className="flex min-w-0 items-center gap-1">
                 <span dir="auto" className="block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground">{primaryLabel}</span>
                 <Icon
@@ -217,6 +231,7 @@ export const MobileHeader: React.FC<{
             ) : null}
           </button>
         </div>
+        {swipeEnabled ? <SessionSwipePreviewLabel preview={swipe.preview} placement={placement} /> : null}
       </header>
       <MobileSessionSwitcher
         open={switcherOpen}

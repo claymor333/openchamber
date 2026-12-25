@@ -495,6 +495,8 @@ export const dict: Record<I18nKey, string> = {
   'mobile.nav.changes': '更改',
   'mobile.nav.settings': '设置',
   'mobile.surface.closeAria': '关闭',
+  'mobile.header.swipe.boundary': '没有相邻会话',
+  'mobile.header.swipe.loading': '会话列表仍在加载',
   'mobile.header.openWorkspaceAria': '打开工作区面板',
   'mobile.header.openWorkspaceWithChangesAria': '打开工作区面板，有未提交的更改',
   'mobile.header.openMetadataAria': '打开会话元数据',

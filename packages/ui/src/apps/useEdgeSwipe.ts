@@ -33,6 +33,17 @@ const resolveGestureOwner = (target: EventTarget | null, container: HTMLElement,
   return contentEnd ? 'content-end' : 'drawer';
 };
 
+const edgeZoneWidth = (): number => {
+  // SAFETY: Native Capacitor shells inject this bridge; both accesses are optional for web builds.
+  const platform = (window as typeof window & { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.();
+  return platform === 'android' ? ANDROID_EDGE_ZONE : EDGE_ZONE;
+};
+
+export const startsAtSwipeEdge = (clientX: number, width: number): boolean => {
+  const edgeZone = edgeZoneWidth();
+  return clientX <= edgeZone || clientX >= width - edgeZone;
+};
+
 export const useEdgeSwipe = (
   ref: React.RefObject<HTMLElement | null>,
   options: EdgeSwipeOptions,
@@ -46,9 +57,7 @@ export const useEdgeSwipe = (
     if (!enabled) return;
     const element = ref.current;
     if (!element) return;
-    // SAFETY: Native Capacitor shells inject this bridge; both accesses are optional for web builds.
-    const platform = (window as typeof window & { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.();
-    const edgeZone = platform === 'android' ? ANDROID_EDGE_ZONE : EDGE_ZONE;
+    const edgeZone = edgeZoneWidth();
     const ownerDocument = element.ownerDocument;
 
     let tracking = false;
