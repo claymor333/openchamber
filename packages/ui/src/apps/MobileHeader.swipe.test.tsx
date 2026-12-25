@@ -243,6 +243,21 @@ describe('MobileHeader session swipe', () => {
     expect(opened).toEqual([['old', DIR]]);
   });
 
+  test('ends typing before the next session opens, so an unfinished word stays in its own draft', async () => {
+    const editor = document.createElement('textarea');
+    document.documentElement.append(editor);
+    const typingAtOpen: boolean[] = [];
+    useSessionUIStore.setState({ setCurrentSession: async () => { typingAtOpen.push(document.activeElement === editor); } });
+    await render();
+    editor.focus();
+    await swipe(200, 170);
+    await point('pointerup', 170);
+    expect(document.activeElement === editor).toBe(true);
+    await swipe(200, 100);
+    await point('pointerup', 100);
+    expect(typingAtOpen).toEqual([false]);
+  });
+
   test('leaves a sideways drag in the open usage card alone', async () => {
     await render();
     await act(async () => document.querySelector<HTMLButtonElement>('header button[aria-label="Open session metadata"]')?.click());

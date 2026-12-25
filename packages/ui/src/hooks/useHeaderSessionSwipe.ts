@@ -126,7 +126,9 @@ export const useHeaderSessionSwipe = ({ enabled, onSwipeStart, notifyReady = not
     const session = direction ? gesture.targets?.[direction]?.session : undefined;
     const opens = direction !== null && session !== undefined && readSwipeTargets(useUIStore.getState().mobileSessionSwipeLimit)[direction]?.session.id === session.id;
     end(!opens);
-    if (opens) void useSessionUIStore.getState().setCurrentSession(session.id, session.directory);
+    if (!opens) return;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    void useSessionUIStore.getState().setCurrentSession(session.id, session.directory);
   };
 
   const onPointerCancel = (event: React.PointerEvent<HTMLElement>) => {
