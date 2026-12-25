@@ -171,6 +171,11 @@ export function useMobileHybridWorkspace({
     else if (intent.type === 'context-panel') openContextSurface(intent.directoryKey, intent.mode);
   }, [directoryKey, dockedMode, dockedPanelIsOpen, isHybridTablet, openContextSurface, openDrawer]);
 
+  const toggleWorkspace = React.useCallback(() => {
+    if (!isHybridTablet) openDrawer();
+    else if (directoryKey) useUIStore.getState().toggleContextPanel(directoryKey);
+  }, [directoryKey, isHybridTablet, openDrawer]);
+
   const openFilesSurface = React.useCallback(() => {
     if (isHybridTablet) {
       if (directoryKey) showContextSurface(directoryKey, 'file');
@@ -248,7 +253,9 @@ export function useMobileHybridWorkspace({
     workspacePanelWidth,
     chatAreaRef,
     expandedWidthBesideSidebar,
+    dockedPanelIsOpen,
     openWorkspace,
+    toggleWorkspace,
     openFilesSurface,
     openChangesSurface,
     showWorkspaceTab,

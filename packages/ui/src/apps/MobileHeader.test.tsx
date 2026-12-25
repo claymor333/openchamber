@@ -143,6 +143,14 @@ describe('MobileHeader session title', () => {
       expect(statusButton()?.getAttribute('aria-pressed')).toBe('false');
     });
 
+    test('the workspace button names what the tap does', async () => {
+      const label = () => dom.document.querySelector('.oc-header-row')?.lastElementChild?.getAttribute('aria-label');
+      await render({ workspaceIsOpen: false });
+      expect(label()).toBe('Open workspace panel');
+      await render({ workspaceIsOpen: true });
+      expect(label()).toBe('Close panel');
+    });
+
     test('Work Status with room is switched on and off', async () => {
       useUIStore.setState({ workStatusPanelFits: true });
       await render();

@@ -255,7 +255,7 @@ const MobileShell: React.FC<{
 
   const {
     isHybridTablet, railDock, panelIsOpen, leftPanelIsOpen, bottomPanelIsOpen, isExpandedHybridPanel, panelCoversChat, chatCovered,
-    workspacePanelWidth, chatAreaRef, expandedWidthBesideSidebar, openWorkspace, openFilesSurface, openChangesSurface, showWorkspaceTab,
+    workspacePanelWidth, chatAreaRef, expandedWidthBesideSidebar, dockedPanelIsOpen, openWorkspace, toggleWorkspace, openFilesSurface, openChangesSurface, showWorkspaceTab,
     closeHybridPanel, closeHybridZone,
   } = useMobileHybridWorkspace({
     direction, sidebarWidth, resize: rightResize, legacyWorkspacePanelWidth, runOverviewOpen,
@@ -449,7 +449,7 @@ const MobileShell: React.FC<{
           <div className={cn(columns.header, leftPanelIsOpen && 'oc-window-top-no-start')}>
             <MobileHeader
               onOpenSessions={() => (isTabletLayout ? toggleSidebar() : setSessionsSheetOpen(true))}
-              onOpenWorkspace={openWorkspace}
+              onOpenWorkspace={toggleWorkspace} workspaceIsOpen={dockedPanelIsOpen}
               compactTitle={isTabletLayout}
             />
           </div>

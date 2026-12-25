@@ -25,8 +25,9 @@ const selectLiveSessionTitle = (session: Session | undefined) => (session ? sess
 export const MobileHeader: React.FC<{
   onOpenSessions: () => void;
   onOpenWorkspace: () => void;
+  workspaceIsOpen?: boolean;
   compactTitle?: boolean;
-}> = ({ onOpenSessions, onOpenWorkspace, compactTitle = false }) => {
+}> = ({ onOpenSessions, onOpenWorkspace, workspaceIsOpen = false, compactTitle = false }) => {
   const { t } = useI18n();
   const [metadataOpen, setMetadataOpen] = React.useState(false);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
@@ -182,9 +183,9 @@ export const MobileHeader: React.FC<{
           <button
             type="button"
             className={MOBILE_HEADER_BUTTON_CLASS}
-            aria-label={hasUncommittedChanges
-              ? t('mobile.header.openWorkspaceWithChangesAria')
-              : t('mobile.header.openWorkspaceAria')}
+            aria-label={workspaceIsOpen
+              ? t('contextPanel.actions.closePanel')
+              : t(hasUncommittedChanges ? 'mobile.header.openWorkspaceWithChangesAria' : 'mobile.header.openWorkspaceAria')}
             onClick={() => {
               setMetadataOpen(false);
               setSwitcherOpen(false);

@@ -12,6 +12,7 @@ import type { MobileAppActions } from '@/apps/mobileAppContext';
 import type { MobileChangesCommitRequest } from '@/apps/mobileChangesCommitRequest';
 import type { CommentLocationRequest } from '@/lib/commentLocation';
 import type { MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
+import type { ContextZonePlacement } from '@/lib/workspace/zones';
 import type { MobileChangesInitialDiff } from './useMobileChangesNavigation';
 
 type ChangesRequest = { diff: MobileChangesInitialDiff } | { commit: MobileChangesCommitRequest } | null;
@@ -35,7 +36,7 @@ const { openMobileWorkspace } = await import('@/lib/mobileWorkspaceTabs');
 const { useMobileChatInsets } = await import('@/lib/mobileChatInsets');
 const { readTabletLayout } = await import('@/lib/device');
 const { getRuntimeKey } = await import('@/lib/runtime-switch');
-const { getZoneView, resolveZoneActiveTab } = await import('@/lib/workspace/zones');
+const { getZoneView, resolveZoneActiveTab, withRailDock } = await import('@/lib/workspace/zones');
 const { useDirectoryStore } = await import('@/stores/useDirectoryStore');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
 const { useUIStore } = await import('@/stores/useUIStore');
@@ -54,6 +55,7 @@ let openComment: ReturnType<typeof useOpenCommentSource>['open'];
 type Drawer = { changes: ChangesRequest; tab: MobileWorkspaceTab; open: boolean };
 let drawer: Drawer;
 let panelWidth: number;
+let workspace: { isOpen: boolean; open: () => void; toggle: () => void };
 let root: Root;
 
 const Callers: React.FC = () => {
@@ -68,12 +70,13 @@ const Shell: React.FC<{ direction: 'ltr' | 'rtl' }> = ({ direction }) => {
   const [tab, setTab] = React.useState<MobileWorkspaceTab>('status');
   const [changes, setChanges] = React.useState<ChangesRequest>(null);
   drawer = { changes, tab, open };
-  const { openChangesSurface, workspacePanelWidth, chatAreaRef } = useMobileHybridWorkspace({
+  const { openChangesSurface, workspacePanelWidth, chatAreaRef, dockedPanelIsOpen, openWorkspace, toggleWorkspace } = useMobileHybridWorkspace({
     direction, sidebarWidth: 300, resize: { width: 400, limitRef }, legacyWorkspacePanelWidth: 380, runOverviewOpen: false,
-    openDrawer: ignore, closeGuestPage: ignore, closeSurface: ignore,
+    openDrawer: () => setOpen(true), closeGuestPage: ignore, closeSurface: ignore,
     setWorkspaceOpen: setOpen, setWorkspaceTab: setTab, setChangesRequest: setChanges,
   });
   panelWidth = workspacePanelWidth;
+  workspace = { isOpen: dockedPanelIsOpen, open: openWorkspace, toggle: toggleWorkspace };
   const actions = React.useMemo<MobileAppActions>(() => ({
     openChanges: ({ diffPath, staged, scope, turnId, sessionId, directory } = {}) => {
       openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId, sessionId, directory } : null);
@@ -122,6 +125,36 @@ test('a file of an earlier turn opens that turn, not the working tree', async ()
   expect(useUIStore.getState().pendingTurnDiffFile)
     .toEqual({ file: 'src/a.ts', sessionId: 'ses_1', turnId: 'msg_early', panelSessionId: 'ses_1' });
   expect(drawer.open).toBe(false);
+});
+
+test('the workspace button closes the docked sidebar and brings back the same tab, expanded or not', async () => {
+  const docks: [ContextZonePlacement, 'right' | 'bottom'][] = [[{}, 'right'], [withRailDock({}, 'bottom'), 'bottom']];
+  await mount(true);
+  for (const [contextSurfaceZones, zone] of docks) {
+    for (const expandedContextZone of [null, zone]) {
+      useUIStore.setState({ contextPanelByDirectory: {}, contextSurfaceZones, expandedContextZone });
+      await act(async () => useUIStore.getState().openContextSurface(DIRECTORY, 'git'));
+      await act(async () => useUIStore.getState().openContextSurface(DIRECTORY, 'notes'));
+      expect(workspace.isOpen).toBe(true);
+      await act(async () => workspace.toggle());
+      expect(workspace.isOpen).toBe(false);
+      await act(async () => workspace.toggle());
+      expect(workspace.isOpen).toBe(true);
+      const panel = useUIStore.getState().contextPanelByDirectory[DIRECTORY];
+      expect(panel && resolveZoneActiveTab(panel, contextSurfaceZones, zone)?.mode).toBe('notes');
+    }
+  }
+  useUIStore.setState({ expandedContextZone: null });
+});
+
+test('a swipe that opens the workspace never closes it, and phones keep the drawer', async () => {
+  await mount(true);
+  await act(async () => workspace.open());
+  await act(async () => workspace.open());
+  expect(workspace.isOpen).toBe(true);
+  await act(async () => useUIStore.setState({ hybridTabletUIEnabled: false }));
+  await act(async () => workspace.toggle());
+  expect(drawer.open).toBe(true);
 });
 
 test('Work Status beside the open panel narrows the panel for as long as it shows', async () => {
