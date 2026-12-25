@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
+import { isAndroidApp } from '@/lib/platform';
 import { cn } from '@/lib/utils';
 import { Icon } from "@/components/icon/Icon";
 
@@ -32,7 +33,7 @@ export const Checkbox = React.memo<CheckboxProps>(function Checkbox({
         checked={checked}
         onCheckedChange={(next) => onChange(Boolean(next))}
         onClick={(event) => {
-          if (disabled) return;
+          if (!isAndroidApp() || disabled) return;
           onChange(!checked);
           event.preventDefault();
           event.preventBaseUIHandler();

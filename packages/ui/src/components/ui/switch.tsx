@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Switch as BaseSwitch } from '@base-ui/react/switch';
 
 import { Spinner } from '@/components/ui/spinner';
+import { isAndroidApp } from '@/lib/platform';
 import { cn } from '@/lib/utils';
 
 type SwitchProps = React.ComponentPropsWithoutRef<typeof BaseSwitch.Root> & {
@@ -22,7 +23,8 @@ const Switch = React.forwardRef<
     {...props}
     aria-busy={loading || undefined}
     onClick={(event) => {
-      if (props.disabled || props.readOnly || props.checked === undefined) return;
+      props.onClick?.(event);
+      if (!isAndroidApp() || props.disabled || props.readOnly || props.checked === undefined) return;
       let canceled = false;
       let propagationAllowed = false;
       const eventDetails: Parameters<NonNullable<SwitchProps['onCheckedChange']>>[1] = {
