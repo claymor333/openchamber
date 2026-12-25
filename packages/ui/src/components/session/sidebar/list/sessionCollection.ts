@@ -381,11 +381,13 @@ const useKnownOrGoneDirectories = (knownDirectories: Set<string>, active: readon
   return React.useMemo(() => withGoneFolders(knownDirectories, candidates, gone), [candidates, gone, knownDirectories]);
 };
 
+export const withoutHiddenMachines = (sessions: Session[], showOtherMachines: boolean): Session[] => showOtherMachines ? sessions : sessions.filter(
+  (session) => nodeIdOfLocation(resolveGlobalSessionDirectory(session)) === null,
+);
+
 const useVisibleSessions = (sessions: Session[], showOtherMachines: boolean) => {
   const available = useWithoutPendingRemovals(sessions);
-  return React.useMemo(() => showOtherMachines ? available : available.filter(
-    (session) => nodeIdOfLocation(resolveGlobalSessionDirectory(session)) === null,
-  ), [available, showOtherMachines]);
+  return React.useMemo(() => withoutHiddenMachines(available, showOtherMachines), [available, showOtherMachines]);
 };
 
 export const useSessionProjectCollection = ({

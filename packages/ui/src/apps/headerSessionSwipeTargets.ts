@@ -1,5 +1,5 @@
 import { filedSessionIds, goneFolderArchivedIds, goneFolderCandidates } from '@/components/session/sidebar/list/goneFolderArchive';
-import { partitionSidebarSessions, projectSidebarActiveSessions, unknownSessionFolders, withGoneFolders } from '@/components/session/sidebar/list/sessionCollection';
+import { partitionSidebarSessions, projectSidebarActiveSessions, unknownSessionFolders, withGoneFolders, withoutHiddenMachines } from '@/components/session/sidebar/list/sessionCollection';
 import { buildKnownSessionDirectories } from '@/components/session/sidebar/list/sessionListDirectories';
 import { machineWorksOf } from '@/components/session/sidebar/list/machineProjects';
 import { rankByLatestActivity, sortProjectsByOrder } from '@/components/session/sidebar/list/projectSort';
@@ -37,7 +37,7 @@ export const readSwipeTargets = (limit: number): SwipeTargets => {
   const { projectSortOrder, showOtherMachines } = useSessionDisplayStore.getState();
   const { spaces, journey } = useSpacesStore.getState();
   const ranks = useSessionOrderingStore.getState().rankById;
-  const sessions = withoutPendingRemovals(activeSessions, usePendingSessionRemovalStore.getState().ids);
+  const sessions = withoutHiddenMachines(withoutPendingRemovals(activeSessions, usePendingSessionRemovalStore.getState().ids), showOtherMachines);
   const sortedProjects = sortProjectsByOrder(projects, projectSortOrder, manualProjectOrder).flatMap((project) => {
     const normalizedPath = normalizePath(project.path);
     return normalizedPath ? [{ id: project.id, normalizedPath }] : [];

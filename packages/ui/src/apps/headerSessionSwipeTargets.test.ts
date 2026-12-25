@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { StoreApi } from 'zustand';
 import { useFolderPresenceStore } from '@/lib/locations/folderPresence';
+import { parseNodeMarks, useNodesStore } from '@/lib/locations/nodes-store';
 import type { Session } from '@/lib/opencode/model';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
+import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useGlobalSyncStore } from '@/sync/global-sync-store';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { readSwipeTargets } from './headerSessionSwipeTargets';
 
 const ROOT = '/repo';
 const GONE = '/trees/deleted';
+const NODE = 'a1b2c3d4e5f6';
+const onMachine = (path: string) => `/nodes/${NODE}${path}`;
 
 const restorerOf = <T>(store: StoreApi<T>) => {
   const before = store.getState();
@@ -26,6 +30,9 @@ const list = (current: string, ...sessions: Session[]) => {
   useGlobalSessionsStore.setState({ hasLoaded: true, status: 'ready' });
   useSessionUIStore.setState({ currentSessionId: current });
 };
+const pairMachine = (...projects: Array<{ directory: string; path: string; name: string; hubProjectDirectory?: string }>) => (
+  useNodesStore.getState().applyMarks(parseNodeMarks([{ id: NODE, name: 'Studio', state: 'complete', reach: 'online', chatsRoots: [onMachine('/srv/chats')], projects }]) ?? [])
+);
 const next = (limit = 5) => readSwipeTargets(limit).next?.session.id ?? null;
 
 describe('sessions a header swipe can reach', () => {
@@ -34,7 +41,8 @@ describe('sessions a header swipe can reach', () => {
   beforeEach(() => {
     restore = [
       restorerOf(useFolderPresenceStore), restorerOf(useGlobalSessionsStore), restorerOf(useGlobalSyncStore),
-      restorerOf(useProjectsStore), restorerOf(useSessionUIStore),
+      restorerOf(useNodesStore), restorerOf(useProjectsStore),
+      restorerOf(useSessionDisplayStore), restorerOf(useSessionUIStore),
     ];
     useGlobalSessionsStore.getState().resetForRuntimeSwitch();
     useProjectsStore.setState({ projects: [{ id: 'one', path: ROOT, label: 'Repo' }] });
@@ -59,5 +67,13 @@ describe('sessions a header swipe can reach', () => {
   test('steps over a session whose folder belongs to no listed project or worktree', () => {
     list('new', session('new', 3), session('stray', 2, '/elsewhere'), session('old', 1));
     expect(next()).toBe('old');
+  });
+
+  test('leaves out the chats of other machines while the list hides other machines', () => {
+    pairMachine();
+    list('new', session('new', 3), session('machine-chat', 2, onMachine('/srv/chats/2026-01-01')));
+    expect(readSwipeTargets(5).previous?.session.id).toBe('machine-chat');
+    useSessionDisplayStore.setState({ showOtherMachines: false });
+    expect(readSwipeTargets(5).previous).toBeNull();
   });
 });
