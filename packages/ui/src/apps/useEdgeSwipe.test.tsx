@@ -11,7 +11,7 @@ describe('edge swipe selection isolation', () => {
   let cell: HTMLElement;
   let opened: string[];
   let restoreGlobals: () => void;
-  let render: (enabled?: boolean) => Promise<void>;
+  let render: (enabled?: boolean, layout?: string) => Promise<void>;
 
   beforeEach(async () => {
     const dom = new Window();
@@ -35,22 +35,23 @@ describe('edge swipe selection isolation', () => {
     const host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
-    const Harness = ({ enabled }: { enabled?: boolean }) => {
+    const Harness = ({ enabled, layout }: { enabled?: boolean; layout?: string }) => {
       const ref = React.useRef<HTMLElement>(null);
       useEdgeSwipe(ref, {
         enabled,
+        layout,
         onLeftEdgeSwipe: () => opened.push('left'),
         onRightEdgeSwipe: () => opened.push('right'),
       });
       return (
-        <main ref={ref}>
+        <main key={layout} ref={ref}>
           <p>Selectable rendered message text</p>
           <div data-scroller style={{ overflowX: 'auto' }}><table><tbody><tr><td>Wide cell</td></tr></tbody></table></div>
         </main>
       );
     };
-    render = async (enabled) => {
-      await act(async () => root.render(<Harness enabled={enabled} />));
+    render = async (enabled, layout) => {
+      await act(async () => root.render(<Harness enabled={enabled} layout={layout} />));
     };
     await render();
     const main = host.querySelector('main');
@@ -106,6 +107,15 @@ describe('edge swipe selection isolation', () => {
 
     touch('touchstart', 20);
     touch('touchend', 140);
+    expect(opened).toEqual(['left']);
+  });
+
+  test('a layout change that replaces the element keeps the swipe', async () => {
+    await render(true, 'hybrid');
+    const replaced = document.querySelector('p');
+    if (!replaced || replaced === text) throw new Error('The layout did not replace the element');
+    touch('touchstart', 20, 100, replaced);
+    touch('touchend', 140, 100, replaced);
     expect(opened).toEqual(['left']);
   });
 

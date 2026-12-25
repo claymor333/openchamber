@@ -12,6 +12,7 @@ interface EdgeSwipeOptions {
   onLeftEdgeSwipe?: () => void;
   onRightEdgeSwipe?: () => void;
   enabled?: boolean;
+  layout?: string;
 }
 
 type GestureOwner = 'drawer' | 'content' | 'content-end';
@@ -41,6 +42,7 @@ export const useEdgeSwipe = (
   optionsRef.current = options;
 
   const enabled = options.enabled ?? true;
+  const layout = options.layout;
 
   React.useEffect(() => {
     if (!enabled) return;
@@ -113,5 +115,5 @@ export const useEdgeSwipe = (
       element.removeEventListener('selectstart', cancelSwipe);
       ownerDocument.removeEventListener('selectionchange', onSelectionChange);
     };
-  }, [enabled, ref]);
+  }, [enabled, layout, ref]);
 };
