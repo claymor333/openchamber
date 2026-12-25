@@ -708,7 +708,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
       }}
     />
   );
-  if (phone) return <div className="flex min-h-0 flex-1 flex-col">{collection}<NewPinListDialog /><MobilePinToSheet /><LeadAppearanceHost /></div>;
+  if (phone) return <div className="flex min-h-0 flex-1 flex-col">{collection}<NewPinListDialog /><NewFolderDialog /><MobilePinToSheet /><LeadAppearanceHost /></div>;
 
   return (
     <TooltipProvider delay={400} closeDelay={0} timeout={300}>

@@ -1295,7 +1295,9 @@ action takes what files in the project and leaves the rest.
 Move to folder shows on every session row but the archive's: under a project,
 in Chats and with Detailed rows, and in the sections and the list by time. There the folder
 row may be off screen or not drawn at all, so a new folder is named in
-`folders/NewFolderDialog.tsx` instead of in place. A section reaches folders through the
+`folders/NewFolderDialog.tsx` instead of in place. The phone's session list mounts
+the dialog too: on the hybrid tablet the header's session tabs ask for it, and
+that list is the only sidebar mounted there, open or closed. A section reaches folders through the
 Folder condition (`sections/DOCUMENTATION.md`). The list by time draws every
 project's root folders first, as a file manager lists folders before files,
 with the project's name on the row while several projects are registered: what
