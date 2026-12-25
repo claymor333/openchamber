@@ -1,11 +1,13 @@
 import React from 'react';
 import type { MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextZone } from '@/lib/workspace/zones';
+import { useUIStore } from '@/stores/useUIStore';
 import { resolveMobileWorkspaceBackIntent, resolveTopmostOpenContextZone } from './mobileWorkspaceNavigation';
 
 export const useMobileWorkspaceBack = ({
-  openZones: { right, left, bottom }, closeZone, workspaceOpen, workspaceTab, previewBackRef, closeWorkspace, sessionsSheetOpen, setSessionsSheetOpen,
+  statusCardIsOpen, openZones: { right, left, bottom }, closeZone, workspaceOpen, workspaceTab, previewBackRef, closeWorkspace, sessionsSheetOpen, setSessionsSheetOpen,
 }: {
+  statusCardIsOpen: boolean;
   openZones: Record<ContextZone, boolean>;
   closeZone: (zone: ContextZone) => void;
   workspaceOpen: boolean;
@@ -19,6 +21,10 @@ export const useMobileWorkspaceBack = ({
   const intent = resolveMobileWorkspaceBackIntent({ panelIsOpen: topmostZone !== null, workspaceOpen, sessionsSheetOpen });
 
   const closeWorkspaceLayer = React.useCallback(() => {
+    if (statusCardIsOpen) {
+      useUIStore.getState().setWorkStatusOverlayOpen(false);
+      return true;
+    }
     if (intent === 'none') return false;
     if (intent === 'context-panel') {
       if (topmostZone) closeZone(topmostZone);
@@ -28,7 +34,7 @@ export const useMobileWorkspaceBack = ({
       setSessionsSheetOpen(false);
     }
     return true;
-  }, [closeWorkspace, closeZone, intent, previewBackRef, setSessionsSheetOpen, topmostZone, workspaceTab]);
+  }, [closeWorkspace, closeZone, intent, previewBackRef, setSessionsSheetOpen, statusCardIsOpen, topmostZone, workspaceTab]);
 
-  return { workspaceLayerOpen: intent !== 'none', closeWorkspaceLayer };
+  return { workspaceLayerOpen: statusCardIsOpen || intent !== 'none', closeWorkspaceLayer };
 };

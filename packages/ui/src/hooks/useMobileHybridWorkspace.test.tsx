@@ -45,6 +45,7 @@ const { SyncProvider } = await import('@/sync/sync-context');
 const { I18nProvider } = await import('@/lib/i18n');
 const { setWorkStatusColumn } = await import('@/components/layout/rightSlot');
 const { useMobileHybridWorkspace } = await import('./useMobileHybridWorkspace');
+const { useMobileWorkspaceBack } = await import('@/apps/useMobileWorkspaceBack');
 
 const DIRECTORY = '/repo';
 const sdk = OpenCode.make({ baseUrl: 'http://hybrid.test', fetch: pending });
@@ -58,6 +59,7 @@ let panelWidth: number;
 let workspaceIsOpen: boolean;
 let openWorkspaceBySwipe: () => void;
 let tapWorkspaceButton: () => void;
+let pressBack: () => boolean;
 let root: Root;
 
 const Callers: React.FC = () => {
@@ -73,7 +75,10 @@ const Shell: React.FC<{ direction: 'ltr' | 'rtl' }> = ({ direction }) => {
   const [tab, setTab] = React.useState<MobileWorkspaceTab>('status');
   const [changes, setChanges] = React.useState<ChangesRequest>(null);
   drawer = { changes, tab, open };
-  const { openChangesSurface, workspacePanelWidth, chatAreaRef, dockedPanelIsOpen, openWorkspace, toggleWorkspace } = useMobileHybridWorkspace({
+  const {
+    openChangesSurface, workspacePanelWidth, chatAreaRef, dockedPanelIsOpen, openWorkspace, toggleWorkspace,
+    panelIsOpen, leftPanelIsOpen, bottomPanelIsOpen, statusCardIsOpen, closeHybridZone,
+  } = useMobileHybridWorkspace({
     direction, sidebarWidth: 300, resize: { width: 400, limitRef }, legacyWorkspacePanelWidth: 380, runOverviewOpen,
     openDrawer: () => setOpen(true), closeGuestPage: ignore, closeSurface: ignore,
     setWorkspaceOpen: setOpen, setWorkspaceTab: setTab, setChangesRequest: setChanges,
@@ -82,6 +87,11 @@ const Shell: React.FC<{ direction: 'ltr' | 'rtl' }> = ({ direction }) => {
   workspaceIsOpen = dockedPanelIsOpen;
   openWorkspaceBySwipe = openWorkspace;
   tapWorkspaceButton = toggleWorkspace;
+  pressBack = useMobileWorkspaceBack({
+    statusCardIsOpen, openZones: { right: panelIsOpen, left: leftPanelIsOpen, bottom: bottomPanelIsOpen }, closeZone: closeHybridZone,
+    workspaceOpen: open, workspaceTab: tab, previewBackRef: React.useRef(null), closeWorkspace: () => setOpen(false),
+    sessionsSheetOpen: false, setSessionsSheetOpen: ignore,
+  }).closeWorkspaceLayer;
   const actions = React.useMemo<MobileAppActions>(() => ({
     openChanges: ({ diffPath, staged, scope, turnId, sessionId, directory } = {}) => {
       openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId, sessionId, directory } : null);
@@ -195,6 +205,25 @@ test('a swipe that opens the workspace never closes it, and phones keep the draw
   await act(async () => useUIStore.setState({ hybridTabletUIEnabled: false }));
   await act(async () => tapWorkspaceButton());
   expect(drawer.open).toBe(true);
+});
+
+test('Back closes the Work Status card over the chat before the panel under it', async () => {
+  const back = () => act(async () => { pressBack(); });
+  const layers = () => [useUIStore.getState().workStatusOverlayOpen, workspaceIsOpen];
+  await mount(true);
+  await act(async () => useUIStore.getState().openContextSurface(DIRECTORY, 'git'));
+  await act(async () => useUIStore.setState({ workStatusPanelEnabled: true, workStatusPanelFits: false, workStatusOverlayOpen: true }));
+  await back();
+  expect(layers()).toEqual([false, true]);
+  await back();
+  expect(layers()).toEqual([false, false]);
+  expect(pressBack()).toBe(false);
+
+  await act(async () => useUIStore.getState().openContextSurface(DIRECTORY, 'git'));
+  await act(async () => useUIStore.setState({ workStatusOverlayOpen: true, runOverviewKey: 'run' }));
+  await back();
+  expect(workspaceIsOpen).toBe(false);
+  await act(async () => useUIStore.setState({ runOverviewKey: null, workStatusOverlayOpen: false }));
 });
 
 test('Work Status beside the open panel narrows the panel for as long as it shows', async () => {

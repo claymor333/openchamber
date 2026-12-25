@@ -124,6 +124,11 @@ export function useMobileHybridWorkspace({
     return () => setChatCovered(false);
   }, [chatCovered]);
 
+  const statusCardIsOpen = useUIStore((state) => (
+    isHybridTablet && !chatCovered && !isExpandedHybridPanel
+    && state.workStatusPanelEnabled && !state.workStatusPanelFits && state.workStatusOverlayOpen
+  ));
+
   const viewportWidth = React.useSyncExternalStore(subscribeViewportWidth, readViewportWidth, () => 0);
   const workStatusShown = workStatusReserved && !chatCovered && (!panelIsOpen || workStatusBesidePanel);
   const { chatAreaRef, panelLimit } = usePanelLimitBesideWorkStatus(panelIsOpen && !isExpandedHybridPanel && workStatusShown);
@@ -256,6 +261,7 @@ export function useMobileHybridWorkspace({
     leftPanelIsOpen,
     bottomPanelIsOpen,
     isExpandedHybridPanel,
+    statusCardIsOpen,
     panelCoversChat,
     chatCovered,
     workspacePanelWidth,

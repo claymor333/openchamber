@@ -256,7 +256,7 @@ const MobileShell: React.FC<{
   const offEnd = direction === 'rtl' ? '-100%' : '100%';
 
   const {
-    isHybridTablet, railDock, panelIsOpen, leftPanelIsOpen, bottomPanelIsOpen, isExpandedHybridPanel, panelCoversChat, chatCovered,
+    isHybridTablet, railDock, panelIsOpen, leftPanelIsOpen, bottomPanelIsOpen, isExpandedHybridPanel, statusCardIsOpen, panelCoversChat, chatCovered,
     workspacePanelWidth, chatAreaRef, expandedWidthBesideSidebar, dockedPanelIsOpen, openWorkspace, toggleWorkspace, openFilesSurface, openChangesSurface, showWorkspaceTab,
     closeHybridPanel, closeHybridZone,
   } = useMobileHybridWorkspace({
@@ -320,7 +320,7 @@ const MobileShell: React.FC<{
   const { settingsBackRef, previewBackRef, parentSessionBackRef, registerSettingsBackHandler, registerPreviewBackHandler, registerParentSessionBack } = useMobileBackHandlers();
 
   const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileWorkspaceBack({
-    openZones: { right: panelIsOpen, left: leftPanelIsOpen, bottom: bottomPanelIsOpen }, closeZone: closeHybridZone,
+    statusCardIsOpen, openZones: { right: panelIsOpen, left: leftPanelIsOpen, bottom: bottomPanelIsOpen }, closeZone: closeHybridZone,
     workspaceOpen, workspaceTab, previewBackRef, closeWorkspace, sessionsSheetOpen, setSessionsSheetOpen,
   });
 

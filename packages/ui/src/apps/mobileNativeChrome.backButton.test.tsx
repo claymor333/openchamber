@@ -294,6 +294,7 @@ describe('Back on a hybrid tablet', () => {
     zones = openZones;
     const previewBackRef = React.useRef<(() => boolean) | null>(null);
     const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileWorkspaceBack({
+      statusCardIsOpen: false,
       openZones,
       closeZone: (zone) => setOpenZones((current) => ({ ...current, [zone]: false })),
       workspaceOpen: false, workspaceTab: 'status', previewBackRef, closeWorkspace: noop,
