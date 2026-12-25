@@ -20,6 +20,10 @@ export const WORK_STATUS_COLUMN_WIDTH = WORK_STATUS_PANEL_WIDTH + WORK_STATUS_PA
 
 export const WORK_STATUS_REQUIRED_ROW_WIDTH = WORK_STATUS_COLUMN_WIDTH + WORK_STATUS_MIN_CHAT_WIDTH;
 
+export const HYBRID_PANEL_MIN_WIDTH = 280;
+const HYBRID_MIN_CHAT_WIDTH = 320;
+const HYBRID_ROW_WIDTH_BESIDE_PANEL = WORK_STATUS_COLUMN_WIDTH + HYBRID_MIN_CHAT_WIDTH + HYBRID_PANEL_MIN_WIDTH;
+
 type Options = {
   isMobile: boolean;
   isVSCode: boolean;
@@ -84,13 +88,14 @@ export const useWorkStatusVisibility = ({ isMobile, isVSCode, isHybridTablet = f
   const panelEnabled = useUIStore((state) => state.workStatusPanelEnabled);
 
   const areaWidthRef = React.useRef<number | null>(null);
-  const contextPanelWidthRef = React.useRef(contextPanelWidth);
-  contextPanelWidthRef.current = contextPanelWidth;
+  const rowWidthBesidePanel = isHybridTablet ? HYBRID_ROW_WIDTH_BESIDE_PANEL : WORK_STATUS_REQUIRED_ROW_WIDTH + contextPanelWidth;
+  const rowWidthBesidePanelRef = React.useRef(rowWidthBesidePanel);
+  rowWidthBesidePanelRef.current = rowWidthBesidePanel;
   const applyAreaWidth = React.useCallback((measured: number) => {
     areaWidthRef.current = measured;
     const width = measured + sidebarPendingWidth();
     setWideEnough(width >= WORK_STATUS_REQUIRED_ROW_WIDTH);
-    setWideEnoughBesidePanel(width >= WORK_STATUS_REQUIRED_ROW_WIDTH + contextPanelWidthRef.current);
+    setWideEnoughBesidePanel(width >= rowWidthBesidePanelRef.current);
   }, []);
 
   React.useEffect(() => {
@@ -110,7 +115,7 @@ export const useWorkStatusVisibility = ({ isMobile, isVSCode, isHybridTablet = f
   const sidebarOpen = useUIStore((state) => panelEnabled && state.isSidebarOpen);
   React.useLayoutEffect(() => {
     if (areaWidthRef.current !== null) applyAreaWidth(areaWidthRef.current);
-  }, [applyAreaWidth, contextPanelWidth, sidebarOpen]);
+  }, [applyAreaWidth, rowWidthBesidePanel, sidebarOpen]);
 
   const roomy = (!isMobile || isHybridTablet) && wideEnough === true;
   const roomyBesidePanel = roomy && wideEnoughBesidePanel && !contextPanelExpanded;

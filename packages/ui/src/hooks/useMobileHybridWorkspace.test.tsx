@@ -42,6 +42,7 @@ const { useUIStore } = await import('@/stores/useUIStore');
 const { useSessionUIStore } = await import('@/sync/session-ui-store');
 const { SyncProvider } = await import('@/sync/sync-context');
 const { I18nProvider } = await import('@/lib/i18n');
+const { setWorkStatusColumn } = await import('@/components/layout/rightSlot');
 const { useMobileHybridWorkspace } = await import('./useMobileHybridWorkspace');
 
 const DIRECTORY = '/repo';
@@ -52,6 +53,7 @@ let openTurnDiff: ReturnType<typeof useOpenTurnDiff>;
 let openComment: ReturnType<typeof useOpenCommentSource>['open'];
 type Drawer = { changes: ChangesRequest; tab: MobileWorkspaceTab; open: boolean };
 let drawer: Drawer;
+let panelWidth: number;
 let root: Root;
 
 const Callers: React.FC = () => {
@@ -61,22 +63,24 @@ const Callers: React.FC = () => {
 };
 
 const Shell: React.FC<{ direction: 'ltr' | 'rtl' }> = ({ direction }) => {
+  const limitRef = React.useRef(Number.POSITIVE_INFINITY);
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState<MobileWorkspaceTab>('status');
   const [changes, setChanges] = React.useState<ChangesRequest>(null);
   drawer = { changes, tab, open };
-  const { openChangesSurface } = useMobileHybridWorkspace({
-    direction, sidebarWidth: 300, resizeWidth: 400, legacyWorkspacePanelWidth: 380, runOverviewOpen: false,
+  const { openChangesSurface, workspacePanelWidth, chatAreaRef } = useMobileHybridWorkspace({
+    direction, sidebarWidth: 300, resize: { width: 400, limitRef }, legacyWorkspacePanelWidth: 380, runOverviewOpen: false,
     openDrawer: ignore, closeGuestPage: ignore, closeSurface: ignore,
     setWorkspaceOpen: setOpen, setWorkspaceTab: setTab, setChangesRequest: setChanges,
   });
+  panelWidth = workspacePanelWidth;
   const actions = React.useMemo<MobileAppActions>(() => ({
     openChanges: ({ diffPath, staged, scope, turnId, sessionId, directory } = {}) => {
       openChangesSurface(diffPath ? { path: diffPath, staged: staged === true, scope, turnId, sessionId, directory } : null);
     },
     openFiles: ignore, openSourceBoard: ignore, openPlan: ignore, openSharedPage: ignore,
   }), [openChangesSurface]);
-  return <DedicatedMobileAppProvider actions={actions}><Callers /></DedicatedMobileAppProvider>;
+  return <DedicatedMobileAppProvider actions={actions}><div ref={chatAreaRef} data-chat-area="" /><Callers /></DedicatedMobileAppProvider>;
 };
 
 const mount = async (hybrid: boolean, direction: 'ltr' | 'rtl' = 'ltr') => {
@@ -118,6 +122,24 @@ test('a file of an earlier turn opens that turn, not the working tree', async ()
   expect(useUIStore.getState().pendingTurnDiffFile)
     .toEqual({ file: 'src/a.ts', sessionId: 'ses_1', turnId: 'msg_early', panelSessionId: 'ses_1' });
   expect(drawer.open).toBe(false);
+});
+
+test('Work Status beside the open panel narrows the panel for as long as it shows', async () => {
+  const width = Object.getOwnPropertyDescriptor(dom.HTMLElement.prototype, 'clientWidth');
+  Object.defineProperty(dom.HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1050 });
+  try {
+    await mount(true);
+    await act(async () => useUIStore.getState().openContextSurface(DIRECTORY, 'git'));
+    expect(panelWidth).toBe(400);
+    await act(async () => setWorkStatusColumn(true, true));
+    expect(panelWidth).toBe(340);
+    await act(async () => setWorkStatusColumn(false, false));
+    expect(panelWidth).toBe(400);
+  } finally {
+    setWorkStatusColumn(false, false);
+    if (width) Object.defineProperty(dom.HTMLElement.prototype, 'clientWidth', width);
+    else Reflect.deleteProperty(dom.HTMLElement.prototype, 'clientWidth');
+  }
 });
 
 test('a comment on a commit, a branch or a pull request opens the comparison it was written on', async () => {

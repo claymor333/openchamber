@@ -5,6 +5,7 @@ import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigatio
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useOpenUntilSettled } from '@/hooks/useOpenUntilSettled';
+import { usePanelLimitBesideWorkStatus } from '@/hooks/usePanelLimitBesideWorkStatus';
 import { isCommentLocationFor } from '@/lib/commentLocation';
 import { holdTabletLayoutForFrames } from '@/lib/device';
 import { runAfterGuestPageLeave } from '@/lib/guests/page-dirty';
@@ -72,7 +73,7 @@ const showChanges = (directoryKey: string, diff: MobileChangesInitialDiff | null
 export function useMobileHybridWorkspace({
   direction,
   sidebarWidth,
-  resizeWidth,
+  resize: { width: resizeWidth, limitRef: resizeLimitRef },
   legacyWorkspacePanelWidth,
   runOverviewOpen,
   openDrawer,
@@ -84,7 +85,7 @@ export function useMobileHybridWorkspace({
 }: {
   direction: 'ltr' | 'rtl';
   sidebarWidth: number;
-  resizeWidth: number;
+  resize: { width: number; limitRef: React.RefObject<number> };
   legacyWorkspacePanelWidth: number;
   runOverviewOpen: boolean;
   openDrawer: () => void;
@@ -125,11 +126,13 @@ export function useMobileHybridWorkspace({
 
   const viewportWidth = React.useSyncExternalStore(subscribeViewportWidth, readViewportWidth, () => 0);
   const workStatusShown = workStatusReserved && !chatCovered && (!panelIsOpen || workStatusBesidePanel);
+  const { chatAreaRef, panelLimit } = usePanelLimitBesideWorkStatus(panelIsOpen && !isExpandedHybridPanel && workStatusShown);
+  resizeLimitRef.current = panelLimit;
   const { workspacePanelWidth, chatInsetEnd } = resolveHybridWorkspaceGeometry({
     isHybridTablet,
     panelIsOpen,
     isExpanded: isExpandedHybridPanel,
-    resizeWidth,
+    resizeWidth: Math.min(resizeWidth, panelLimit),
     legacyWorkspacePanelWidth,
     viewportWidth,
     sidebarWidth,
@@ -243,6 +246,7 @@ export function useMobileHybridWorkspace({
     panelCoversChat,
     chatCovered,
     workspacePanelWidth,
+    chatAreaRef,
     expandedWidthBesideSidebar,
     openWorkspace,
     openFilesSurface,

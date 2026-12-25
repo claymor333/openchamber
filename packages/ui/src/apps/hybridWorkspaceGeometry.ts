@@ -1,4 +1,12 @@
+import { HYBRID_PANEL_MIN_WIDTH, WORK_STATUS_COLUMN_WIDTH } from '@/components/chat/work-status/useWorkStatusVisibility';
+
 export const RAIL_WIDTH_PX = 44;
+
+const CHAT_WIDTH_KEPT_FROM_PANEL = 400;
+
+export const resolvePanelLimitBesideWorkStatus = (chatAreaWidth: number): number => (
+  Math.max(HYBRID_PANEL_MIN_WIDTH, chatAreaWidth - WORK_STATUS_COLUMN_WIDTH - CHAT_WIDTH_KEPT_FROM_PANEL)
+);
 
 type HybridWorkspaceGeometryInput = {
   isHybridTablet: boolean;

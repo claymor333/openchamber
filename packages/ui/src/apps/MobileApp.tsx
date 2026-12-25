@@ -255,10 +255,10 @@ const MobileShell: React.FC<{
 
   const {
     isHybridTablet, railDock, panelIsOpen, leftPanelIsOpen, bottomPanelIsOpen, isExpandedHybridPanel, panelCoversChat, chatCovered,
-    workspacePanelWidth, expandedWidthBesideSidebar, openWorkspace, openFilesSurface, openChangesSurface, showWorkspaceTab,
+    workspacePanelWidth, chatAreaRef, expandedWidthBesideSidebar, openWorkspace, openFilesSurface, openChangesSurface, showWorkspaceTab,
     closeHybridPanel, closeHybridZone,
   } = useMobileHybridWorkspace({
-    direction, sidebarWidth, resizeWidth: rightResize.width, legacyWorkspacePanelWidth, runOverviewOpen,
+    direction, sidebarWidth, resize: rightResize, legacyWorkspacePanelWidth, runOverviewOpen,
     openDrawer, closeGuestPage, closeSurface, setWorkspaceOpen, setWorkspaceTab, setChangesRequest,
   });
   expandedWidthBesideSidebarRef.current = expandedWidthBesideSidebar;
@@ -444,7 +444,7 @@ const MobileShell: React.FC<{
         ) : null}
 
         <MobileHybridWorkspaceShell isHybridTablet={isHybridTablet} railDock={railDock}>
-        <div className="flex h-full min-w-0 flex-1" data-chat-area="true">
+        <div ref={chatAreaRef} className="flex h-full min-w-0 flex-1" data-chat-area="true">
         <div className={cn('flex h-full min-w-0 flex-1 flex-col', panelCoversChat && 'isolate')} inert={panelCoversChat || undefined} data-page-scroll-lock="true" data-workspace-chat="true">
           <div className={cn(columns.header, leftPanelIsOpen && 'oc-window-top-no-start')}>
             <MobileHeader

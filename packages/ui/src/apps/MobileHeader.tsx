@@ -2,6 +2,7 @@ import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
+import { useWorkStatusToggle } from '@/components/layout/useWorkStatusToggle';
 import { useI18n } from '@/lib/i18n';
 import type { Session } from '@/lib/opencode/model';
 import { cn } from '@/lib/utils';
@@ -39,8 +40,7 @@ export const MobileHeader: React.FC<{
   const liveSessionTitle = useSessionSelector(currentSessionId, effectiveDirectory || undefined, selectLiveSessionTitle);
   const isNewSessionDraftOpen = useSessionUIStore((state) => Boolean(state.newSessionDraft?.open));
   const { isHybridTablet } = useHybridTabletLayout();
-  const workStatusPanelEnabled = useUIStore((state) => state.workStatusPanelEnabled);
-  const setWorkStatusPanelEnabled = useUIStore((state) => state.setWorkStatusPanelEnabled);
+  const workStatus = useWorkStatusToggle(false);
   const isGitRepo = useIsGitRepo(effectiveDirectory || null);
   const hasUncommittedChanges = useGitStore((state) => {
     if (!effectiveDirectory || isGitRepo !== true) return false;
@@ -163,15 +163,15 @@ export const MobileHeader: React.FC<{
               data-work-status-toggle="true"
               className={cn(
                 MOBILE_HEADER_BUTTON_CLASS,
-                workStatusPanelEnabled ? 'text-foreground' : 'text-muted-foreground',
+                workStatus.active ? 'text-foreground' : 'text-muted-foreground',
               )}
-              aria-pressed={workStatusPanelEnabled}
+              aria-pressed={workStatus.active}
               aria-label={t('header.workStatusPanel.toggleAria')}
-              title={workStatusPanelEnabled ? t('header.workStatusPanel.hide') : t('header.workStatusPanel.show')}
+              title={workStatus.label}
               onClick={() => {
                 setMetadataOpen(false);
                 setSwitcherOpen(false);
-                setWorkStatusPanelEnabled(!workStatusPanelEnabled);
+                workStatus.toggle();
               }}
               style={{ touchAction: 'manipulation' }}
             >

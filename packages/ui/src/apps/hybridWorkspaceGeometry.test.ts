@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { resolveHybridWorkspaceGeometry } from './hybridWorkspaceGeometry';
+import { resolvePanelLimitBesideWorkStatus, resolveHybridWorkspaceGeometry } from './hybridWorkspaceGeometry';
 
 describe('resolveHybridWorkspaceGeometry', () => {
     test('closed panel with rail: width 0, logical-end inset 44 (rail only)', () => {
@@ -97,5 +97,17 @@ describe('resolveHybridWorkspaceGeometry', () => {
             .toEqual({ workspacePanelWidth: 320, chatInsetEnd: 320 });
         expect(resolveHybridWorkspaceGeometry({ ...docked, railWidth: 0, isExpanded: true }))
             .toEqual({ workspacePanelWidth: 1186, chatInsetEnd: 0 });
+    });
+});
+
+describe('resolvePanelLimitBesideWorkStatus', () => {
+    test('leaves the chat 400px before it takes the panel below its saved width', () => {
+        expect(resolvePanelLimitBesideWorkStatus(1104)).toBe(394);
+        expect(resolvePanelLimitBesideWorkStatus(1424)).toBe(714);
+    });
+
+    test('stops at the narrowest panel, so the narrowest row still leaves the chat 320px', () => {
+        expect(resolvePanelLimitBesideWorkStatus(910)).toBe(280);
+        expect(resolvePanelLimitBesideWorkStatus(600)).toBe(280);
     });
 });

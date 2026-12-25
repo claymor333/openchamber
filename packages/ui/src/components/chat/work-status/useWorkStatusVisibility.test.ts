@@ -517,14 +517,26 @@ describe('useWorkStatusVisibility', () => {
     phone.teardown();
   });
 
-  test('yields on a hybrid tablet when an open context panel leaves no room beside it', () => {
+  test('on a hybrid tablet shares the row with an open context panel, whatever width the panel has saved', () => {
+    // A Galaxy Tab S9 in landscape with the session list open.
+    const hybrid = { directory: '/repo', isMobile: true, isVSCode: false, isHybridTablet: true } as const;
     panelByDirectory['/repo'] = { isOpen: true, tabs: [{ id: 'tab-1', mode: 'git' }], activeTabId: 'tab-1' };
-    const { result, teardown } = renderVisibility(
-      { directory: '/repo', isMobile: true, isVSCode: false, isHybridTablet: true },
-      REQUIRED + 100,
-    );
-    expect(result.visible).toBe(false);
-    expect(result.fits).toBe(false);
-    teardown();
+    zoneSizes = { right: 900 };
+    const roomy = renderVisibility(hybrid, 1104);
+    expect(roomy.result.roomyBesidePanel).toBe(true);
+    expect(roomy.result.visible).toBe(true);
+    roomy.teardown();
+
+    // Both columns at their narrowest leave the chat less than a phone's width.
+    const tight = renderVisibility(hybrid, 909);
+    expect(tight.result.visible).toBe(false);
+    expect(tight.result.fits).toBe(false);
+    tight.teardown();
+
+    expandedContextZone = 'right';
+    const covered = renderVisibility(hybrid, 1104);
+    expect(covered.result.fits).toBe(false);
+    covered.teardown();
   });
+
 });

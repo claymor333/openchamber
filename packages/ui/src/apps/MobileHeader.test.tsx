@@ -40,9 +40,9 @@ describe('MobileHeader session title', () => {
     baseUrl: 'https://mobile-header.test',
     fetch: async () => { throw new Error('Header title should use the stores without a request'); },
   });
-  const render = async () => act(async () => root.render(
+  const render = async (props: Partial<React.ComponentProps<typeof MobileHeader>> = {}) => act(async () => root.render(
     <I18nProvider><SyncRuntimeContext.Provider value={runtime}>
-      <MobileHeader onOpenSessions={() => {}} onOpenWorkspace={() => {}} />
+      <MobileHeader onOpenSessions={() => {}} onOpenWorkspace={() => {}} {...props} />
     </SyncRuntimeContext.Provider></I18nProvider>,
   ));
   const seedLive = async (records: Session[], directory = DIR) => {
@@ -119,6 +119,37 @@ describe('MobileHeader session title', () => {
     } finally {
       __ocResetTabletLayout();
     }
+  });
+
+  describe('in the hybrid tablet layout', () => {
+    const statusButton = () => dom.document.querySelector('[data-work-status-toggle]');
+    const tapStatus = () => act(async () => { document.querySelector<HTMLButtonElement>('[data-work-status-toggle]')?.click(); });
+    beforeEach(() => {
+      Reflect.set(dom, '__OPENCHAMBER_SURFACE__', 'mobile');
+      dom.happyDOM.setViewport({ width: 1280, height: 800 });
+      __ocResetTabletLayout();
+      useUIStore.setState({ hybridTabletUIEnabled: true, workStatusPanelEnabled: true, workStatusPanelFits: false, workStatusOverlayOpen: false });
+    });
+    afterEach(() => __ocResetTabletLayout());
+
+    test('Work Status without room beside the chat opens over it, and the button says so', async () => {
+      await render();
+      expect(statusButton()?.getAttribute('aria-pressed')).toBe('false');
+      await tapStatus();
+      expect(useUIStore.getState()).toMatchObject({ workStatusPanelEnabled: true, workStatusOverlayOpen: true });
+      expect(statusButton()?.getAttribute('aria-pressed')).toBe('true');
+      await tapStatus();
+      expect(useUIStore.getState().workStatusOverlayOpen).toBe(false);
+      expect(statusButton()?.getAttribute('aria-pressed')).toBe('false');
+    });
+
+    test('Work Status with room is switched on and off', async () => {
+      useUIStore.setState({ workStatusPanelFits: true });
+      await render();
+      expect(statusButton()?.getAttribute('aria-pressed')).toBe('true');
+      await tapStatus();
+      expect(useUIStore.getState()).toMatchObject({ workStatusPanelEnabled: false, workStatusOverlayOpen: false });
+    });
   });
 
   test('uses the selected session global title while its directory record is missing', async () => {

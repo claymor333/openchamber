@@ -353,6 +353,15 @@ On the hybrid tablet the panel is allowed even though the runtime is mobile:
 `isMobile` with no hybrid layout — stays hidden. `MobileApp` mounts the
 portal target (`setWorkStatusHost`) beside the chat only in that layout.
 
+Beside an open context panel the hybrid tablet asks for less room than the
+desktop, because its row rarely holds the desktop's widths: 310px for the card,
+320px for the chat and 280px for the panel, whatever width the panel has saved.
+The shell narrows the panel to make that room (`usePanelLimitBesideWorkStatus`):
+the chat keeps 400px until the panel is at its narrowest. The saved width is
+untouched and returns when the card closes. With less room than that, the header
+button opens the card over the chat, as the desktop header does
+(`useWorkStatusToggle`).
+
 ### Why the area is taken at the width the sidebar leaves it
 
 The session sidebar does move the chat area, over its own animation. The

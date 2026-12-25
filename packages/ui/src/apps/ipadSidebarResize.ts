@@ -28,9 +28,10 @@ export function useIpadSidebarResize(
   const startWidthRef = React.useRef(width);
   const liveWidthRef = React.useRef<number | null>(null);
   const pointerIdRef = React.useRef<number | null>(null);
+  const limitRef = React.useRef(Number.POSITIVE_INFINITY);
 
   const clampWidth = React.useCallback((value: number) => (
-    Math.min(maxWidth, Math.max(IPAD_SIDEBAR_MIN_WIDTH, Math.round(value)))
+    Math.min(maxWidth, limitRef.current, Math.max(IPAD_SIDEBAR_MIN_WIDTH, Math.round(value)))
   ), [maxWidth]);
 
   const applyLiveWidth = React.useCallback((nextWidth: number) => {
@@ -51,8 +52,9 @@ export function useIpadSidebarResize(
     }
     pointerIdRef.current = event.pointerId;
     startXRef.current = event.clientX;
-    startWidthRef.current = width;
-    liveWidthRef.current = width;
+    const shownWidth = Math.min(width, limitRef.current);
+    startWidthRef.current = shownWidth;
+    liveWidthRef.current = shownWidth;
     setIsResizing(true);
     event.preventDefault();
   }, [width]);
@@ -77,13 +79,14 @@ export function useIpadSidebarResize(
     pointerIdRef.current = null;
     liveWidthRef.current = null;
     setIsResizing(false);
+    if (finalWidth === startWidthRef.current && finalWidth < width) return;
     setWidth(finalWidth);
     try {
       window.localStorage.setItem(storageKey, String(finalWidth));
     } catch {
       // ignore
     }
-  }, [clampWidth, storageKey]);
+  }, [clampWidth, storageKey, width]);
 
   const handleProps = React.useMemo(() => ({
     onPointerDown: handlePointerDown,
@@ -92,7 +95,7 @@ export function useIpadSidebarResize(
     onPointerCancel: handlePointerEnd,
   }), [handlePointerDown, handlePointerEnd, handlePointerMove]);
 
-  return { asideRef, width, isResizing, handleProps };
+  return { asideRef, width, limitRef, isResizing, handleProps };
 }
 
 
