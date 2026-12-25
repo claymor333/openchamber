@@ -17,8 +17,11 @@ import { useSessionSelector } from '@/sync/sync-context';
 
 import { isEditableEventTarget } from '@/hooks/keyboard-shortcut-dom';
 import { MobileSessionMetadataButton } from './MobileSessionMetadata';
+import { MobileHeaderSessionTabs } from './MobileHeaderSessionTabs';
 import { MobileSessionSwitcher } from './MobileSessionSwitcher';
 import { SessionSwipePreviewLabel } from './SessionSwipePreviewLabel';
+import { useSessionTabsShown } from '@/hooks/useSessionTabsShown';
+import { useWidthAtLeast } from '@/hooks/useWidthAtLeast';
 import { useHeaderSessionSwipe } from '@/hooks/useHeaderSessionSwipe';
 import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
 
@@ -31,6 +34,8 @@ const releaseTextFocus = () => {
   if (focused instanceof HTMLElement && isEditableEventTarget(focused)) focused.blur();
 };
 
+const TABS_MIN_WIDTH = 216;
+
 export const MobileHeader: React.FC<{
   onOpenSessions: () => void;
   onOpenWorkspace: () => void;
@@ -42,7 +47,7 @@ export const MobileHeader: React.FC<{
   const isBottom = placement === 'bottom';
   const [metadataOpen, setMetadataOpen] = React.useState(false);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
-  const titleRef = React.useRef<HTMLButtonElement>(null);
+  const titleRef = React.useRef<HTMLElement>(null);
   const currentDirectory = useDirectoryStore((state) => state.currentDirectory);
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
   const currentSessionDirectory = useSessionUIStore(
@@ -100,6 +105,10 @@ export const MobileHeader: React.FC<{
     });
   }, [isBottom]);
 
+  const tabsWanted = useSessionTabsShown() && !isBottom && !runOverviewKey;
+  const [measureTabs, tabsFit] = useWidthAtLeast<HTMLDivElement>(TABS_MIN_WIDTH, TABS_MIN_WIDTH - 12);
+  const bindTitle = React.useCallback((element: HTMLButtonElement | null) => { titleRef.current = element; }, []);
+
   const swipeEnabled = !isHybridTablet && !runOverviewKey && Boolean(currentSessionId);
   const swipe = useHeaderSessionSwipe({
     enabled: swipeEnabled,
@@ -117,6 +126,47 @@ export const MobileHeader: React.FC<{
       return next;
     });
   }, [isBottom]);
+
+  const toggleSwitcherAtTab = React.useCallback((activeTab: HTMLElement) => {
+    titleRef.current = activeTab;
+    toggleSwitcher();
+  }, [toggleSwitcher]);
+
+  const title = (
+    <button
+      ref={bindTitle}
+      type="button"
+      className={cn(
+        'flex min-w-0 items-center rounded-lg px-2 py-1.5 text-start transition-colors active:bg-interactive-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        compactTitle ? 'shrink' : 'flex-1',
+        swipeEnabled && 'overflow-clip',
+      )}
+      aria-label={t('sessions.switcher.openAria')}
+      aria-haspopup="dialog"
+      aria-expanded={switcherOpen}
+      onClick={toggleSwitcher}
+      style={{ touchAction: 'manipulation' }}
+    >
+      <span ref={swipe.surfaceRef} className="oc-session-swipe-title flex min-w-0 flex-col items-stretch gap-0.5">
+        <span className="flex min-w-0 items-center gap-1">
+          <span dir="auto" className="block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground">{primaryLabel}</span>
+          <Icon
+            name="arrow-down-s"
+            className={cn(
+              'size-4 shrink-0 text-muted-foreground transition-transform duration-150',
+              switcherOpen && 'rotate-180',
+            )}
+          />
+        </span>
+        {showBranchLine ? (
+          <span className="flex min-w-0 items-center gap-1 truncate typography-micro text-[10.5px] font-normal leading-tight text-muted-foreground">
+            <Icon name="git-branch" className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
+            <span dir="auto" className="truncate">{currentBranchLabel}</span>
+          </span>
+        ) : null}
+      </span>
+    </button>
+  );
 
   return (
     <>
@@ -142,41 +192,21 @@ export const MobileHeader: React.FC<{
             <Icon name="list-unordered" className="size-5" />
           </button>
 
-          <button
-            ref={titleRef}
-            type="button"
-            className={cn(
-              'flex min-w-0 items-center rounded-lg px-2 py-1.5 text-start transition-colors active:bg-interactive-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              compactTitle ? 'shrink' : 'flex-1',
-              swipeEnabled && 'overflow-clip',
-            )}
-            aria-label={t('sessions.switcher.openAria')}
-            aria-haspopup="dialog"
-            aria-expanded={switcherOpen}
-            onClick={toggleSwitcher}
-            style={{ touchAction: 'manipulation' }}
-          >
-            <span ref={swipe.surfaceRef} className="oc-session-swipe-title flex min-w-0 flex-col items-stretch gap-0.5">
-              <span className="flex min-w-0 items-center gap-1">
-                <span dir="auto" className="block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground">{primaryLabel}</span>
-                <Icon
-                  name="arrow-down-s"
-                  className={cn(
-                    'size-4 shrink-0 text-muted-foreground transition-transform duration-150',
-                    switcherOpen && 'rotate-180',
-                  )}
+          {tabsWanted ? (
+            <div ref={measureTabs} className="flex h-full min-w-0 flex-1 items-center" data-header-session-tabs="true">
+              {tabsFit ? (
+                <MobileHeaderSessionTabs
+                  sessionId={currentSessionId}
+                  sessionTitle={liveSessionTitle || globalSessionTitle}
+                  shownTitle={primaryLabel}
+                  switcherOpen={switcherOpen}
+                  onToggleSwitcher={toggleSwitcherAtTab}
                 />
-              </span>
-              {showBranchLine ? (
-                <span className="flex min-w-0 items-center gap-1 truncate typography-micro text-[10.5px] font-normal leading-tight text-muted-foreground">
-                  <Icon name="git-branch" className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
-                  <span dir="auto" className="truncate">{currentBranchLabel}</span>
-                </span>
-              ) : null}
-            </span>
-          </button>
+              ) : title}
+            </div>
+          ) : title}
 
-          {compactTitle ? <div className="min-w-0 flex-1" /> : null}
+          {compactTitle && !tabsWanted ? <div className="min-w-0 flex-1" /> : null}
 
           {runOverviewKey ? null : (
             <MobileSessionMetadataButton

@@ -10,6 +10,7 @@ import { activateAdjacentSessionTab, activateSessionTabByIndex, closeSessionTabA
 import { navigateSessionHistory } from '@/lib/sessionNavigationHistory';
 import { useSelectionStore } from '@/sync/selection-store';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
+import { areSessionTabsShown } from '@/hooks/useSessionTabsShown';
 import { guardGuestPageLeave } from '@/lib/guests/page-dirty';
 import { toggleExpandedContextZone } from '@/lib/workspace/toggleExpandedZone';
 import { useThemeSystem } from '@/contexts/useThemeSystem';
@@ -198,17 +199,17 @@ export const useKeyboardShortcuts = () => {
       });
     },
     switch_session_previous: () => {
-      if (!isVSCodeRuntime() && useUIStore.getState().sessionTabsEnabled && activateAdjacentSessionTab(-1)) return;
+      if (areSessionTabsShown() && activateAdjacentSessionTab(-1)) return;
       return navigateSessionHistory(-1) ? undefined : false;
     },
     switch_session_next: () => {
-      if (!isVSCodeRuntime() && useUIStore.getState().sessionTabsEnabled && activateAdjacentSessionTab(1)) return;
+      if (areSessionTabsShown() && activateAdjacentSessionTab(1)) return;
       return navigateSessionHistory(1) ? undefined : false;
     },
     session_history_back: (event) => navigateSessionHistoryByShortcut(event, -1),
     session_history_forward: (event) => navigateSessionHistoryByShortcut(event, 1),
     close_session_tab: () => {
-      if (isVSCodeRuntime() || !useUIStore.getState().sessionTabsEnabled) return false;
+      if (!areSessionTabsShown()) return false;
       if (currentSessionId) {
         closeSessionTabAndActivateNeighbour(currentSessionId);
       }
@@ -562,9 +563,8 @@ export const useKeyboardShortcuts = () => {
       if (
         sessionTabDigit !== null
         && !event.repeat
-        && !isVSCodeRuntime()
         && canUseDigitShortcut(event)
-        && useUIStore.getState().sessionTabsEnabled
+        && areSessionTabsShown()
         && eventMatchesShortcutPrefix(
           event,
           getEffectiveShortcutPrefix('switch_session_tab', useUIStore.getState().shortcutOverrides),

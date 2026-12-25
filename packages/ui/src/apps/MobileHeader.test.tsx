@@ -14,9 +14,13 @@ import { useDirectoryStore as useAppDirectoryStore } from '@/stores/useDirectory
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { forgetDirCache } from '@/sync/persist-cache';
 import { __ocResetTabletLayout } from '@/lib/tabletLayoutStore';
+import { ThemeSystemContext } from '@/contexts/theme-system-context';
+import { getDefaultTheme } from '@/lib/theme/themes';
 import { MobileHeader } from './MobileHeader';
 import { OpenCode } from '@opencode/client';
 
+// SAFETY: the tab's project icon reads only `currentTheme`.
+const themeSystem = { currentTheme: getDefaultTheme(false) } as React.ContextType<typeof ThemeSystemContext>;
 const DIR = '/workspace';
 const WORKTREE_DIR = '/worktrees/workspace-feature';
 const ID = 'ses_selected';
@@ -41,9 +45,9 @@ describe('MobileHeader session title', () => {
     fetch: async () => { throw new Error('Header title should use the stores without a request'); },
   });
   const render = async (props: Partial<React.ComponentProps<typeof MobileHeader>> = {}) => act(async () => root.render(
-    <I18nProvider><SyncRuntimeContext.Provider value={runtime}>
+    <I18nProvider><ThemeSystemContext.Provider value={themeSystem}><SyncRuntimeContext.Provider value={runtime}>
       <MobileHeader onOpenSessions={() => {}} onOpenWorkspace={() => {}} {...props} />
-    </SyncRuntimeContext.Provider></I18nProvider>,
+    </SyncRuntimeContext.Provider></ThemeSystemContext.Provider></I18nProvider>,
   ));
   const seedLive = async (records: Session[], directory = DIR) => {
     const store = runtime.childStores.ensureChild(directory, { bootstrap: false });
@@ -64,6 +68,7 @@ describe('MobileHeader session title', () => {
     for (const [name, value] of Object.entries({
       window: dom, document: dom.document, HTMLElement: dom.HTMLElement, Element: dom.Element,
       Event: dom.Event, CustomEvent: dom.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true,
+      ResizeObserver: dom.ResizeObserver, getComputedStyle: dom.getComputedStyle.bind(dom),
     })) {
       globals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
       Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
@@ -156,6 +161,55 @@ describe('MobileHeader session title', () => {
       expect(label()).toBe('Open workspace panel');
       await render({ workspaceIsOpen: true });
       expect(label()).toBe('Close panel');
+    });
+
+    describe('with session tabs on', () => {
+      let width = 600;
+      const strip = () => dom.document.querySelector('[role="tablist"][aria-label="Open sessions"]');
+      const title = () => dom.document.querySelector('header button[aria-label="Open session switcher"]');
+      beforeEach(() => {
+        width = 600;
+        dom.HTMLElement.prototype.getBoundingClientRect = () => new dom.DOMRect(0, 0, width, 40);
+        useUIStore.setState({ sessionTabsEnabled: true });
+        useGlobalSessionsStore.getState().upsertSession(session('Title'));
+      });
+
+      test('the tabs take the place of the title and leave the other buttons', async () => {
+        await render();
+        expect(Boolean(strip())).toBe(true);
+        expect(Boolean(title())).toBe(false);
+        expect(Boolean(statusButton())).toBe(true);
+        expect(dom.document.querySelectorAll('.oc-header-row > button').length).toBeGreaterThanOrEqual(3);
+        await act(async () => useUIStore.setState({ sessionTabsEnabled: false }));
+        expect(Boolean(strip())).toBe(false);
+        expect(Boolean(title())).toBe(true);
+      });
+
+      test('a run overview and a header without room for a tab keep the title', async () => {
+        await render();
+        await act(async () => useUIStore.setState({ runOverviewKey: 'run' }));
+        expect(Boolean(strip())).toBe(false);
+        expect(Boolean(title())).toBe(true);
+        await act(async () => root.render(null));
+        width = 140;
+        useUIStore.setState({ runOverviewKey: null });
+        await render();
+        expect(Boolean(strip())).toBe(false);
+        expect(Boolean(title())).toBe(true);
+      });
+
+      test('the drawer layout and a phone keep the title with the same setting', async () => {
+        useUIStore.setState({ hybridTabletUIEnabled: false });
+        await render();
+        expect(Boolean(strip())).toBe(false);
+        expect(Boolean(title())).toBe(true);
+        useUIStore.setState({ hybridTabletUIEnabled: true });
+        dom.happyDOM.setViewport({ width: 390, height: 844 });
+        __ocResetTabletLayout();
+        await act(async () => root.render(null));
+        await render();
+        expect(Boolean(strip())).toBe(false);
+      });
     });
 
     test('Work Status with room is switched on and off', async () => {

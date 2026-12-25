@@ -189,6 +189,10 @@ describe('settings registry', () => {
       useUIStore.setState(original, true);
     }
   });
+  test('session tabs and their separate sets reach the phone and tablet app', () => {
+    expect(SETTINGS_REGISTRY.sessionTabsEnabled.surfaces).toContain('mobile');
+    expect(SETTINGS_REGISTRY.sessionTabsPerWorkspace.surfaces).toContain('mobile');
+  });
   test('edge peek stays on by default and a saved false reaches a fresh client and survives a reload', async () => {
     const options = useUIStore.persist.getOptions();
     const original = useUIStore.getState();

@@ -12,7 +12,7 @@ let root: Root;
 let host: HTMLDivElement;
 let restoreGlobals: () => void;
 let restoreIndicators: () => void;
-let renderStrip: (renaming?: boolean) => Promise<void>;
+let renderStrip: (renaming?: boolean, touch?: { onActiveTabPress: (tab: HTMLElement) => void; switcherOpen: boolean }) => Promise<void>;
 let setPending: (entries: Array<[string, Partial<PendingBlockingRequests>]>) => Promise<void>;
 let motion: ReturnType<Window['matchMedia']>;
 
@@ -26,7 +26,7 @@ beforeEach(async () => {
     window: dom, document: dom.document, navigator: dom.navigator, localStorage: dom.localStorage,
     matchMedia: (query: string) => query === motion.media ? motion : dom.matchMedia(query),
     Node: dom.Node, Element: dom.Element, HTMLElement: dom.HTMLElement,
-    Event: dom.Event, CustomEvent: dom.CustomEvent, MouseEvent: dom.MouseEvent, KeyboardEvent: dom.KeyboardEvent,
+    Event: dom.Event, CustomEvent: dom.CustomEvent, MouseEvent: dom.MouseEvent, TouchEvent: dom.TouchEvent, DOMRect: dom.DOMRect, CSS: { escape: (value: string) => value }, KeyboardEvent: dom.KeyboardEvent,
     MutationObserver: dom.MutationObserver, ResizeObserver: dom.ResizeObserver,
     getComputedStyle: dom.getComputedStyle.bind(dom),
     requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
@@ -92,12 +92,12 @@ beforeEach(async () => {
   setPending = (entries) => act(async () => useGlobalBlockingRequestsStore.setState({
     bySession: new Map(entries.map(([id, entry]) => [id, { directory: '/repo', permissions: [], forms: [], pages: [], ...entry }])),
   }));
-  renderStrip = async (renaming = false) => {
+  renderStrip = async (renaming = false, touch) => {
     await act(async () => root.render(
       <I18nProvider>
         <ThemeSystemContext.Provider value={themeSystem}>
           <SyncRuntimeContext.Provider value={sync}>
-            <SessionTabsStrip renderMenu={() => null} suppressActiveTabControls={renaming}>
+            <SessionTabsStrip renderMenu={({ session }) => <span data-menu-of={session.id} />} suppressActiveTabControls={renaming} touch={touch}>
               <span>Active title</span>
             </SessionTabsStrip>
           </SyncRuntimeContext.Provider>
@@ -200,3 +200,106 @@ for (const perWorkspace of [false, true]) {
     }
   });
 }
+
+const TOUCH = { onActiveTabPress: () => {}, switcherOpen: false };
+const shownIds = () => [...host.querySelectorAll('[data-session-tab]')].map((element) => element.getAttribute('data-session-tab'));
+const openMenu = () => document.querySelector('[data-menu-of]')?.getAttribute('data-menu-of') ?? null;
+const placeTabs = () => {
+  for (const element of host.querySelectorAll<HTMLElement>('[data-session-tab]')) {
+    element.getBoundingClientRect = () => {
+      const left = [...host.querySelectorAll('[data-session-tab]')].indexOf(element) * 180;
+      return new DOMRect(left, 0, 176, 40);
+    };
+  }
+};
+const touchAt = (target: EventTarget, type: string, x: number, y = 20) => act(async () => {
+  const point = { identifier: 1, target, clientX: x, clientY: y, pageX: x, pageY: y, screenX: x, screenY: y };
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.setPrototypeOf(event, TouchEvent.prototype);
+  const held = type === 'touchend' ? [] : [point];
+  for (const [name, value] of Object.entries({ touches: held, targetTouches: held, changedTouches: [point] })) {
+    Object.defineProperty(event, name, { value });
+  }
+  target.dispatchEvent(event);
+});
+const tabFace = (id: string) => {
+  const face = tab(id).querySelector<HTMLElement>('[role="tab"]');
+  if (!face) throw new Error(`Expected the face of the ${id} tab`);
+  return face;
+};
+const wait = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+
+test('a hold that ends where it began opens the menu of that tab, only once the finger is up', async () => {
+  await renderStrip(false, TOUCH);
+  placeTabs();
+  await touchAt(tabFace('waiting'), 'touchstart', 40);
+  await wait(900);
+  expect(openMenu()).toBeNull();
+  await touchAt(tabFace('waiting'), 'touchend', 40);
+  await wait(50);
+  expect(openMenu()).toBe('waiting');
+  expect(shownIds()).toEqual(['waiting', 'other']);
+});
+
+test('a hold that moves reorders the tabs and opens no menu', async () => {
+  await renderStrip(false, TOUCH);
+  placeTabs();
+  await touchAt(tabFace('waiting'), 'touchstart', 40);
+  await wait(400);
+  for (const x of [80, 140, 230]) {
+    await touchAt(tabFace('waiting'), 'touchmove', x);
+    await wait(50);
+  }
+  await touchAt(tabFace('waiting'), 'touchend', 230);
+  await wait(50);
+  expect(shownIds()).toEqual(['other', 'waiting']);
+  expect(openMenu()).toBeNull();
+});
+
+test('a swipe over the tabs neither reorders nor opens a menu', async () => {
+  await renderStrip(false, TOUCH);
+  placeTabs();
+  await touchAt(tabFace('waiting'), 'touchstart', 200);
+  await wait(60);
+  await touchAt(tabFace('waiting'), 'touchmove', 120);
+  await wait(900);
+  await touchAt(tabFace('waiting'), 'touchend', 20);
+  await wait(50);
+  expect(shownIds()).toEqual(['waiting', 'other']);
+  expect(openMenu()).toBeNull();
+});
+
+test('the platform long-press menu event of a finger is ignored, a mouse still gets the menu', async () => {
+  await renderStrip(false, TOUCH);
+  const press = (pointerType: string) => act(async () => {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 20 });
+    Object.defineProperty(event, 'pointerType', { value: pointerType });
+    tabFace('waiting').dispatchEvent(event);
+  });
+  await press('touch');
+  expect(openMenu()).toBeNull();
+  await press('mouse');
+  expect(openMenu()).toBe('waiting');
+});
+
+test('on touch every tab shows its close button at rest, and the active tab opens the switcher', async () => {
+  const pressed: HTMLElement[] = [];
+  await renderStrip(false, { onActiveTabPress: (element) => pressed.push(element), switcherOpen: false });
+  for (const id of ['waiting', 'other']) {
+    const close = tab(id).querySelector('[aria-label="Close tab"]');
+    expect(close?.className).not.toContain('opacity-0');
+  }
+  await act(async () => tabFace('waiting').click());
+  expect(pressed).toEqual([]);
+  const { useSessionUIStore } = await import('@/sync/session-ui-store');
+  await act(async () => useSessionUIStore.setState({ currentSessionId: 'other' }));
+  await act(async () => tabFace('other').click());
+  expect(pressed).toEqual([tabFace('other')]);
+  expect(tabFace('other').getAttribute('aria-haspopup')).toBe('dialog');
+});
+
+test('without the touch controls the close button waits for a hover, as on the desktop', async () => {
+  await renderStrip();
+  expect(tab('waiting').querySelector('[aria-label="Close tab"]')?.className).toContain('opacity-0');
+  expect(tabFace('other').hasAttribute('aria-haspopup')).toBe(false);
+});

@@ -67,6 +67,7 @@ import { usePendingRequests } from '../usePendingRequests';
 import { changeMobileWorktreePin, openMobileSession, renameMobileSession, runMobileSubtreeAction, selectMobileSession, toggleMobileSessionPin, toggleMobileSessionWork } from './mobileSessionActions';
 import type { MobileTreeGeometry } from './mobileSidebarGeometry';
 import { useMobileRowSwipe, useMobileSidebarActions, useMobileSidebarRowsStore } from './mobileSidebarState';
+import { MobileNewTabItem } from './MobileNewTabItem';
 import { MobileRowMenu } from './MobileRowMenu';
 import { copySessionLink } from '@/lib/sessionClipboard';
 import { MOBILE_ACTIVE_ROW_CLASS, MobileRowChevron, MobileSlotChevron, MobileSlotMark, MobileTwoLineLayout } from './mobileRowParts';
@@ -341,6 +342,7 @@ export const MobileSessionRow: React.FC<{
 
   const menu = (
     <MenuAvailability reason={unavailable}>
+      <MobileNewTabItem sessionId={session.id} directory={directory || null} archived={row.archived} onOpened={actions.close} />
       <SessionReadMenuItem sessionId={session.id} Item={ContextMenuItem} showShortcut={false} />
       <ContextMenuItem onClick={() => useMobileSidebarRowsStore.getState().startRename(row.key)}>
         <Icon name="edit" className="me-1 size-4" />

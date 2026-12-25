@@ -276,7 +276,7 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     titleKey: 'settings.openchamber.visual.field.sessionTabsGroup',
     descriptionKey: 'settings.openchamber.visual.field.sessionTabsInfo',
     keywords: ['session', 'tabs', 'header', 'working set'],
-    isAvailable: (ctx) => !ctx.isMobile && !ctx.isVSCode,
+    isAvailable: (ctx) => (!ctx.isMobile || ctx.isHybridTablet === true) && !ctx.isVSCode,
   },
   {
     id: 'appearance.terminal-quick-keys',
