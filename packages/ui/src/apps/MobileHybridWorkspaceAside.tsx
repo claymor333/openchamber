@@ -13,7 +13,7 @@ import type { useIpadSidebarResize } from './ipadSidebarResize';
 
 type ResizeControl = ReturnType<typeof useIpadSidebarResize>;
 
-const TOUCH_RESIZE = '[&_[role=separator]]:touch-none';
+const TOUCH_RESIZE = '[&_[data-context-zone]>[role=separator]]:touch-none [&_[data-context-zone]>[role=separator]]:active:bg-[var(--interactive-border)]';
 const SAFE_TOP: React.CSSProperties = { paddingTop: 'var(--oc-safe-area-top, 0px)' };
 
 export const MobileHybridWorkspaceAside: React.FC<{
