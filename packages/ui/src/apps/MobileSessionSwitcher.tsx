@@ -11,6 +11,8 @@ import { formatSessionCompactDateLabel } from '@/components/session/sidebar/util
 import { useSwitcherItems } from '@/components/session/sidebar/shell/useSwitcherItems';
 import { usePendingRequests } from './usePendingRequests';
 import { useTabletLayout } from '@/lib/device';
+import { useBackLayerDismiss } from '@/hooks/useBackLayerDismiss';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { refreshGlobalSessionsWhenShown, resolveGlobalSessionDirectory } from '@/stores/useGlobalSessionsStore';
@@ -99,6 +101,8 @@ export const MobileSessionSwitcher: React.FC<{
   const [isExiting, setIsExiting] = React.useState(false);
   const isBottom = placement === 'bottom';
   const { enabled: isTabletLayout } = useTabletLayout();
+  const { isHybridTablet } = useHybridTabletLayout();
+  useBackLayerDismiss(open && isHybridTablet, onClose);
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const [anchorLeft, setAnchorLeft] = React.useState<number | null>(null);
 
