@@ -7,7 +7,7 @@ import {
 import { useQuotaProviders, useQuotaStore, type QuotaMachine } from "@/stores/useQuotaStore";
 import { useUIStore } from "@/stores/useUIStore";
 import { useI18n } from "@/lib/i18n";
-import { useHybridTabletLayout } from "@/hooks/useHybridTabletLayout";
+import { isMobileSurfaceRuntime } from "@/lib/runtimeSurface";
 import { formatDateTimeForPreference } from "@/lib/timeFormat";
 import { Icon } from "@/components/icon/Icon";
 import { Button } from "@/components/ui/button";
@@ -59,7 +59,6 @@ export const UsageGiftResetButton: React.FC<{
   const fetchProviderQuota = useQuotaStore((state) => state.fetchProviderQuota);
   const [pending, setPending] = React.useState(false);
   const [confirming, setConfirming] = React.useState(false);
-  const { isHybridTablet } = useHybridTabletLayout();
   const providers = useQuotaProviders(machine);
   const spending = React.useRef(false);
 
@@ -121,7 +120,7 @@ export const UsageGiftResetButton: React.FC<{
                   ? "bg-(--status-warning)/15 text-status-warning hover:bg-(--status-warning)/25 hover:text-status-warning"
                   : "bg-(--status-success)/15 text-status-success hover:bg-(--status-success)/25 hover:text-status-success",
               )}
-              onClick={() => (isHybridTablet ? setConfirming(true) : void handleActivate())}
+              onClick={() => (isMobileSurfaceRuntime() ? setConfirming(true) : void handleActivate())}
               disabled={pending || noResetNeeded}
               aria-label={`${t("settings.usage.page.window.giftResetAria")}${noResetNeeded ? `. ${t("settings.usage.page.window.giftResetNotNeeded")}` : ""}`}
             >

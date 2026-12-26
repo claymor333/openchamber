@@ -451,7 +451,7 @@ test('the reset list is read only while the usage section is looked at, an unrea
   }
 });
 
-test('in the hybrid tablet layout a gift reset is spent only after confirming', async () => {
+test('in every mobile layout a gift reset is spent only after confirming, and desktop spends on one click', async () => {
   const { dom, root, container, close } = mountUsage();
   const WorkStatusUsageSection = await loadUsageSection();
   const { toast } = await import('@/components/ui');
@@ -525,7 +525,22 @@ test('in the hybrid tablet layout a gift reset is spent only after confirming', 
     for (let turn = 0; turn < 50 && succeeded.mock.calls.length === 0; turn += 1) await act(async () => { await Promise.resolve(); });
     expect(spent).toEqual(['/api/quota/zai-coding-plan/gift-reset/use']);
 
-    await act(async () => useUIStore.setState({ hybridTabletUIEnabled: false }));
+    for (const { hybridTabletUIEnabled, ...viewport } of [
+      { width: 390, height: 844, hybridTabletUIEnabled: true },
+      { width: 800, height: 1280, hybridTabletUIEnabled: true },
+      { width: 1280, height: 800, hybridTabletUIEnabled: false },
+    ]) {
+      await act(async () => {
+        dom.happyDOM.setViewport(viewport);
+        __ocResetTabletLayout();
+        useUIStore.setState({ hybridTabletUIEnabled });
+      });
+      await act(async () => giftButton()?.click());
+      expect(spent.length).toBe(1);
+      await chooseInDialog('Cancel');
+    }
+
+    Reflect.set(dom, '__OPENCHAMBER_SURFACE__', 'desktop');
     await act(async () => giftButton()?.click());
     for (let turn = 0; turn < 50 && spent.length === 1; turn += 1) await act(async () => { await Promise.resolve(); });
     expect(spent.length).toBe(2);
