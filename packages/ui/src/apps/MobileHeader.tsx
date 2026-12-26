@@ -42,7 +42,8 @@ export const MobileHeader: React.FC<{
   workspaceIsOpen?: boolean;
   compactTitle?: boolean;
   placement?: 'top' | 'bottom';
-}> = ({ onOpenSessions, onOpenWorkspace, workspaceIsOpen = false, compactTitle = false, placement = 'top' }) => {
+  isCovered?: boolean;
+}> = ({ onOpenSessions, onOpenWorkspace, workspaceIsOpen = false, compactTitle = false, placement = 'top', isCovered = false }) => {
   const { t } = useI18n();
   const isBottom = placement === 'bottom';
   const [metadataOpen, setMetadataOpen] = React.useState(false);
@@ -88,6 +89,8 @@ export const MobileHeader: React.FC<{
     setMetadataOpen(false);
     setSwitcherOpen(false);
   }, [currentSessionId, effectiveDirectory]);
+
+  if (switcherOpen && isCovered && isHybridTablet) setSwitcherOpen(false);
 
   const handleOpenSessions = React.useCallback(() => {
     setMetadataOpen(false);

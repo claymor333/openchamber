@@ -297,9 +297,10 @@ const MobileShell: React.FC<{
 
   const bottomNavigation = useMobileBottomNavigation();
   const [bottomBarHost, setBottomBarHost] = React.useState<HTMLElement | null>(null);
+  const isCovered = Boolean(activeSurface || openPlan || openReceivedPage || guestPage);
   const renderMobileHeader = (placement: 'top' | 'bottom') => (
     <MobileHeader
-      placement={placement}
+      placement={placement} isCovered={isCovered}
       onOpenSessions={() => (isTabletLayout ? toggleSidebar() : setSessionsSheetOpen(true))}
       onOpenWorkspace={toggleWorkspace} workspaceIsOpen={dockedPanelIsOpen}
       compactTitle={isTabletLayout}
@@ -399,7 +400,6 @@ const MobileShell: React.FC<{
     if (isTabletLayout && !persistentSidebar) setSidebarOpen(false);
   }, [closeSurface, isTabletLayout, persistentSidebar]);
 
-
   return (
     <MobileAppScope actions={mobileActions}>
       <div
@@ -415,7 +415,7 @@ const MobileShell: React.FC<{
             isOpen={sidebarOpen}
             className={columns.sidebar}
             isHybridTablet={isHybridTablet}
-            isCovered={Boolean(activeSurface || openPlan || openReceivedPage || guestPage)}
+            isCovered={isCovered}
           >
             {(isShown) => (
               <MobileSessionsSheet

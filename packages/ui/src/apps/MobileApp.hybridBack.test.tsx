@@ -61,16 +61,17 @@ let app: Awaited<ReturnType<typeof load>>;
 
 const settle = () => act(async () => {});
 const button = (label: string) => document.querySelector<HTMLButtonElement>(`header button[aria-label="${label}"]`);
-/** Resolves with the first render in which the header offers the button. */
-const shown = (label: string) => new Promise<void>((resolve) => {
-  if (button(label)) return resolve();
+const appears = (selector: string) => new Promise<void>((resolve) => {
+  if (document.querySelector(selector)) return resolve();
   const observer = new MutationObserver(() => {
-    if (!button(label)) return;
+    if (!document.querySelector(selector)) return;
     observer.disconnect();
     resolve();
   });
   observer.observe(document.body, { childList: true, subtree: true });
 });
+/** Resolves with the first render in which the header offers the button. */
+const shown = (label: string) => appears(`header button[aria-label="${label}"]`);
 const press = async (element: HTMLElement | null) => {
   if (!element) throw new Error('Nothing to press');
   await act(async () => element.click());
@@ -200,6 +201,21 @@ describe('Android Back on the tablet', () => {
     await androidBack();
     expect(panelIsOpen()).toBe(false);
     expect(minimized).toBe(0);
+  });
+
+  test('closes the session switcher when Settings covers the shell, so one Back reaches Settings', async () => {
+    const settingsClose = '[aria-label="Close settings"]';
+    const settingsIsOpen = () => document.querySelector(settingsClose) !== null;
+    await press(button('Open session switcher'));
+    await act(async () => app.useUIStore.setState({ settingsPage: 'home' }));
+    await act(async () => app.useUIStore.getState().setSettingsDialogOpen(true));
+    Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', false);
+    await appears(settingsClose);
+    Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+    await settle();
+
+    await androidBack();
+    expect([settingsIsOpen(), switcherIsOpen(), minimized]).toEqual([false, false, 0]);
   });
 
   test('with the hybrid layout off, Back still passes the session switcher by', async () => {
