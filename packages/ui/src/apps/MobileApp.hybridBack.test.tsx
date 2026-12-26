@@ -218,6 +218,19 @@ describe('Android Back on the tablet', () => {
     expect([overviewKey(), panelIsOpen(), minimized]).toEqual([null, true, 0]);
   });
 
+  test('closes an expanded panel before the run overview it covers', async () => {
+    await press(workspaceButton());
+    await openOverview();
+    await act(async () => app.useUIStore.getState().toggleContextPanelExpanded(DIRECTORY));
+    await settle();
+    expect([overviewKey(), panelIsOpen(), app.useUIStore.getState().expandedContextZone]).toEqual(['run', true, 'right']);
+
+    await androidBack();
+    expect([overviewKey(), panelIsOpen(), minimized]).toEqual(['run', false, 0]);
+    await androidBack();
+    expect([overviewKey(), minimized]).toEqual([null, 0]);
+  });
+
   test('with the hybrid layout off, Back still leaves the app from a run overview', async () => {
     await setHybrid(false);
     await openOverview();

@@ -40,14 +40,14 @@ export const useMobileWorkspaceBack = ({
   return { workspaceLayerOpen: statusCardIsOpen || intent !== 'none', closeWorkspaceLayer };
 };
 
-export const useMobileShellBack = (layers: Parameters<typeof useMobileWorkspaceBack>[0]) => {
+export const useMobileShellBack = ({ isExpandedHybridPanel, ...layers }: Parameters<typeof useMobileWorkspaceBack>[0] & { isExpandedHybridPanel: boolean }) => {
   const { isHybridTablet } = useHybridTabletLayout();
   const runOverviewIsOpen = useUIStore((state) => isHybridTablet && state.runOverviewKey !== null);
   const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileWorkspaceBack(layers);
   const closeShellLayer = React.useCallback(() => {
-    if (!runOverviewIsOpen) return closeWorkspaceLayer();
+    if (!runOverviewIsOpen || isExpandedHybridPanel) return closeWorkspaceLayer();
     useUIStore.getState().setRunOverviewKey(null);
     return true;
-  }, [closeWorkspaceLayer, runOverviewIsOpen]);
+  }, [closeWorkspaceLayer, isExpandedHybridPanel, runOverviewIsOpen]);
   return { workspaceLayerOpen: runOverviewIsOpen || workspaceLayerOpen, closeWorkspaceLayer: closeShellLayer };
 };

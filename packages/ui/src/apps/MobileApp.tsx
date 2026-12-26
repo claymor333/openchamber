@@ -321,7 +321,7 @@ const MobileShell: React.FC<{
 
   const { workspaceLayerOpen, closeWorkspaceLayer } = useMobileShellBack({
     statusCardIsOpen, openZones: { right: panelIsOpen, left: leftPanelIsOpen, bottom: bottomPanelIsOpen }, closeZone: closeHybridZone,
-    workspaceOpen, workspaceTab, previewBackRef, closeWorkspace, sessionsSheetOpen, setSessionsSheetOpen,
+    workspaceOpen, workspaceTab, previewBackRef, closeWorkspace, sessionsSheetOpen, setSessionsSheetOpen, isExpandedHybridPanel,
   });
 
   const handleNativeBack = React.useCallback(() => {
