@@ -36,7 +36,7 @@ export const goneFolderArchivedIds = (sessions: readonly Session[], gone: Readon
   return ids.size === 0 ? NONE : ids;
 };
 
-export const filedSessionIds = (foldersMap: SessionFoldersMap): ReadonlySet<string> => new Set(Object.entries(foldersMap).flatMap(([scope, folders]) => (
+const filedSessionIds = (foldersMap: SessionFoldersMap): ReadonlySet<string> => new Set(Object.entries(foldersMap).flatMap(([scope, folders]) => (
   scope.startsWith(ARCHIVED_FOLDER_SCOPE) ? [] : folders.flatMap((folder) => folder.sessionIds)
 )));
 
@@ -87,7 +87,7 @@ export const unlistedSessionFolders = (
   return [...unlisted].sort();
 };
 
-export const goneFolderCandidates = (
+const goneFolderCandidates = (
   sessions: readonly Session[],
   reportedCheckouts: ReadonlyMap<string, readonly string[]>,
   projects: ProjectEntry[],

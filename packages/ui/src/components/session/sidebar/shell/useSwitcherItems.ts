@@ -5,17 +5,17 @@ import { useGlobalSessionsStore, resolveGlobalSessionDirectory } from '@/stores/
 import { isBtwSession } from '@/lib/sessionBtwMetadata';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSessionPinnedStore } from '@/stores/useSessionPinnedStore';
-import { useGitAllBranches } from '@/stores/useGitStore';
+import { useGitAllBranches, useGitStore } from '@/stores/useGitStore';
 import type { SessionNode } from '../types';
 import { listedChildren } from '../listedChildren';
 import { isPathWithinProject, normalizePath } from '../utils';
 import { buildWorktreeByPathIndex, findPrefixWorktreeEntry } from '../worktreeIndex';
 import { compareSessionsByLifecycleOrder, useSessionOrderingStore } from '@/sync/session-ordering';
 import { useSessionUIStore } from '@/sync/session-ui-store';
-import { useWithoutPendingRemovals } from '@/sync/session-optimistic-edits';
+import { usePendingSessionRemovalStore, useWithoutPendingRemovals, withoutPendingRemovals } from '@/sync/session-optimistic-edits';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { isVSCodeWithoutWorkspace } from '@/lib/vscodeBootstrap';
-import { isChatDirectoryPath } from '@/lib/chatDirectories';
+import { getChatsRoot, isChatDirectoryPath } from '@/lib/chatDirectories';
 import { useChatsRoot } from '@/hooks/useChatsRoot';
 import { spaceProjectDirectoryIn, useSpacesStore } from '@/lib/spaces/spaces-store';
 import { isSessionDirectoryAdmitted } from '@/sync/session-admission-rule';
@@ -142,6 +142,111 @@ export const buildSwitcherNode = (
   worktree: null,
 });
 
+export const RECENT_SWITCHER_OPTIONS = { maxParents: 10, ignorePins: true } as const;
+
+const buildSwitcherDirectoryIndex = (
+  projects: ReturnType<typeof useProjectsStore.getState>['projects'],
+  availableWorktreesByProject: ReturnType<typeof useSessionUIStore.getState>['availableWorktreesByProject'],
+) => {
+  const normalizedProjects = projects
+    .map((project) => ({ ...project, normalizedPath: normalizePath(project.path) }))
+    .filter((project) => project.normalizedPath);
+  return { normalizedProjects, worktreeByPath: buildWorktreeByPathIndex(availableWorktreesByProject, normalizedProjects) };
+};
+
+type SwitcherSources = ReturnType<typeof buildSwitcherDirectoryIndex> & {
+  activeSessions: Session[];
+  projects: ReturnType<typeof useProjectsStore.getState>['projects'];
+  availableWorktreesByProject: ReturnType<typeof useSessionUIStore.getState>['availableWorktreesByProject'];
+  pinnedSessionIds: Set<string>;
+  sessionOrderRanks: Map<string, number>;
+  branchOf: (directory: string) => string | null | undefined;
+  spaces: ReturnType<typeof useSpacesStore.getState>['spaces'];
+  spacesJourney: ReturnType<typeof useSpacesStore.getState>['journey'];
+  chatsRoot: string | null;
+  isVSCode: boolean;
+};
+
+const computeSwitcherItems = (sources: SwitcherSources, options: SwitcherItemsOptions): SwitcherItem[] => {
+  const { activeSessions, projects, availableWorktreesByProject, pinnedSessionIds, sessionOrderRanks, branchOf, spaces, spacesJourney, chatsRoot, isVSCode, normalizedProjects, worktreeByPath } = sources;
+  const { scopeProjectId = null, currentSessionId = null, maxParents = MAX_PARENT_SESSIONS, ignorePins = false } = options;
+
+  const findProjectForDirectory = (sessionDirectory: string | null) => {
+    const directory = spaceProjectDirectoryIn({ spaces, journey: spacesJourney }, sessionDirectory) ?? sessionDirectory;
+    if (!directory || (chatsRoot && isChatDirectoryPath(directory))) return null;
+    const worktreeHit = findPrefixWorktreeEntry(normalizePath(directory) ?? directory, worktreeByPath);
+    if (worktreeHit) return worktreeHit.project;
+    const matches = normalizedProjects
+      .filter((project) => isPathWithinProject(directory, project.normalizedPath))
+      .sort((a, b) => (b.normalizedPath?.length ?? 0) - (a.normalizedPath?.length ?? 0));
+    return matches[0] ?? null;
+  };
+
+  const isAdmitted = (session: Session): boolean => isSessionDirectoryAdmitted(
+    resolveGlobalSessionDirectory(session),
+    projects,
+    availableWorktreesByProject,
+  );
+  const childrenByParent = collectSwitcherChildren(
+    activeSessions,
+    (a, b) => compareSessionsByLifecycleOrder(a, b, pinnedSessionIds, sessionOrderRanks),
+  );
+
+  const parents = selectSwitcherParents(
+    activeSessions,
+    ignorePins ? NO_PINS : pinnedSessionIds,
+    sessionOrderRanks,
+    scopeProjectId,
+    currentSessionId,
+    (session) => findProjectForDirectory(resolveGlobalSessionDirectory(session))?.id ?? null,
+    maxParents,
+    (session) => isBtwSession(session) || (isVSCode && !isVSCodeWithoutWorkspace() && isChatDirectoryPath(resolveGlobalSessionDirectory(session)))
+      || !isAdmitted(session),
+  );
+
+  return parents.map((session) => {
+    const directory = resolveGlobalSessionDirectory(session);
+    const matchedProject = findProjectForDirectory(directory);
+    const projectLabel = formatProjectLabel(matchedProject);
+    const worktreeHit = directory ? findPrefixWorktreeEntry(normalizePath(directory) ?? directory, worktreeByPath) : null;
+    const liveBranch = directory ? branchOf(directory) : undefined;
+    const branchLabel = liveBranch ?? worktreeHit?.meta.branch?.trim() ?? null;
+    return {
+      node: buildSwitcherNode(session, childrenByParent, isAdmitted),
+      projectId: matchedProject?.id ?? null,
+      secondaryMeta: {
+        projectLabel,
+        branchLabel: branchLabel && branchLabel !== projectLabel ? branchLabel : null,
+      },
+    };
+  });
+};
+
+export const readSwitcherItems = (options: SwitcherItemsOptions): SwitcherItem[] => {
+  const { projects } = useProjectsStore.getState();
+  const { availableWorktreesByProject } = useSessionUIStore.getState();
+  const { spaces, journey } = useSpacesStore.getState();
+  const { directories } = useGitStore.getState();
+  return computeSwitcherItems({
+    ...buildSwitcherDirectoryIndex(projects, availableWorktreesByProject),
+    activeSessions: withoutPendingRemovals(useGlobalSessionsStore.getState().activeSessions, usePendingSessionRemovalStore.getState().ids),
+    projects,
+    availableWorktreesByProject,
+    pinnedSessionIds: useSessionPinnedStore.getState().ids,
+    sessionOrderRanks: useSessionOrderingStore.getState().rankById,
+    branchOf: (directory) => directories.get(directory)?.status?.current,
+    spaces,
+    spacesJourney: journey,
+    chatsRoot: getChatsRoot(),
+    isVSCode: isVSCodeRuntime(),
+  }, options);
+};
+
+export const openSwitcherItem = (item: SwitcherItem): void => {
+  if (item.projectId) useProjectsStore.getState().setActiveProjectIdOnly(item.projectId);
+  void useSessionUIStore.getState().setCurrentSession(item.node.session.id, resolveGlobalSessionDirectory(item.node.session));
+};
+
 export const useSwitcherItems = (enabled: boolean, options: SwitcherItemsOptions = {}): SwitcherItem[] => {
   const { scopeProjectId = null, currentSessionId = null, maxParents = MAX_PARENT_SESSIONS, ignorePins = false } = options;
   const activeSessions = useWithoutPendingRemovals(useGlobalSessionsStore((state) => state.activeSessions));
@@ -152,77 +257,24 @@ export const useSwitcherItems = (enabled: boolean, options: SwitcherItemsOptions
   const availableWorktreesByProject = useSessionUIStore((state) => state.availableWorktreesByProject);
   const isVSCode = React.useMemo(() => isVSCodeRuntime(), []);
   const chatsRoot = useChatsRoot();
-
-  const normalizedProjects = React.useMemo(
-    () => projects
-      .map((project) => ({ ...project, normalizedPath: normalizePath(project.path) }))
-      .filter((project) => project.normalizedPath),
-    [projects],
-  );
-
-  const worktreeByPath = React.useMemo(
-    () => buildWorktreeByPathIndex(availableWorktreesByProject, normalizedProjects),
-    [availableWorktreesByProject, normalizedProjects],
-  );
-
-  const spaceMarks = useSpacesStore((state) => state.spaces);
+  const spaces = useSpacesStore((state) => state.spaces);
   const spacesJourney = useSpacesStore((state) => state.journey);
-  const findProjectForDirectory = React.useCallback(
-    (sessionDirectory: string | null) => {
-      const directory = spaceProjectDirectoryIn({ spaces: spaceMarks, journey: spacesJourney }, sessionDirectory) ?? sessionDirectory;
-      if (!directory || (chatsRoot && isChatDirectoryPath(directory))) return null;
-      const worktreeHit = findPrefixWorktreeEntry(normalizePath(directory) ?? directory, worktreeByPath);
-      if (worktreeHit) return worktreeHit.project;
-      const matches = normalizedProjects
-        .filter((project) => isPathWithinProject(directory, project.normalizedPath))
-        .sort((a, b) => (b.normalizedPath?.length ?? 0) - (a.normalizedPath?.length ?? 0));
-      return matches[0] ?? null;
-    },
-    [chatsRoot, normalizedProjects, spaceMarks, spacesJourney, worktreeByPath],
+  const directoryIndex = React.useMemo(
+    () => buildSwitcherDirectoryIndex(projects, availableWorktreesByProject),
+    [availableWorktreesByProject, projects],
   );
 
-  const items = React.useMemo<SwitcherItem[]>(() => {
-    if (!enabled) return [];
-
-    const isAdmitted = (session: Session): boolean => isSessionDirectoryAdmitted(
-      resolveGlobalSessionDirectory(session),
-      projects,
-      availableWorktreesByProject,
-    );
-    const childrenByParent = collectSwitcherChildren(
-      activeSessions,
-      (a, b) => compareSessionsByLifecycleOrder(a, b, pinnedSessionIds, sessionOrderRanks),
-    );
-
-    const parents = selectSwitcherParents(
-      activeSessions,
-      ignorePins ? NO_PINS : pinnedSessionIds,
-      sessionOrderRanks,
-      scopeProjectId,
-      currentSessionId,
-      (session) => findProjectForDirectory(resolveGlobalSessionDirectory(session))?.id ?? null,
-      maxParents,
-      (session) => isBtwSession(session) || (isVSCode && !isVSCodeWithoutWorkspace() && isChatDirectoryPath(resolveGlobalSessionDirectory(session)))
-        || !isSessionDirectoryAdmitted(resolveGlobalSessionDirectory(session), projects, availableWorktreesByProject),
-    );
-
-    return parents.map((session) => {
-      const directory = resolveGlobalSessionDirectory(session);
-      const matchedProject = findProjectForDirectory(directory);
-      const projectLabel = formatProjectLabel(matchedProject);
-      const worktreeHit = directory ? findPrefixWorktreeEntry(normalizePath(directory) ?? directory, worktreeByPath) : null;
-      const liveBranch = directory ? branchesByDirectory.get(directory) : undefined;
-      const branchLabel = liveBranch ?? worktreeHit?.meta.branch?.trim() ?? null;
-      return {
-        node: buildSwitcherNode(session, childrenByParent, isAdmitted),
-        projectId: matchedProject?.id ?? null,
-        secondaryMeta: {
-          projectLabel,
-          branchLabel: branchLabel && branchLabel !== projectLabel ? branchLabel : null,
-        },
-      };
-    });
-  }, [activeSessions, availableWorktreesByProject, branchesByDirectory, currentSessionId, enabled, findProjectForDirectory, ignorePins, isVSCode, maxParents, pinnedSessionIds, projects, scopeProjectId, sessionOrderRanks, worktreeByPath]);
-
-  return items;
+  return React.useMemo<SwitcherItem[]>(() => (enabled ? computeSwitcherItems({
+    ...directoryIndex,
+    activeSessions,
+    projects,
+    availableWorktreesByProject,
+    pinnedSessionIds,
+    sessionOrderRanks,
+    branchOf: (directory) => branchesByDirectory.get(directory),
+    spaces,
+    spacesJourney,
+    chatsRoot,
+    isVSCode,
+  }, { scopeProjectId, currentSessionId, maxParents, ignorePins }) : []), [activeSessions, availableWorktreesByProject, branchesByDirectory, chatsRoot, currentSessionId, directoryIndex, enabled, ignorePins, isVSCode, maxParents, pinnedSessionIds, projects, scopeProjectId, sessionOrderRanks, spaces, spacesJourney]);
 };

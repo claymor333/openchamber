@@ -1297,10 +1297,6 @@
       "scope": "device",
       "local": true
     },
-    "mobileSessionSwipeLimit": {
-      "scope": "device",
-      "local": true
-    },
     "mobileKeepScreenAwake": {
       "scope": "device",
       "local": true

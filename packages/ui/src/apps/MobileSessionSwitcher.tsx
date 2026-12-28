@@ -9,7 +9,7 @@ import type { SessionNode } from '@/components/session/sidebar/types';
 import { GlassRedrawGuard } from '@/components/ui/glass-redraw-guard';
 import { SessionActivityDuration } from '@/components/session/SessionActivityDuration';
 import { formatSessionCompactDateLabel } from '@/components/session/sidebar/utils';
-import { useSwitcherItems } from '@/components/session/sidebar/shell/useSwitcherItems';
+import { openSwitcherItem, RECENT_SWITCHER_OPTIONS, useSwitcherItems } from '@/components/session/sidebar/shell/useSwitcherItems';
 import { usePendingRequests } from './usePendingRequests';
 import { useTabletLayout } from '@/lib/device';
 import { useBackLayerDismiss } from '@/hooks/useBackLayerDismiss';
@@ -18,13 +18,11 @@ import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { refreshGlobalSessionsWhenShown, resolveGlobalSessionDirectory } from '@/stores/useGlobalSessionsStore';
 import { GLOBAL_SESSIONS_FULL_REFRESH_INTERVAL_MS } from '@/hooks/useGlobalSessionsPolling';
-import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
 import { useHasSessionTurnDuration } from '@/sync/session-turn-duration';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { seedGlobalSessionStatusFromHost } from '@/sync/host-session-status-seed';
 
-const RECENT_SESSIONS_LIMIT = 10;
 const TABLET_POPOVER_WIDTH = 380;
 
 const getSessionTitle = (session: Session, fallback: string): string =>
@@ -132,10 +130,8 @@ export const MobileSessionSwitcher: React.FC<{
 
   const isPopover = isTabletLayout && anchorLeft !== null;
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
-  const setCurrentSession = useSessionUIStore((state) => state.setCurrentSession);
-  const setActiveProjectIdOnly = useProjectsStore((state) => state.setActiveProjectIdOnly);
 
-  const items = useSwitcherItems(open || shouldRender, { maxParents: RECENT_SESSIONS_LIMIT, ignorePins: true, currentSessionId });
+  const items = useSwitcherItems(open || shouldRender, { ...RECENT_SWITCHER_OPTIONS, currentSessionId });
 
   React.useEffect(() => {
     if (open) {
@@ -176,11 +172,6 @@ export const MobileSessionSwitcher: React.FC<{
     document.addEventListener('pointerdown', closeIfOutside, true);
     return () => document.removeEventListener('pointerdown', closeIfOutside, true);
   }, [anchorRef, onClose, open]);
-
-  const handleSelect = React.useCallback((session: Session) => {
-    void setCurrentSession(session.id, resolveGlobalSessionDirectory(session));
-    onClose();
-  }, [onClose, setCurrentSession]);
 
   if (!shouldRender) return null;
 
@@ -227,8 +218,8 @@ export const MobileSessionSwitcher: React.FC<{
                   meta={meta}
                   active={session.id === currentSessionId}
                   onSelect={() => {
-                    if (item.projectId) setActiveProjectIdOnly(item.projectId);
-                    handleSelect(session);
+                    openSwitcherItem(item);
+                    onClose();
                   }}
                 />
               );

@@ -147,15 +147,72 @@ describe('MobileHeader session swipe', () => {
     });
   }
 
-  test('steps over the sessions past the limit', async () => {
-    useProjectsStore.setState({ projects: [{ id: 'one', path: DIR, label: 'Workspace' }, { id: 'two', path: '/second', label: 'Second' }] });
-    useGlobalSessionsStore.getState().upsertSession({ ...session('elsewhere', 0), directory: '/second' });
-    useSessionUIStore.setState({ currentSessionId: 'new' });
-    useUIStore.setState({ mobileSessionSwipeLimit: 1 });
+  test('steps through the recent list of the session switcher, entry by entry', async () => {
+    useProjectsStore.setState({
+      projects: [{ id: 'one', path: DIR, label: 'Workspace' }, { id: 'two', path: '/second', label: 'Second' }, { id: 'three', path: '/third', label: 'Third' }],
+      activeProjectId: 'one',
+    });
+    useGlobalSessionsStore.getState().resetForRuntimeSwitch();
+    const folders = [DIR, '/second', '/third'];
+    for (let index = 0; index < 12; index += 1) {
+      useGlobalSessionsStore.getState().upsertSession({ ...session(`s${index}`, 100 - index * 2), directory: index === 1 ? '/trees/topic' : folders[index % 3] });
+    }
+    useGlobalSessionsStore.getState().upsertSession({ ...session('stray', 95), directory: '/elsewhere' });
+    useGlobalSessionsStore.getState().upsertSession({ ...session('child', 99), parentID: 's4' });
+    useGlobalSessionsStore.setState({ hasLoaded: true, status: 'ready' });
+    useSessionUIStore.setState({
+      availableWorktreesByProject: new Map([['/second', [{ path: '/trees/topic', projectDirectory: '/second', branch: 'topic', label: 'topic' }]]]),
+      currentSessionId: 's0',
+      setCurrentSession: async (id, directory) => {
+        opened.push([id, directory]);
+        useSessionUIStore.setState({ currentSessionId: id });
+      },
+    });
     await render();
-    await swipe(200, 100);
-    await point('pointerup', 100);
-    expect(opened).toEqual([['elsewhere', '/second']]);
+    const listed = async () => {
+      await act(async () => title().click());
+      const rows = [...document.querySelectorAll('[role="dialog"] button')].map((row) => ({
+        id: row.querySelector('[dir="auto"]')?.textContent?.replace('Title ', '') ?? '',
+        meta: row.querySelector('[dir="auto"] + span')?.textContent ?? '',
+      }));
+      await act(async () => title().click());
+      return rows;
+    };
+    const step = async (to: number) => {
+      const before = opened.length;
+      await swipe(200, to);
+      const shown = preview();
+      await point('pointerup', to);
+      return { id: opened.length > before ? opened[before]?.[0] ?? null : null, shown };
+    };
+    const walk = async (to: number) => {
+      const ids: string[] = [];
+      for (let at = await step(to); at.id && ids.length < 20; at = await step(to)) ids.push(at.id);
+      return ids;
+    };
+
+    const list = await listed();
+    expect(list.map((row) => row.id)).toEqual(['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9']);
+    expect(list[1]?.meta).toBe('Second · topic');
+    expect(await step(300)).toEqual({ id: null, shown: 'No adjacent session' });
+    const first = await step(100);
+    expect(first).toEqual({ id: 's1', shown: 'Title s1 · Second · topic' });
+    expect(opened.at(-1)).toEqual(['s1', '/trees/topic']);
+    expect(useProjectsStore.getState().activeProjectId).toBe('two');
+    expect(await walk(100)).toEqual(list.slice(2).map((row) => row.id));
+    expect(await walk(300)).toEqual(list.slice(0, -1).map((row) => row.id).reverse());
+
+    await act(async () => useSessionUIStore.setState({ currentSessionId: 'child' }));
+    expect((await step(100)).id).toBe('s5');
+
+    await act(async () => useSessionUIStore.setState({ currentSessionId: 's11' }));
+    expect((await listed()).map((row) => row.id)).toEqual(['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's11']);
+    expect((await step(100)).id).toBeNull();
+    expect((await step(300)).id).toBe('s8');
+
+    await act(async () => useSessionUIStore.setState({ currentSessionId: 'stray' }));
+    expect((await step(100)).id).toBeNull();
+    expect((await step(300)).id).toBeNull();
   });
 
   test('mirrors the directions in a right-to-left language', async () => {

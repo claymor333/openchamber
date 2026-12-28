@@ -409,13 +409,13 @@ const useStableHierarchy = (structure: GlobalSessionStructure): GlobalSessionStr
   }, [structure]);
 };
 
-export const unknownSessionFolders = (
+const unknownSessionFolders = (
   sessions: readonly Session[],
   knownDirectories: ReadonlySet<string>,
   reportedCheckouts: ReadonlyMap<string, readonly string[]>,
 ): string[] => unlistedSessionFolders(sessions, reportedCheckouts, knownActiveSessionDirectory(knownDirectories, false));
 
-export const withGoneFolders = (knownDirectories: Set<string>, unknownFolders: readonly string[], gone: ReadonlySet<string>): Set<string> => {
+const withGoneFolders = (knownDirectories: Set<string>, unknownFolders: readonly string[], gone: ReadonlySet<string>): Set<string> => {
   const goneFolders = unknownFolders.filter((directory) => gone.has(directory));
   return goneFolders.length === 0 ? knownDirectories : new Set([...knownDirectories, ...goneFolders]);
 };
@@ -430,7 +430,7 @@ const useKnownOrGoneDirectories = (knownDirectories: Set<string>, active: readon
   return React.useMemo(() => withGoneFolders(knownDirectories, candidates, gone), [candidates, gone, knownDirectories]);
 };
 
-export const withoutHiddenMachines = (sessions: Session[], showOtherMachines: boolean): Session[] => showOtherMachines ? sessions : sessions.filter(
+const withoutHiddenMachines = (sessions: Session[], showOtherMachines: boolean): Session[] => showOtherMachines ? sessions : sessions.filter(
   (session) => nodeIdOfLocation(resolveGlobalSessionDirectory(session)) === null,
 );
 

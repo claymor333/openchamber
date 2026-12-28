@@ -1,10 +1,9 @@
 import React from 'react';
 
 import { useI18n } from '@/lib/i18n';
-import { useUIStore } from '@/stores/useUIStore';
-import { useSessionUIStore } from '@/sync/session-ui-store';
+import { openSwitcherItem } from '@/components/session/sidebar/shell/useSwitcherItems';
 import { swipeDirectionOf, type SessionSwipeDirection } from '@/apps/headerSessionSwipe';
-import { readSwipeTargets, swipeTargetPlace, type SwipeTargets } from '@/apps/headerSessionSwipeTargets';
+import { readSwipeTargets, type SwipeTargets } from '@/apps/headerSessionSwipeTargets';
 import { notifySessionSwipeReady } from '@/apps/mobileHaptics';
 import { swipeEdgeAt } from '@/apps/useEdgeSwipe';
 
@@ -71,8 +70,8 @@ export const useHeaderSessionSwipe = ({ enabled, onSwipeStart, notifyReady = not
   const describe = (targets: SwipeTargets, direction: SessionSwipeDirection): string => {
     const target = targets[direction];
     if (target) {
-      const title = target.session.title?.trim() || t('mobile.sessions.untitled');
-      return [title, ...swipeTargetPlace(target, t('sessions.sidebar.activity.chatsTitle')).filter((part) => part !== title)].join(' · ');
+      const title = target.node.session.title?.trim() || t('sessions.sidebar.session.untitled');
+      return [title, target.secondaryMeta?.projectLabel, target.secondaryMeta?.branchLabel].filter(Boolean).join(' · ');
     }
     return targets.listLoaded ? t('mobile.header.swipe.boundary') : t('mobile.header.swipe.loading');
   };
@@ -114,7 +113,7 @@ export const useHeaderSessionSwipe = ({ enabled, onSwipeStart, notifyReady = not
       event.currentTarget.setPointerCapture(event.pointerId);
       suppressClickRef.current = true;
       onSwipeStart();
-      gesture.targets = readSwipeTargets(useUIStore.getState().mobileSessionSwipeLimit);
+      gesture.targets = readSwipeTargets();
     }
     move(gesture, gesture.targets, displacementX);
   };
@@ -123,12 +122,13 @@ export const useHeaderSessionSwipe = ({ enabled, onSwipeStart, notifyReady = not
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     const direction = gesture.targets ? move(gesture, gesture.targets, event.clientX - gesture.startX) : null;
-    const session = direction ? gesture.targets?.[direction]?.session : undefined;
-    const opens = direction !== null && session !== undefined && readSwipeTargets(useUIStore.getState().mobileSessionSwipeLimit)[direction]?.session.id === session.id;
-    end(!opens);
-    if (!opens) return;
+    const offered = direction ? gesture.targets?.[direction]?.node.session.id : undefined;
+    const held = direction ? readSwipeTargets()[direction] : null;
+    const item = held && held.node.session.id === offered ? held : null;
+    end(!item);
+    if (!item) return;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    void useSessionUIStore.getState().setCurrentSession(session.id, session.directory);
+    openSwitcherItem(item);
   };
 
   const onPointerCancel = (event: React.PointerEvent<HTMLElement>) => {

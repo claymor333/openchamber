@@ -1,6 +1,6 @@
 import { isSessionGoalAuditTimeoutSeconds, isSessionGoalMaxAutoTurns } from '@/lib/sessionGoalTurnLimit';
 import { clampLiveBrowserTabs } from '@/lib/browser/liveTabs';
-import { clampMobileSessionSwipeLimit, normalizeLargeTextPasteBehavior, normalizeFileEditorKeymap } from './preferences';
+import { normalizeLargeTextPasteBehavior, normalizeFileEditorKeymap } from './preferences';
 import type { UIStoreSlice } from './types';
 
 export const createPreferenceActions: UIStoreSlice<
@@ -66,7 +66,6 @@ export const createPreferenceActions: UIStoreSlice<
   | 'setSessionTabsPerWorkspace'
   | 'setHybridTabletUIEnabled'
   | 'setMobileUseBottomNavigation'
-  | 'setMobileSessionSwipeLimit'
   | 'setAlwaysShowScrollbars'
   | 'setMobileKeepScreenAwake'
   | 'setQuestionsInChat'
@@ -367,10 +366,6 @@ export const createPreferenceActions: UIStoreSlice<
 
   setMobileUseBottomNavigation: (value) => {
     set({ mobileUseBottomNavigation: value });
-  },
-
-  setMobileSessionSwipeLimit: (limit) => {
-    set({ mobileSessionSwipeLimit: clampMobileSessionSwipeLimit(limit) });
   },
 
   setAlwaysShowScrollbars: (value) => {
