@@ -9,13 +9,15 @@ import type { WorkStatusSectionId } from './sections';
 
 export const useUnavailableWorkStatusSections = (): readonly WorkStatusSectionId[] => {
   const workflows = useUIStore(selectWorkflowsShown);
+  const recap = useUIStore((state) => state.sessionRecapEnabled);
   const isMobile = useUIStore((state) => state.isMobile);
   const { isHybridTablet } = useHybridTabletLayout();
   const sessionId = useSessionUIStore((state) => state.currentSessionId);
   const tasks = useSessionTodosStore(selectSessionTodosOn(sessionId));
   return React.useMemo(() => [
     ...(isMobile && !isHybridTablet ? ['usage' as const] : []),
+    ...(recap ? [] : ['recap' as const]),
     ...(workflows ? [] : ['workflows' as const]),
     ...(tasks ? [] : ['tasks' as const]),
-  ], [isHybridTablet, isMobile, tasks, workflows]);
+  ], [isHybridTablet, isMobile, recap, tasks, workflows]);
 };

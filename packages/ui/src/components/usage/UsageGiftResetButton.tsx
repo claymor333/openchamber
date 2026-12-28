@@ -117,8 +117,8 @@ export const UsageGiftResetButton: React.FC<{
               className={cn(
                 "size-6 shrink-0 p-0",
                 urgent
-                  ? "bg-(--status-warning)/15 text-status-warning hover:bg-(--status-warning)/25 hover:text-status-warning"
-                  : "bg-(--status-success)/15 text-status-success hover:bg-(--status-success)/25 hover:text-status-success",
+                  ? "text-status-warning hover:text-status-warning"
+                  : "text-status-success hover:text-status-success",
               )}
               onClick={() => (isMobileSurfaceRuntime() ? setConfirming(true) : void handleActivate())}
               disabled={pending || noResetNeeded}
@@ -126,7 +126,7 @@ export const UsageGiftResetButton: React.FC<{
             >
               <Icon
                 name={pending ? "loader-4" : "gift"}
-                className={pending ? "size-3.5 animate-spin" : "size-3.5"}
+                className={pending ? "size-3.5 motion-safe:animate-spin" : "size-3.5"}
               />
             </Button>
           </span>
@@ -143,22 +143,22 @@ export const UsageGiftResetButton: React.FC<{
           ) : null}
         </TooltipContent>
       </Tooltip>
-    <Dialog open={confirming} onOpenChange={(open) => { if (!open) setConfirming(false); }}>
-      <DialogContent data-work-status-popup className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t("chat.workStatus.usage.limitReset.confirm.title")}</DialogTitle>
-          <DialogDescription>
-            {t(resetType === "WEEK" ? "chat.workStatus.usage.limitReset.confirm.weekly" : "chat.workStatus.usage.limitReset.confirm.session", {
-              provider: providers.find((provider) => provider.id === providerId)?.name ?? providerId,
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button size="sm" variant="outline" autoFocus onClick={() => setConfirming(false)}>{t("dialog.common.actions.cancel")}</Button>
-          <Button size="sm" disabled={noResetNeeded} onClick={() => void handleActivate()}>{t("chat.workStatus.usage.limitReset.confirm.action")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <Dialog open={confirming} onOpenChange={(open) => { if (!open) setConfirming(false); }}>
+        <DialogContent data-work-status-popup className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("chat.workStatus.usage.limitReset.confirm.title")}</DialogTitle>
+            <DialogDescription>
+              {t(resetType === "WEEK" ? "chat.workStatus.usage.limitReset.confirm.weekly" : "chat.workStatus.usage.limitReset.confirm.session", {
+                provider: providers.find((provider) => provider.id === providerId)?.name ?? providerId,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" autoFocus onClick={() => setConfirming(false)}>{t("dialog.common.actions.cancel")}</Button>
+            <Button disabled={noResetNeeded} onClick={() => void handleActivate()}>{t("chat.workStatus.usage.limitReset.confirm.action")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 };

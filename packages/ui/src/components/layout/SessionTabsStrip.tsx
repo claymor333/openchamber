@@ -44,6 +44,7 @@ import { isDesktopShell, isVSCodeRuntime } from '@/lib/desktop';
 import { toggleSessionRead } from '@/components/session/sessionReadActions';
 import { openSessionInSidePanel } from '@/components/session/sessionSidePanel';
 import { useGlobalSessionsStore, resolveGlobalSessionDirectory } from '@/stores/useGlobalSessionsStore';
+import { selectSession } from '@/sync/session-select';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useWithoutPendingRemovals } from '@/sync/session-optimistic-edits';
 import { useSessionDraftsStore } from '@/stores/useSessionDraftsStore';
@@ -154,8 +155,8 @@ const SessionTabItem: React.FC<{
       onTouchStart={touch ? (event) => event.stopPropagation() : undefined}
       onMouseDown={touch ? (event) => event.stopPropagation() : undefined}
       className={touch
-        ? '-me-2 flex h-10 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:text-foreground'
-        : 'absolute inset-0 flex items-center justify-center rounded text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/session-tab:opacity-100'}
+        ? 'oc-control-focus -me-2 flex h-10 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground active:text-foreground'
+        : 'oc-control-focus absolute inset-0 flex items-center justify-center rounded text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover/session-tab:opacity-100'}
     >
       <Icon name="close" className={touch ? 'size-4' : 'size-3.5'} />
     </button>
@@ -223,9 +224,9 @@ const SessionTabItem: React.FC<{
                     }
                   }}
                   className={cn(
-                    'session-tab group/session-tab relative flex h-full w-full min-w-0 select-none items-center rounded-md px-2',
+                    'session-tab oc-control-focus group/session-tab relative flex h-full w-full min-w-0 select-none items-center rounded-md px-2',
                     isActive
-                      ? 'bg-interactive-selection text-interactive-selection-foreground'
+                      ? 'session-tab-raised'
                       : 'cursor-pointer text-muted-foreground hover:bg-interactive-hover hover:text-foreground',
                   )}
                 >
@@ -310,7 +311,6 @@ export const SessionTabsStrip: React.FC<{
   const reorderTabs = useSessionTabsStore((state) => state.reorderTabs);
 
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
-  const setCurrentSession = useSessionUIStore((state) => state.setCurrentSession);
   const activeSessions = useWithoutPendingRemovals(useGlobalSessionsStore((state) => state.activeSessions));
 
   const perWorkspace = useUIStore((state) => state.sessionTabsPerWorkspace);
@@ -363,8 +363,8 @@ export const SessionTabsStrip: React.FC<{
   }, [tabIds, sessionsById]);
 
   const handleSelect = React.useCallback((tab: SessionTab) => {
-    setCurrentSession(tab.id, resolveGlobalSessionDirectory(tab.session));
-  }, [setCurrentSession]);
+    selectSession(tab.id, resolveGlobalSessionDirectory(tab.session));
+  }, []);
 
   const handleClose = React.useCallback((id: string) => {
     closeSessionTabAndActivateNeighbour(id);
@@ -535,7 +535,7 @@ export const SessionTabsStrip: React.FC<{
               role="tab"
               aria-selected
               {...currentTabPress}
-              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2 text-interactive-selection-foreground', touch ? 'session-tab-touch h-10' : 'h-7')}
+              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md session-tab-raised px-2', touch ? 'session-tab-touch h-10' : 'h-7')}
               data-active="true"
               data-active-session-tab
             >
@@ -553,7 +553,7 @@ export const SessionTabsStrip: React.FC<{
               role="tab"
               aria-selected
               {...currentTabPress}
-              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md bg-interactive-selection px-2', touch ? 'session-tab-touch h-10' : 'h-7')}
+              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md session-tab-raised px-2', touch ? 'session-tab-touch h-10' : 'h-7')}
               data-active="true"
               data-active-session-tab={touch ? true : undefined}
             >
@@ -570,7 +570,7 @@ export const SessionTabsStrip: React.FC<{
             onClick={openNewSessionHere}
             aria-label={t('sessions.sidebar.header.actions.newSession')}
             className={cn(
-              'app-region-no-drag inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'app-region-no-drag oc-control-focus inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground',
               touch ? 'size-10 touch-manipulation' : 'ms-1 size-6',
             )}
           >

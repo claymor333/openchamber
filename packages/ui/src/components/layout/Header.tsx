@@ -643,7 +643,7 @@ export const Header: React.FC = () => {
               <Button
                 variant="ghost"
                 size="icon"
-                className="app-region-no-drag me-1 size-6 text-muted-foreground hover:bg-transparent hover:text-foreground"
+                className="app-region-no-drag me-1 size-6 text-muted-foreground hover:text-foreground"
                 aria-label={t('header.mainSurface.backToChat')}
                 onClick={() => useUIStore.getState().closeMainSurfaces()}
               >
@@ -668,7 +668,7 @@ export const Header: React.FC = () => {
             {isCurrentSessionAiRenaming ? <Icon name="loader-4" className="me-1 size-3 shrink-0 animate-spin text-primary" aria-label={t('sessions.aiRename.generating')} /> : null}
             {!isSidebarOpen ? (
               <Tooltip>
-              <SessionSwitcherDropdown align="start">
+              <SessionSwitcherDropdown>
                 <TooltipTrigger asChild>
                 <button
                   type="button"
@@ -720,7 +720,7 @@ export const Header: React.FC = () => {
                   onOpenChangeComplete={sessionActions.handleMenuOpenChangeComplete}
                 >
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="xs" className="h-[1.125rem] w-6 px-0 text-muted-foreground hover:bg-transparent hover:text-foreground" aria-label={t('header.sessionActions.openAria')}>
+                    <Button variant="ghost" size="xs" className="h-[1.125rem] w-6 px-0 text-muted-foreground hover:text-foreground" aria-label={t('header.sessionActions.openAria')}>
                       <Icon name="more" className="size-4" />
                     </Button>
                   </DropdownMenuTrigger>

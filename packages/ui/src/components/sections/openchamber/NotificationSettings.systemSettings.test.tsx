@@ -117,7 +117,7 @@ describe('Android notification settings button', () => {
 
   test('turns the switch off and says why in a build that cannot receive push', async () => {
     const delivery = () => document.querySelector('[data-settings-item="notifications.delivery"]');
-    const toggle = () => delivery()?.querySelector('[role="checkbox"]');
+    const toggle = () => delivery()?.querySelector('[role="switch"]');
     const enabledBefore = useUIStore.getState().nativeNotificationsEnabled;
     useUIStore.setState({ nativeNotificationsEnabled: true });
     try {

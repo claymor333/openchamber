@@ -70,7 +70,7 @@ import { ContextPanelHeaderToolbar } from '@/components/layout/contextPanelHeade
 import { useInContextPanelHeader } from '@/components/layout/contextPanelHeaderSlotContext';
 import { diffCommentOriginFromTarget } from '@/lib/diffCommentOrigin';
 
-interface WalkthroughViewProps {
+export interface WalkthroughViewProps {
   directory: string;
   visible?: boolean;
 }
@@ -562,7 +562,7 @@ export const WalkthroughView = ({ directory: rootDirectory, visible = true }: Wa
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="walkthrough-header__more data-[popup-open]:bg-interactive-hover"
+                      className="walkthrough-header__more"
                       aria-label={t('walkthrough.options.moreAria')}
                     />
                   }
@@ -660,7 +660,7 @@ export const WalkthroughView = ({ directory: rootDirectory, visible = true }: Wa
                     'group relative w-1 shrink-0 cursor-col-resize',
                     'before:absolute before:inset-y-0 before:content-[\'\']',
                     isHybridTablet ? 'touch-none before:-inset-s-3 before:-inset-e-3' : 'before:-inset-s-1 before:-inset-e-1',
-                    'hover:bg-interactive-selection focus-visible:bg-interactive-selection focus-visible:outline-none',
+                    'hover:bg-interactive-selection focus-visible:bg-[var(--oc-focus-ring)] outline-none',
                     draggingToc && 'bg-interactive-selection'
                   )}
                 />

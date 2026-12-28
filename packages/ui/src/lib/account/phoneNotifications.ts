@@ -61,12 +61,11 @@ export const declinePhoneNotificationsAsk = () => {
   }
 };
 
-export const usePhoneNotifications = (active: boolean) => {
+export const usePhoneNotifications = () => {
   const enabled = useUIStore((state) => state.nativeNotificationsEnabled);
   const [state, setState] = React.useState<PhoneNotificationsState | null>(null);
 
   React.useEffect(() => {
-    if (!active) return;
     let current = true;
     const refresh = () => {
       void readPermission().then((permission) => {
@@ -79,7 +78,7 @@ export const usePhoneNotifications = (active: boolean) => {
       current = false;
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [active, enabled]);
+  }, [enabled]);
 
   const turnOn = React.useCallback(async () => {
     const next = await turnOnPhoneNotifications();

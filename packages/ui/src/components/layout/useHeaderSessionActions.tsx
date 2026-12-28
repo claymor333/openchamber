@@ -146,7 +146,7 @@ export function useHeaderSessionActions({ currentSessionId, sessionTitle, shownT
     );
   }, [menuActions, requestRename, t]);
 
-  const renderRenameForm = ({ inputClassName, buttonClassName = 'shrink-0 text-muted-foreground hover:text-foreground' }: {
+  const renderRenameForm = ({ inputClassName, buttonClassName = 'shrink-0 text-muted-foreground transition-colors hover:text-foreground' }: {
     inputClassName: string;
     buttonClassName?: string;
   }) => (
@@ -206,10 +206,10 @@ export function useHeaderSessionActions({ currentSessionId, sessionTitle, shownT
             <DialogDescription>{t('sessions.sidebar.dialogs.deleteSession.single', { sessionTitle: pendingDeleteSessionTitle })}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setPendingDeleteSessionId(null)}>
+            <Button variant="ghost" size="sm" onClick={() => setPendingDeleteSessionId(null)}>
               {t('sessions.sidebar.dialogs.cancel')}
             </Button>
-            <Button variant="destructive" size="sm" onClick={() => void confirmDelete()}>
+            <Button variant="destructive-confirm" size="sm" onClick={() => void confirmDelete()}>
               {t('sessions.sidebar.bulkActions.delete')}
             </Button>
           </DialogFooter>

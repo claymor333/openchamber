@@ -70,8 +70,13 @@ export const unlistedSessionFolders = (
   const machineRoots = [...reportedCheckouts.values()].flat().flatMap((path) => normalizePath(path) ?? []);
   const unlisted = new Set<string>();
   const checked = new Set<string>();
+  const seen = new Set<string>();
   for (const session of sessions) {
     if (session.parentID && !session.time?.archived) continue;
+    if (session.directory) {
+      if (seen.has(session.directory)) continue;
+      seen.add(session.directory);
+    }
     const directory = normalizePath(resolveGlobalSessionDirectory(session));
     if (!directory || checked.has(directory)) continue;
     checked.add(directory);

@@ -34,7 +34,7 @@ const render = async (surface: 'mobile' | 'desktop', viewport: { width: number; 
     <I18nProvider><SyncRuntimeContext.Provider value={runtime}><GeneralInterfaceSettings /><Search /></SyncRuntimeContext.Provider></I18nProvider>,
   ));
 };
-const edgeReveal = () => document.querySelector('[data-settings-item="appearance.sidebar-edge-peek"] [role="checkbox"]');
+const edgeReveal = () => document.querySelector('[data-settings-item="appearance.sidebar-edge-peek"] [role="switch"]');
 
 beforeEach(() => {
   dom = installDom();
@@ -78,7 +78,7 @@ test('a phone never offers it, and the main window always does', async () => {
 });
 
 test('session tabs and their separate sets are offered on a tablet only while the hybrid layout is in use', async () => {
-  const tabs = () => document.querySelector('[data-settings-item="appearance.session-tabs"] [role="checkbox"]');
+  const tabs = () => document.querySelector('[data-settings-item="appearance.session-tabs"] [role="switch"]');
   const perWorkspace = () => document.querySelector('[aria-label="Toggle separate tabs for each project, worktree and space"]');
   useUIStore.setState({ sessionTabsEnabled: true });
   await render('mobile', { width: 1468, height: 917 });
