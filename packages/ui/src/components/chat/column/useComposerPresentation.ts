@@ -56,10 +56,10 @@ export const useComposerPresentation = ({
         if (!floatingComposer || !slot || !column || !globalThis.ResizeObserver) return;
         let cachedHeight: number | null = null;
         let cachedPersistentHeight = 0;
-        const measurePersistentHeight = () => {
-            const node = slot.querySelector<HTMLElement>('[data-composer-persistent-rows]');
-            return node ? Math.round(node.getBoundingClientRect().height) : 0;
-        };
+        const measurePersistentHeight = () => Array.from(
+            slot.querySelectorAll<HTMLElement>('[data-composer-persistent-rows]'),
+            (node) => Math.round(node.getBoundingClientRect().height),
+        ).reduce((total, height) => total + height, 0);
         const applyHeight = (height: number, persistentHeight: number) => {
             cachedHeight = height;
             cachedPersistentHeight = persistentHeight;

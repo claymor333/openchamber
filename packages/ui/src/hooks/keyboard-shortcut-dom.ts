@@ -40,3 +40,8 @@ export function typesOutsidePrefixField(event: KeyboardEvent, prefixTarget: Even
   if (prefixTarget === event.target) return false;
   return !(prefixTarget instanceof HTMLElement) || prefixTarget.isConnected;
 }
+
+export const releaseTextFocus = (): void => {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement && isEditableEventTarget(focused)) focused.blur();
+};

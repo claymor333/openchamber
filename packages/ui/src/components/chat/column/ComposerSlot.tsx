@@ -20,6 +20,8 @@ import { ConversationContext } from '@/components/dictation/ConversationContext'
 import { BackgroundConversation, VoiceDestination } from './BackgroundConversation';
 import { SessionDocks } from './SessionDocks';
 import { ShownSessionProvider } from './ShownSessionProvider';
+import { ShownLeadStrip } from './LeadDigestRow';
+import { DockedLeadRowContext } from '../composer/ui/dockedLeadRow';
 import { composerRadius } from '../composer/input/useComposerPreferences';
 import { MessageSelectionBar } from '../messageSelection/MessageSelectionBar';
 import { useChatColumnActions } from '../chatColumnSession';
@@ -152,6 +154,8 @@ export const ComposerSlot: React.FC<{
     active: boolean;
     onScreen: boolean;
     scrollToBottomOnSend: () => void;
+    dockLeadRow: boolean;
+    leadRowVisible: boolean;
 }> = ({
     attachComposerSlot,
     floatingComposer,
@@ -176,7 +180,12 @@ export const ComposerSlot: React.FC<{
     active,
     onScreen,
     scrollToBottomOnSend,
+    dockLeadRow,
+    leadRowVisible,
 }) => {
+    const dockedLeadRow = React.useMemo(() => (dockLeadRow
+        ? <ShownLeadStrip docked visible={leadRowVisible} directory={directory} compact={useCompactDraftLayout} />
+        : null), [directory, dockLeadRow, leadRowVisible, useCompactDraftLayout]);
     const recordingSlot = React.useId();
     const { pinned } = useChatColumnActions();
     const paneClosing = React.useContext(ZoneClosingContext);
@@ -220,8 +229,10 @@ export const ComposerSlot: React.FC<{
             {showDestination && background.target.sessionId && (
                 <VoiceDestination conversation={background} sessionId={background.target.sessionId} fallback={fallback} />
             )}
+            <DockedLeadRowContext.Provider value={dockedLeadRow}>
             {!present ? null : promptReadOnly && messageSelectionActive && currentSessionId ? (
                 <div className="chat-input-column w-full pb-4">
+                    {dockedLeadRow}
                     <ComposerRecordingSlotContext.Provider value={recordingSlot}>
                         <MessageSelectionBar
                             sessionId={currentSessionId}
@@ -245,15 +256,18 @@ export const ComposerSlot: React.FC<{
                 <ComposerRecordingSlotContext.Provider value={recordingSlot}>
                     <ComposerPromptReadOnlyContext.Provider value={promptReadOnly}>
                         <div className={promptReadOnly ? 'hidden' : 'contents'}>
-                            <ChatInput
-                                active={active}
-                                scrollToBottom={scrollToBottomOnSend}
-                                draftPresentationExiting={draftPresentationExiting}
-                            />
+                            <DockedLeadRowContext.Provider value={promptReadOnly ? null : dockedLeadRow}>
+                                <ChatInput
+                                    active={active}
+                                    scrollToBottom={scrollToBottomOnSend}
+                                    draftPresentationExiting={draftPresentationExiting}
+                                />
+                            </DockedLeadRowContext.Provider>
                         </div>
                     </ComposerPromptReadOnlyContext.Provider>
                 </ComposerRecordingSlotContext.Provider>
             ) : null}
+            </DockedLeadRowContext.Provider>
         </div>
     );
 };

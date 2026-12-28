@@ -5,6 +5,7 @@ const STRIPS_ABOVE_TRANSCRIPT = '[data-lead-digest], [data-pinned-row]';
 const lowestStripBottom = (el: HTMLElement, mainTop: number): number | undefined => {
     let lowest: number | undefined;
     for (const strip of el.closest('[data-composer-bound]')?.querySelectorAll<HTMLElement>(STRIPS_ABOVE_TRANSCRIPT) ?? []) {
+        if (strip.closest('[data-composer-slot]')) continue;
         const rect = strip.getBoundingClientRect();
         if (rect.height > 0 && rect.bottom >= mainTop && (lowest === undefined || rect.bottom > lowest)) lowest = rect.bottom;
     }

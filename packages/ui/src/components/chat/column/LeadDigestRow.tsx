@@ -6,6 +6,7 @@ import { toast } from '@/components/ui';
 import { Button, ButtonFeedback } from '@/components/ui/button';
 import { PauseClock } from '@/components/ui/pause-clock';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { releaseTextFocus } from '@/hooks/keyboard-shortcut-dom';
 import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { MobileWorkspaceContext, openMobileWorkspace } from '@/lib/mobileWorkspaceTabs';
@@ -179,14 +180,14 @@ function LeadPanel({ onNavigate, ...props }: LeadProps & { onNavigate?: () => vo
   );
 }
 
-export function LeadDigestRow({ sessionId, directory, compact, visible = true }: { sessionId: string | null; directory: string | undefined; compact?: boolean; visible?: boolean }) {
+export function LeadDigestRow({ sessionId, directory, compact, visible = true, docked = false }: { sessionId: string | null; directory: string | undefined; compact?: boolean; visible?: boolean; docked?: boolean }) {
   const { key, activity, toggle } = useLeadView(sessionId, directory);
   return key && sessionId && directory
-    ? <LeadEntry key={key} owner={key} sessionId={sessionId} directory={directory} compact={compact} visible={visible} activity={activity} toggle={toggle} />
+    ? <LeadEntry key={key} owner={key} sessionId={sessionId} directory={directory} compact={compact} visible={visible} docked={docked} activity={activity} toggle={toggle} />
     : null;
 }
 
-export function ShownLeadStrip({ directory: columnDirectory, ...props }: { directory: string | undefined; compact: boolean; visible: boolean }) {
+export function ShownLeadStrip({ directory: columnDirectory, ...props }: { directory: string | undefined; compact: boolean; visible: boolean; docked?: boolean }) {
   const { session, early } = useShownSession();
   const directory = early ? session.directory ?? undefined : columnDirectory;
   return <LeadDigestRow key={session.sessionId ?? ''} {...props} sessionId={session.sessionId} directory={directory} />;
@@ -194,7 +195,9 @@ export function ShownLeadStrip({ directory: columnDirectory, ...props }: { direc
 
 const stripButton = CHAT_STRIP_BUTTON_CLASS;
 
-function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps & { compact?: boolean; visible: boolean; activity: boolean; toggle: () => void }) {
+const keepTextFocus = (event: React.MouseEvent) => event.preventDefault();
+
+function LeadEntry({ compact, activity, toggle, visible, docked, ...props }: LeadProps & { compact?: boolean; visible: boolean; docked: boolean; activity: boolean; toggle: () => void }) {
   const { t } = useI18n();
   const { sessionId, directory, owner } = props;
   useSessionRecordDemand(sessionId, visible);
@@ -210,6 +213,7 @@ function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps &
   const { isHybridTablet } = useHybridTabletLayout();
   const open = standalone ? dialog : (workspace === undefined || isHybridTablet ? panelOpen : workspace === 'lead') && !agents;
   const openOverview = () => {
+    if (docked) releaseTextFocus();
     useAgentsKey.setState(null);
     if (workspace !== undefined) openMobileWorkspace({ tab: 'lead' });
     else if (standalone) setDialog(true);
@@ -219,7 +223,8 @@ function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps &
   const needsYou = waiting === 1 ? t('chat.leadDigest.needsYouOne') : t('chat.leadDigest.needsYouMany', { count: waiting });
   return (
     <>
-      <div data-chat-strip="" className={chatStripClass(mobile)}>
+      <div data-chat-strip="" data-composer-persistent-rows={docked ? '' : undefined} onMouseDown={docked ? keepTextFocus : undefined}
+        className={cn(chatStripClass(mobile), docked && 'oc-surface-floating mb-1.5 rounded-full [corner-shape:round]')}>
         <button type="button" data-lead-digest="" aria-expanded={open} onClick={openOverview}
           className={cn(stripButton, 'flex items-center gap-1.5')}>
           <span className="truncate">{t('sessions.sidebar.run.menu.openOverview')}</span>

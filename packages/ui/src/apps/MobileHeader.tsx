@@ -15,7 +15,7 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSessionSelector } from '@/sync/sync-context';
 
 
-import { isEditableEventTarget } from '@/hooks/keyboard-shortcut-dom';
+import { releaseTextFocus } from '@/hooks/keyboard-shortcut-dom';
 import { MobileSessionMetadataButton } from './MobileSessionMetadata';
 import { MobileHeaderSessionTabs } from './MobileHeaderSessionTabs';
 import { MobileSessionSwitcher } from './MobileSessionSwitcher';
@@ -29,10 +29,6 @@ const selectSessionTitle = (session: Session | undefined) => session?.title?.tri
 const selectLiveSessionTitle = (session: Session | undefined) => (session ? session.title?.trim() ?? '' : null);
 
 const keepTextFocus = (event: React.MouseEvent) => event.preventDefault();
-const releaseTextFocus = () => {
-  const focused = document.activeElement;
-  if (focused instanceof HTMLElement && isEditableEventTarget(focused)) focused.blur();
-};
 
 const TABS_MIN_WIDTH = 216;
 

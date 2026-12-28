@@ -195,6 +195,21 @@ describe('useMobileAutocompleteMaxHeight', () => {
         expect(body.textContent).toBe('528');
     });
 
+    test('does not count a lead row that sits with the composer as a strip above the transcript', async () => {
+        const { body, composer } = await mountPanel({ bodyBottom: 500 });
+        const leadDigest = document.querySelector<HTMLElement>('[data-lead-digest]');
+        if (!leadDigest) throw new Error('the lead digest row did not mount');
+        composer.prepend(leadDigest);
+        leadDigest.getBoundingClientRect = () => new happyWindow.DOMRect(0, 500, SCREEN.width, DIGEST_BOTTOM - TITLE_ROW_BOTTOM);
+
+        await act(async () => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        // Body bottom 500 - app header 56 - 8 = 436: the row below the panel bounds nothing.
+        expect(body.textContent).toBe('436');
+    });
+
     test('keeps the panel below the pinned row, with the lead digest above it and without', async () => {
         const stripHeight = DIGEST_BOTTOM - TITLE_ROW_BOTTOM;
         const alone = await mountPanel({ digestVisible: false, pinnedVisible: true });

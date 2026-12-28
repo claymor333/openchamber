@@ -57,6 +57,7 @@ import { LargeTextPasteChoice } from '../../composer/ui/LargeTextPasteChoice';
 import { MessageSelectionBar } from '@/components/chat/messageSelection/MessageSelectionBar';
 import { ComposerUnderMessageSelectionContext } from '@/lib/dictation/composerRecording';
 import { MobileBottomBarHost } from '../ui/MobileBottomBarHost';
+import { DockedLeadRowContext } from '../ui/dockedLeadRow';
 import type { ChatInputProps } from './chatInputProps';
 import { MAX_MOBILE_COMPOSER_LINES, MAX_VISIBLE_COMPOSER_LINES, MOBILE_COMPOSER_BOUND_GAP_PX } from './composerInputLimits';
 import { MemoComposerDictation, MemoModelControls } from './memoComposerControls';
@@ -264,6 +265,7 @@ export function renderComposerForm({
             {showDesktopDraftPresentation && <div className="chat-input-column self-end">{draftTargets}</div>}
             <div className={cn('chat-input-column relative overflow-visible', isComposerExpanded && 'flex flex-1 min-h-0 flex-col')}>
                 {!showDesktopDraftPresentation && draftTargets}
+                <DockedLeadRowContext.Consumer>{(row) => row}</DockedLeadRowContext.Consumer>
                 {selectionSessionId ? (
                     <MessageSelectionBar
                         sessionId={selectionSessionId}

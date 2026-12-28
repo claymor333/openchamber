@@ -179,7 +179,8 @@ OpenCode access.
   minimum visible height during transient keyboard geometry.
 - The expanded `/btw` panel and the form and permission docks use the measured
   floating frame. Only `/btw` stays below the strips above the transcript (the
-  lead strip and the phone's pinned row, whichever ends lowest) and reconstructs
+  lead strip and the phone's pinned row, whichever ends lowest; a lead strip
+  docked in the composer slot does not count) and reconstructs
   the body's bottom from the frame anchor. Both measurements give the same bottom
   while the body has height. The docks, autocompletes, and prompt history search
   still measure their own bottom edge against `<main>` and the visual viewport.

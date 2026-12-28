@@ -671,8 +671,9 @@ padding the visible band at rest is about 104px. A row appearing inside the
 composer (suggestion, "looks done") or a few lines of
 text grow into the band without moving the transcript; persistent session strips
 (`data-composer-persistent-rows`, such as background commands, waits, PR watch,
-goals, or queued messages) add to the resting height instead, so sending while one
-is open never triggers a 600 ms tail-spacer jump; growth past 88px
+goals, queued messages, or the phone's docked lead row) add to the resting height
+instead, every marked element summed, so sending while one is open never triggers
+a 600 ms tail-spacer jump; growth past 88px
 (`FLOATING_COMPOSER_GROWTH_ALLOWANCE_PX`) pushes the transcript and keeps
 about 16px between the last row and the composer. While the session works,
 the composer gets no growth allowance and the spacer never drops below the

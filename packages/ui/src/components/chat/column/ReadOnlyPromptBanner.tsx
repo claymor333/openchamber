@@ -3,6 +3,7 @@ import { useChatActionUnavailable } from '@/components/connection/connectionReco
 import { useI18n } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import { StopIcon } from '@/components/icons/StopIcon';
+import { DockedLeadRowContext } from '../composer/ui/dockedLeadRow';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 export const ReadOnlyPromptBanner: React.FC<{
@@ -15,9 +16,11 @@ export const ReadOnlyPromptBanner: React.FC<{
 }> = ({ text, onStop, stopLabel, leading, action, topRows }) => {
     const offline = useChatActionUnavailable();
     const { t } = useI18n();
+    const dockedLeadRow = React.useContext(DockedLeadRowContext);
     return (
     <div className="w-full py-3" data-composer-transient="">
         <div className="chat-input-column">
+            {dockedLeadRow}
             <div className="overflow-hidden rounded-2xl border border-edge bg-[var(--surface-background)]">
             {topRows}
             <div className="flex items-center gap-2 px-4 py-3 typography-ui-label text-muted-foreground">

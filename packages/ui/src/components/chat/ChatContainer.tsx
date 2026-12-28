@@ -16,6 +16,7 @@ import { ChatQuoteHighlightLayer } from './message/ChatQuoteHighlightLayer';
 import { useChatSurfaceMode } from './useChatSurfaceMode';
 import { useDeviceInfo } from '@/lib/device';
 import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
+import { useMobileBottomNavigation } from '@/hooks/useMobileBottomNavigation';
 import { useI18n } from '@/lib/i18n';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { SEMANTIC_TYPOGRAPHY, VSCODE_TYPOGRAPHY, getChatLineHeightStyle, getScaledTypographyStyle } from '@/lib/typography';
@@ -176,6 +177,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
 
     const { isMobile } = useDeviceInfo();
     const { isHybridTablet } = useHybridTabletLayout();
+    const dockLeadRow = useMobileBottomNavigation();
     const isVSCode = isVSCodeRuntime();
     const chatSurfaceMode = useChatSurfaceMode();
     const draftOpen = !pinned && Boolean(newSessionDraft?.open);
@@ -475,7 +477,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                         openSession={columnActions.openSession}
                         registerParentSessionBack={registerParentSessionBack}
                     />
-                    {!pinned && !draftOpen ? <ShownLeadStrip visible={visible} directory={effectiveSessionDirectory} compact={useCompactDraftLayout} /> : null}
+                    {!pinned && !draftOpen && !dockLeadRow ? <ShownLeadStrip visible={visible} directory={effectiveSessionDirectory} compact={useCompactDraftLayout} /> : null}
                     {!pinned && workspace !== undefined ? (
                         <PinnedRow
                             draftOpen={draftOpen}
@@ -528,6 +530,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                         active={active}
                         onScreen={onScreen}
                         scrollToBottomOnSend={scrollToBottomOnSend}
+                        dockLeadRow={!pinned && !draftOpen && dockLeadRow}
+                        leadRowVisible={visible}
                     />
                     </ConversationProvider>
                     </FormDockModeContext.Provider>
