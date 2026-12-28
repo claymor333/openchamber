@@ -68,3 +68,53 @@ test('Open overview in compact mobile chat uses the same drawer as Workflows', a
     await dom.restore();
   }
 });
+
+test('in the hybrid tablet layout, Open overview reports whether the agents panel is open', async () => {
+  const dom = installDom(async () => Response.json([]));
+  Reflect.set(dom.window, '__OPENCHAMBER_SURFACE__', 'mobile');
+  dom.window.happyDOM.setViewport({ width: 1468, height: 917 });
+  const { ParityProviders } = await import('@/components/chat/engine/native/testing/ParityProviders');
+  const { LeadDigestRow } = await import('@/components/chat/column/LeadDigestRow');
+  const { MobileWorkspaceContext } = await import('@/lib/mobileWorkspaceTabs');
+  const { __ocResetTabletLayout } = await import('@/lib/tabletLayoutStore');
+  const { useUIStore } = await import('@/stores/useUIStore');
+  const { useSessionUIStore } = await import('@/sync/session-ui-store');
+  const { getSyncChildStores } = await import('@/sync/sync-refs');
+  const previousUi = useUIStore.getState();
+  const previousSession = useSessionUIStore.getState();
+  const directory = '/hybrid-lead';
+  const sessionId = 'ses_hybrid_lead';
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    __ocResetTabletLayout();
+    useUIStore.setState({ isMobile: true, hybridTabletUIEnabled: true });
+    useSessionUIStore.setState({ currentSessionId: sessionId, currentSessionDirectory: directory });
+    await act(async () => root.render(
+      <ParityProviders sessionId={sessionId} directory={directory}>
+        <MobileWorkspaceContext.Provider value={null}>
+          <LeadDigestRow compact sessionId={sessionId} directory={directory} />
+        </MobileWorkspaceContext.Provider>
+      </ParityProviders>,
+    ));
+    const store = getSyncChildStores().ensureChild(directory, { bootstrap: false });
+    await act(async () => store.setState({ session: [{
+      id: sessionId, directory, projectID: 'hybrid', title: 'Release', time: { created: 1, updated: 1 },
+      metadata: { openchamber: { lead: { at: 1 } } },
+      cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }] }));
+    const expanded = () => document.querySelector('[data-lead-digest]')?.getAttribute('aria-expanded');
+    expect(expanded()).toBe('false');
+    await act(async () => useUIStore.getState().openContextSurface(directory, 'subagents'));
+    expect(expanded()).toBe('true');
+    await act(async () => useUIStore.getState().closeContextPanel(directory));
+    expect(expanded()).toBe('false');
+  } finally {
+    await act(async () => root.unmount());
+    useUIStore.setState(previousUi);
+    useSessionUIStore.setState(previousSession);
+    __ocResetTabletLayout();
+    await dom.restore();
+  }
+}, 30_000);

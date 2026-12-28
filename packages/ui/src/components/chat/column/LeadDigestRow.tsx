@@ -6,6 +6,7 @@ import { toast } from '@/components/ui';
 import { Button, ButtonFeedback } from '@/components/ui/button';
 import { PauseClock } from '@/components/ui/pause-clock';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { useHybridTabletLayout } from '@/hooks/useHybridTabletLayout';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { MobileWorkspaceContext, openMobileWorkspace } from '@/lib/mobileWorkspaceTabs';
 import { useLeaveWorkStatus } from '../work-status/leaveWorkStatus';
@@ -206,7 +207,8 @@ function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps &
   const dir = normalizeContextPanelDirectoryKey(directory);
   const panelOpen = useUIStore((state) => !standalone && shownContextModes(state.contextPanelByDirectory[dir], state.contextSurfaceZones).has('subagents'));
   const agents = useAgentsKey((key) => key === owner);
-  const open = standalone ? dialog : (workspace === undefined ? panelOpen : workspace === 'lead') && !agents;
+  const { isHybridTablet } = useHybridTabletLayout();
+  const open = standalone ? dialog : (workspace === undefined || isHybridTablet ? panelOpen : workspace === 'lead') && !agents;
   const openOverview = () => {
     useAgentsKey.setState(null);
     if (workspace !== undefined) openMobileWorkspace({ tab: 'lead' });
