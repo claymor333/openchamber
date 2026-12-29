@@ -210,6 +210,14 @@ test('a swipe that opens the workspace never closes it, and phones keep the draw
   expect(drawer.open).toBe(true);
 });
 
+test('turning the hybrid layout on closes the drawer that was open', async () => {
+  await mount(false);
+  await act(async () => tapWorkspaceButton());
+  expect(drawer.open).toBe(true);
+  await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
+  expect(drawer.open).toBe(false);
+});
+
 test('Back closes the Work Status card over the chat before the panel under it', async () => {
   const back = () => act(async () => { pressBack(); });
   const layers = () => [useUIStore.getState().workStatusOverlayOpen, workspaceIsOpen];

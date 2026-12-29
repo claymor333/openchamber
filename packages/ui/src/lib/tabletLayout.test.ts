@@ -148,10 +148,10 @@ describe('readTabletLayout', () => {
 
   test('the Android soft keyboard does not turn a portrait tablet into a landscape one', () => {
     nativeShell = true;
-    setViewport(800, 1280, { width: 800, height: 1280 });
+    setViewport(1100, 1400, { width: 1100, height: 1400 });
     expect(readTabletLayout().enabled).toBe(true);
     focusedInput = true;
-    setViewport(800, 700, { width: 800, height: 1280 });
-    expect(readTabletLayout()).toEqual({ enabled: true, roomyForPanels: false, roomyForOnePanel: false });
+    setViewport(1100, 800, { width: 1100, height: 1400 });
+    expect(readTabletLayout()).toEqual({ enabled: true, roomyForPanels: false, roomyForOnePanel: true });
   });
 });

@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import {
   contextModeForWorkspaceTab,
-  normalizeWorkspaceDrawerOpen,
   resolveMobileOpenViewIntent,
   resolveMobileWorkspaceBackIntent,
   resolveWorkspaceOpenIntent,
@@ -36,12 +35,6 @@ test('workspace entry opens the active context surface on hybrid tablets, never 
     directoryKey: '/workspace',
     activeContextMode: undefined,
   })).toEqual({ type: 'drawer' });
-});
-
-test('a workspace drawer cannot stay open behind the hybrid tablet panel', () => {
-  expect(normalizeWorkspaceDrawerOpen(true, true)).toBe(false);
-  expect(normalizeWorkspaceDrawerOpen(false, true)).toBe(false);
-  expect(normalizeWorkspaceDrawerOpen(true, false)).toBe(true);
 });
 
 test('hybrid MCP deep links use the existing settings page while phones keep the drawer route', () => {
