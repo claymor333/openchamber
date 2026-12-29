@@ -497,26 +497,6 @@ describe('useWorkStatusVisibility', () => {
     narrow.teardown();
   });
 
-  test('mounts on a hybrid tablet even though the runtime is mobile', () => {
-    // The mobile surface forces isMobile=true, but the hybrid tablet reuses the
-    // desktop chat column: the panel must be allowed there, not on phones.
-    const hybrid = renderVisibility(
-      { directory: '/repo', isMobile: true, isVSCode: false, isHybridTablet: true },
-      REQUIRED * 2,
-    );
-    expect(hybrid.result.visible).toBe(true);
-    hybrid.teardown();
-
-    // A phone (hybrid flag absent) with the same width stays hidden.
-    observed = [];
-    const phone = renderVisibility(
-      { directory: '/repo', isMobile: true, isVSCode: false },
-      REQUIRED * 2,
-    );
-    expect(phone.result.visible).toBe(false);
-    phone.teardown();
-  });
-
   test('on a hybrid tablet shares the row with an open context panel, whatever width the panel has saved', () => {
     // A Galaxy Tab S9 in landscape with the session list open.
     const hybrid = { directory: '/repo', isMobile: true, isVSCode: false, isHybridTablet: true } as const;

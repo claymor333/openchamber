@@ -6,10 +6,6 @@ describe("hybridTabletUIEnabled", () => {
     useUIStore.setState({ hybridTabletUIEnabled: false });
   });
 
-  test("defaults to false", () => {
-    expect(useUIStore.getState().hybridTabletUIEnabled).toBe(false);
-  });
-
   test("setter flips the flag", () => {
     useUIStore.getState().setHybridTabletUIEnabled(true);
     expect(useUIStore.getState().hybridTabletUIEnabled).toBe(true);

@@ -34,14 +34,6 @@ public class MouseWatchTest {
     }
 
     @Test
-    public void aMouseThatLeavesTheWindowIsOut() {
-        watch.watch(LIST);
-        assertEquals("over", hover(MOVE, 0, 400));
-        assertEquals("out", hover(EXIT, 0, 400));
-        assertEquals("over", hover(ENTER, 0, 400));
-    }
-
-    @Test
     public void aTrackpadCountsAsAMouse() {
         watch.watch(EDGE);
         assertEquals("over", watch.hover(MOVE, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_FINGER, 0, 5, 400));

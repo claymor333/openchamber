@@ -99,8 +99,6 @@ export const getTabletLayoutSnapshot = (): TabletLayoutSnapshot => {
   return tabletLayoutSnapshot ?? readTabletLayoutSnapshot();
 };
 
-export const getTabletLayout = (): TabletLayoutSnapshot => getTabletLayoutSnapshot();
-
 export const __ocResetTabletLayout = (): void => {
   tabletLayoutSnapshot = null;
   notifyTabletLayoutSubscribers();

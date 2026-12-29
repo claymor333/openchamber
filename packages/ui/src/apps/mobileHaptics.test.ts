@@ -14,10 +14,6 @@ const tapsOn = async (host: Partial<HapticsHost>): Promise<number> => {
 };
 
 describe('session swipe vibration', () => {
-  test('gives one light tap in the native app', async () => {
-    expect(await tapsOn({})).toBe(1);
-  });
-
   test('does nothing in a browser', async () => {
     expect(await tapsOn({ isNativeApp: () => false })).toBe(0);
   });

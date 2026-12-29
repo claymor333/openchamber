@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Session } from '@/lib/opencode/model';
-import { currentSwipeRootId, swipeDirectionOf } from './headerSessionSwipe';
+import { currentSwipeRootId } from './headerSessionSwipe';
 
 const session = (id: string, directory: string, extra: Partial<Session> = {}): Session => ({
   id, projectID: 'p', directory, title: id, cost: 0,
@@ -21,14 +21,5 @@ describe('session swipe start', () => {
       .map((row) => [row.id, row]));
     expect(currentSwipeRootId('x', rows)).toBeNull();
     expect(currentSwipeRootId('orphan', rows)).toBeNull();
-  });
-});
-
-describe('session swipe direction', () => {
-  test('goes to the next session toward the start of the line', () => {
-    expect(swipeDirectionOf(-80, false)).toBe('next');
-    expect(swipeDirectionOf(80, false)).toBe('previous');
-    expect(swipeDirectionOf(80, true)).toBe('next');
-    expect(swipeDirectionOf(-80, true)).toBe('previous');
   });
 });

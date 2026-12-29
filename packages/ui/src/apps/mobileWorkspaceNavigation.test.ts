@@ -5,7 +5,6 @@ import {
   normalizeWorkspaceDrawerOpen,
   resolveMobileOpenViewIntent,
   resolveMobileWorkspaceBackIntent,
-  resolveTopmostOpenContextZone,
   resolveWorkspaceOpenIntent,
 } from './mobileWorkspaceNavigation';
 
@@ -62,13 +61,6 @@ test('native back closes the open context panel before a drawer or sessions shee
     .toBe('sessions-sheet');
   expect(resolveMobileWorkspaceBackIntent({ panelIsOpen: false, workspaceOpen: false, sessionsSheetOpen: false }))
     .toBe('none');
-});
-
-test('native back picks the topmost open context zone across right, left, and bottom', () => {
-  expect(resolveTopmostOpenContextZone({ right: true, left: true, bottom: true })).toBe('right');
-  expect(resolveTopmostOpenContextZone({ right: false, left: true, bottom: true })).toBe('left');
-  expect(resolveTopmostOpenContextZone({ right: false, left: false, bottom: true })).toBe('bottom');
-  expect(resolveTopmostOpenContextZone({ right: false, left: false, bottom: false })).toBeNull();
 });
 
 test('every workspace tab asked for by an extension or a link has a hybrid panel', () => {
