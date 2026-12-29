@@ -138,7 +138,6 @@ export const MobileHeader: React.FC<{
       className={cn(
         'group/title flex min-w-0 items-center rounded-md px-2 py-1.5 text-start',
         compactTitle ? 'shrink' : 'flex-1',
-        swipeEnabled && 'overflow-clip',
       )}
       aria-label={t('sessions.switcher.openAria')}
       aria-haspopup="dialog"
@@ -146,23 +145,25 @@ export const MobileHeader: React.FC<{
       onClick={toggleSwitcher}
       style={{ touchAction: 'manipulation' }}
     >
-      <span ref={swipe.surfaceRef} className="oc-session-swipe-title flex min-w-0 flex-col items-stretch gap-0.5">
-        <span className="flex min-w-0 items-center gap-1">
-          <span dir="auto" className="block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground">{primaryLabel}</span>
-          <Icon
-            name="arrow-down-s"
-            className={cn(
-              'size-4 shrink-0 text-muted-foreground transition-[rotate,color] duration-150 group-hover/title:text-foreground group-active/title:text-foreground motion-reduce:transition-none',
-              switcherOpen && 'rotate-180 text-foreground',
-            )}
-          />
-        </span>
-        {showBranchLine ? (
-          <span className="flex min-w-0 items-center gap-1 truncate typography-micro text-[10.5px] font-normal leading-tight text-muted-foreground">
-            <Icon name="git-branch" className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
-            <span dir="auto" className="truncate">{currentBranchLabel}</span>
+      <span className={cn('-mx-2 flex min-w-0 px-2', swipeEnabled && 'overflow-clip')}>
+        <span ref={swipe.surfaceRef} className="oc-session-swipe-title flex min-w-0 flex-col items-stretch gap-0.5">
+          <span className="flex min-w-0 items-center gap-1">
+            <span dir="auto" className="block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground">{primaryLabel}</span>
+            <Icon
+              name="arrow-down-s"
+              className={cn(
+                'size-4 shrink-0 text-muted-foreground transition-[rotate,color] duration-150 group-hover/title:text-foreground group-active/title:text-foreground motion-reduce:transition-none',
+                switcherOpen && 'rotate-180 text-foreground',
+              )}
+            />
           </span>
-        ) : null}
+          {showBranchLine ? (
+            <span className="flex min-w-0 items-center gap-1 truncate typography-micro text-[10.5px] font-normal leading-tight text-muted-foreground">
+              <Icon name="git-branch" className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
+              <span dir="auto" className="truncate">{currentBranchLabel}</span>
+            </span>
+          ) : null}
+        </span>
       </span>
     </button>
   );

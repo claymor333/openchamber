@@ -916,16 +916,21 @@ html:root:root:root .oc-mobile-app-shell[data-mobile-bottom-bar] .oc-mobile-comp
   padding-bottom: 0 !important;
 }
 
-/* Session swipe on the header: the title follows the finger inside its button
-   and fades at the button's edges. Below the composer, the composer rises so
-   the name of the session that would open fits in between. */
+/* Session swipe on the header: the title follows the finger inside a window as
+   wide as the text at rest, plus the button's padding on each side, and fades at
+   the window's edges. The button itself stays as wide as the header allows.
+   Below the composer, the composer rises so the name of the session that would
+   open fits in between. */
 .oc-session-swipe-title {
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-session-swiping] {
-  background-color: transparent !important;
   mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
+}
+
+button:has(> [data-session-swiping]) {
+  background-color: transparent !important;
 }
 
 .oc-mobile-app-shell[data-mobile-bottom-bar] .oc-mobile-composer > .chat-input-column {
