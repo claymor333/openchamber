@@ -57,9 +57,9 @@ const renderPeek = async (enabled: boolean) => {
   await act(async () => root.render(<Probe on={enabled} />));
 };
 
-const restMouseOnStartEdge = async () => {
+const restMouseOnStartEdge = async (clientY = 300) => {
   await act(async () => {
-    document.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', buttons: 0, clientX: 4, clientY: 300 }));
+    document.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', buttons: 0, clientX: 4, clientY }));
   });
 };
 
@@ -97,4 +97,20 @@ test('with edge peek off the start edge never reveals the sidebar', async () => 
   await restMouseOnStartEdge();
   passDwell();
   expect(seen).toBe(false);
+});
+
+test('the start edge begins below the mobile header, whose published height is a sum and not a pixel value', async () => {
+  document.documentElement.style.setProperty('--oc-header-height', 'calc(30px + 44px)');
+  const header = document.createElement('header');
+  header.className = 'oc-mobile-header';
+  header.getBoundingClientRect = () => new browser.DOMRect(0, 0, 1200, 74);
+  document.body.append(header);
+  await renderPeek(true);
+  await restMouseOnStartEdge(60);
+  passDwell();
+  expect(seen).toBe(false);
+
+  await restMouseOnStartEdge(80);
+  passDwell();
+  expect(seen).toBe('in');
 });

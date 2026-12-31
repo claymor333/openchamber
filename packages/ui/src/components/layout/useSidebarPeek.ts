@@ -31,7 +31,8 @@ const POPUP_SELECTOR = '[role="menu"], [role="dialog"], [role="alertdialog"], [r
 const isPortalledPopup = (element: Element): boolean => !document.getElementById('root')?.contains(element);
 
 export const peekEdgeTop = (): number => (
-  Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--oc-header-height')) || 48
+  document.querySelector('.oc-mobile-header')?.getBoundingClientRect().bottom
+  || Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--oc-header-height')) || 48
 );
 
 const isOnStartEdge = (event: PointerEvent): boolean => {
