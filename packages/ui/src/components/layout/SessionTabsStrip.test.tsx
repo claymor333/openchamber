@@ -6,6 +6,7 @@ import { Window } from 'happy-dom';
 
 import type { Session } from '@/lib/opencode/model';
 import type { PendingBlockingRequests } from '@/sync/global-blocking-requests';
+import { SESSION_TAB_EDGE_FADE_PX } from './sessionTabReveal';
 
 let dom: Window;
 let root: Root;
@@ -337,7 +338,7 @@ test('without the touch controls the close button waits for a hover, as on the d
   expect(tabFace('other').hasAttribute('aria-haspopup')).toBe(false);
 });
 
-for (const [where, touch, expected] of [['tablet', TOUCH, 268], ['desktop', undefined, 0]] as const) {
+for (const [where, touch, expected] of [['tablet', TOUCH, 244 + SESSION_TAB_EDGE_FADE_PX], ['desktop', undefined, 0]] as const) {
   test(`on the ${where} a strip that gets narrower ${touch ? 'keeps' : 'does not scroll to'} the active tab`, async () => {
     const observers = new Map<Element, Set<() => void>>();
     Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, writable: true, value: class {
@@ -380,7 +381,7 @@ test('on the tablet the wider rename field of the active tab comes into view wit
 
   tabWidth = 288;
   await renderStrip(true, TOUCH);
-  expect(scroller.scrollLeft).toBe(112);
+  expect(scroller.scrollLeft).toBe(88 + SESSION_TAB_EDGE_FADE_PX);
 });
 
 test('on the tablet an open session without a stored tab comes into view and opens the switcher', async () => {
@@ -399,7 +400,7 @@ test('on the tablet an open session without a stored tab comes into view and ope
     dom.HTMLElement.prototype.getBoundingClientRect = getBoundingClientRect;
   }
   expect(shownIds()).not.toContain('archived');
-  expect(scroller.scrollLeft).toBe(164);
+  expect(scroller.scrollLeft).toBe(140 + SESSION_TAB_EDGE_FADE_PX);
   const open = host.querySelector<HTMLElement>('[role="tab"][data-active="true"]');
   await act(async () => open?.click());
   expect(pressed).toEqual([open]);
