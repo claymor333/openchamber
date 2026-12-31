@@ -9,7 +9,7 @@ import type { useIpadPanelSlide, useIpadSidebarResize } from './ipadSidebarResiz
 import { useTabletSidebarPeek } from './useTabletSidebarPeek';
 
 const PEEK_CLASS = 'absolute inset-s-0 bottom-0 z-[25] flex flex-col border-e border-t border-edge bg-background shadow-xl';
-const BELOW_HEADER = 'calc(var(--oc-safe-area-top, 0px) + var(--oc-header-height, 56px))';
+const BELOW_HEADER = 'calc(var(--oc-mobile-header-top, 0px) + var(--oc-mobile-header-height))';
 
 export const TabletSessionsColumn: React.FC<{
   resize: ReturnType<typeof useIpadSidebarResize>;
@@ -61,7 +61,7 @@ export const TabletSessionsColumn: React.FC<{
         } : {
           width: 'var(--oc-ipad-sidebar-width)',
           overflowX: 'hidden',
-          paddingTop: 'var(--oc-safe-area-top, 0px)',
+          paddingTop: 'var(--oc-mobile-header-top, 0px)',
           translate: slide.inPlace ? undefined : offStart,
           contentVisibility: isPaused ? 'hidden' : undefined,
         }}

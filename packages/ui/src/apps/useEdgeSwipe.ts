@@ -1,16 +1,42 @@
 import React from 'react';
 
 
-const EDGE_ZONE = 32;
-const ANDROID_EDGE_ZONE = 80;
-const MIN_DISTANCE = 64;
+const EDGE_ZONE = 112;
+const MIN_DISTANCE = 56;
+const INTENT_DISTANCE = 8;
 const MAX_OFF_AXIS_RATIO = 0.7;
 const STRICT_MIN_DISTANCE = 140;
 const STRICT_MAX_OFF_AXIS_RATIO = 0.4;
 
+type Drag = (offset: number | null) => void;
+export type DrawerDragRef = React.RefObject<Drag | null>;
+
+export function useDrawerDrag(ref: React.RefObject<HTMLElement | null>, external?: DrawerDragRef, preview?: (value: boolean) => void): Drag {
+  const drag = React.useCallback((offset: number | null) => {
+    const drawer = ref.current;
+    if (!drawer) return;
+    if (offset === null) {
+      drawer.removeAttribute('data-dragging');
+      drawer.style.removeProperty('--drawer-offset');
+      preview?.(false);
+      return;
+    }
+    if (!drawer.hasAttribute('data-dragging')) {
+      drawer.setAttribute('data-dragging', '');
+      preview?.(true);
+    }
+    drawer.style.setProperty('--drawer-offset', `${offset}px`);
+  }, [ref, preview]);
+  React.useImperativeHandle(external ?? null, () => drag, [drag]);
+  return drag;
+}
+
 interface EdgeSwipeOptions {
   onLeftEdgeSwipe?: () => void;
   onRightEdgeSwipe?: () => void;
+  onLeftDrag?: Drag;
+  onRightDrag?: Drag;
+  tablet?: boolean;
   enabled?: boolean;
   layout?: string;
 }
@@ -34,18 +60,21 @@ const resolveGestureOwner = (target: EventTarget | null, container: HTMLElement,
   return contentEnd ? 'content-end' : 'drawer';
 };
 
-const edgeZoneWidth = (): number => {
+const platformEdgeZone = (): number => {
   // SAFETY: Native Capacitor shells inject this bridge; both accesses are optional for web builds.
   const platform = (window as typeof window & { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.();
-  return platform === 'android' ? ANDROID_EDGE_ZONE : EDGE_ZONE;
+  return platform === 'android' ? 80 : 32;
 };
 
-export const swipeEdgeAt = (element: HTMLElement, clientX: number): 'left' | 'right' | null => {
-  const edgeZone = edgeZoneWidth();
+const edgeWithin = (element: HTMLElement, clientX: number, edgeZone: number): 'left' | 'right' | null => {
   const offset = clientX - element.getBoundingClientRect().left;
   if (offset <= edgeZone) return 'left';
   return offset >= element.clientWidth - edgeZone ? 'right' : null;
 };
+
+export const swipeEdgeAt = (element: HTMLElement, clientX: number): 'left' | 'right' | null => (
+  edgeWithin(element, clientX, platformEdgeZone())
+);
 
 export const useEdgeSwipe = (
   ref: React.RefObject<HTMLElement | null>,
@@ -55,6 +84,7 @@ export const useEdgeSwipe = (
   optionsRef.current = options;
 
   const enabled = options.enabled ?? true;
+  const tablet = options.tablet ?? false;
   const layout = options.layout;
 
   React.useEffect(() => {
@@ -68,39 +98,65 @@ export const useEdgeSwipe = (
     let owner: GestureOwner = 'drawer';
     let startX = 0;
     let startY = 0;
+    let drag: Drag | undefined;
+    let moving = false;
 
     const hasSelection = () => ownerDocument.getSelection()?.isCollapsed === false;
     const cancelSwipe = () => {
       tracking = false;
+      if (moving) drag?.(null);
+      moving = false;
+      drag = undefined;
     };
     const onSelectionChange = () => {
       if (tracking && hasSelection()) cancelSwipe();
     };
 
     const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || hasSelection()) {
-        tracking = false;
-        return;
-      }
+      cancelSwipe();
+      if (event.touches.length !== 1 || hasSelection()) return;
+      const target = ownerDocument.defaultView && event.target instanceof ownerDocument.defaultView.Element ? event.target : null;
+      const inBottomBar = Boolean(target?.closest('.oc-mobile-bottom-bar'));
+      const composer = '[data-composer-slot], [data-chat-input="true"]';
+      const focused = ownerDocument.activeElement;
+      if (!tablet && !inBottomBar && ((element.contains(focused) && focused?.closest(composer)) || target?.closest(composer))) return;
       const touch = event.touches[0];
-      const edge = swipeEdgeAt(element, touch.clientX);
+      const edge = edgeWithin(element, touch.clientX, tablet || inBottomBar ? platformEdgeZone() : EDGE_ZONE);
       fromLeftEdge = edge === 'left';
       owner = edge ? resolveGestureOwner(event.target, element, fromLeftEdge) : 'drawer';
-      tracking = edge !== null && owner !== 'content';
+      const current = optionsRef.current;
+      tracking = edge !== null && owner !== 'content'
+        && Boolean(fromLeftEdge ? current.onLeftEdgeSwipe : current.onRightEdgeSwipe);
+      drag = fromLeftEdge ? current.onLeftDrag : current.onRightDrag;
       startX = touch.clientX;
       startY = touch.clientY;
     };
 
+    const onTouchMove = (event: TouchEvent) => {
+      if (!tracking) return;
+      if (event.touches.length !== 1 || hasSelection() || event.defaultPrevented) return cancelSwipe();
+      const dx = event.touches[0].clientX - startX;
+      const dy = Math.abs(event.touches[0].clientY - startY);
+      const distance = fromLeftEdge ? dx : -dx;
+      if (!moving) {
+        if (Math.max(Math.abs(dx), dy) < INTENT_DISTANCE) return;
+        if (distance <= 0 || dy > distance * MAX_OFF_AXIS_RATIO) return cancelSwipe();
+        if (owner === 'content-end' && distance < STRICT_MIN_DISTANCE) return;
+        moving = true;
+      }
+      drag?.(fromLeftEdge ? Math.max(0, dx) : Math.min(0, dx));
+    };
+
     const onTouchEnd = (event: TouchEvent) => {
       if (!tracking) return;
-      tracking = false;
+      cancelSwipe();
       if (hasSelection()) return;
       const touch = event.changedTouches[0];
       if (!touch) return;
 
       const dx = touch.clientX - startX;
       const dy = touch.clientY - startY;
-      const minDistance = owner === 'content-end' ? STRICT_MIN_DISTANCE : MIN_DISTANCE;
+      const minDistance = owner === 'content-end' ? STRICT_MIN_DISTANCE : tablet ? 64 : MIN_DISTANCE;
       const maxOffAxisRatio = owner === 'content-end' ? STRICT_MAX_OFF_AXIS_RATIO : MAX_OFF_AXIS_RATIO;
       if (Math.abs(dx) < minDistance) return;
       if (Math.abs(dy) > Math.abs(dx) * maxOffAxisRatio) return;
@@ -112,16 +168,19 @@ export const useEdgeSwipe = (
     };
 
     element.addEventListener('touchstart', onTouchStart, { passive: true });
+    if (!tablet) element.addEventListener('touchmove', onTouchMove, { passive: true });
     element.addEventListener('touchend', onTouchEnd, { passive: true });
     element.addEventListener('touchcancel', cancelSwipe, { passive: true });
     element.addEventListener('selectstart', cancelSwipe);
     ownerDocument.addEventListener('selectionchange', onSelectionChange);
     return () => {
+      cancelSwipe();
+      element.removeEventListener('touchmove', onTouchMove);
       element.removeEventListener('touchstart', onTouchStart);
       element.removeEventListener('touchend', onTouchEnd);
       element.removeEventListener('touchcancel', cancelSwipe);
       element.removeEventListener('selectstart', cancelSwipe);
       ownerDocument.removeEventListener('selectionchange', onSelectionChange);
     };
-  }, [enabled, layout, ref]);
+  }, [enabled, layout, ref, tablet]);
 };

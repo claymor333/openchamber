@@ -313,12 +313,17 @@ test('with the setting off the same requests go to the drawer and leave the pane
   expect(useUIStore.getState().pendingTurnDiffFile).toBeNull();
 });
 
-test('the chat insets keep the sidebar on the left with the setting off and follow the layout in the hybrid', async () => {
-  await mount(false, 'rtl');
-  expect(useMobileChatInsets.getState()).toEqual({ left: 300, right: 380 });
-  await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
-  expect(useMobileChatInsets.getState().right).toBe(300);
-});
+for (const { direction, insets, sidebarSide } of [
+  { direction: 'ltr', insets: { left: 300, right: 380 }, sidebarSide: 'left' },
+  { direction: 'rtl', insets: { left: 380, right: 300 }, sidebarSide: 'right' },
+] as const) {
+  test(`the chat insets follow the ${direction} layout with the setting off and in the hybrid`, async () => {
+    await mount(false, direction);
+    expect(useMobileChatInsets.getState()).toEqual(insets);
+    await act(async () => useUIStore.setState({ hybridTabletUIEnabled: true }));
+    expect(useMobileChatInsets.getState()[sidebarSide]).toBe(300);
+  });
+}
 
 describe('the soft keyboard over a field inside a frame', () => {
   const roomy = () => readTabletLayout().roomyForPanels;

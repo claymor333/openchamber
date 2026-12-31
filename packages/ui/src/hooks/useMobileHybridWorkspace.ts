@@ -10,7 +10,7 @@ import { usePanelLimitBesideWorkStatus } from '@/hooks/usePanelLimitBesideWorkSt
 import { isCommentLocationFor } from '@/lib/commentLocation';
 import { holdTabletLayoutForFrames } from '@/lib/device';
 import { runAfterGuestPageLeave } from '@/lib/guests/page-dirty';
-import { useMobileChatInsets } from '@/lib/mobileChatInsets';
+import { chatInsetsOfPanels, useMobileChatInsets } from '@/lib/mobileChatInsets';
 import { connectMobileWorkspaceOpener, type MobileWorkspaceRequest, type MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
 import type { ContextPanelMode } from '@/lib/surfaces/modes';
 import { canZoneExpand, isZoneShown, railDockOf, resolveZoneActiveTab, shownContextModes, type ContextZone } from '@/lib/workspace/zones';
@@ -147,13 +147,9 @@ export function useMobileHybridWorkspace({
   });
 
   React.useEffect(() => {
-    const mirrored = isHybridTablet && direction === 'rtl';
-    useMobileChatInsets.setState({
-      left: mirrored ? chatInsetEnd : sidebarWidth,
-      right: mirrored ? sidebarWidth : chatInsetEnd,
-    });
+    useMobileChatInsets.setState(chatInsetsOfPanels(sidebarWidth, chatInsetEnd, direction));
     return () => useMobileChatInsets.setState({ left: 0, right: 0 });
-  }, [chatInsetEnd, direction, isHybridTablet, sidebarWidth]);
+  }, [chatInsetEnd, direction, sidebarWidth]);
 
   const expandedWidthBesideSidebar = React.useCallback((liveSidebarWidth: number): number | null => (
     isExpandedHybridPanel ? Math.max(0, readViewportWidth() - liveSidebarWidth - railWidth) : null

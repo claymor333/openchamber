@@ -17,8 +17,10 @@ import { nodeIdOfLocation } from '@/lib/locations/location';
 import { useUIStore, type TimeFormatPreference } from '@/stores/useUIStore';
 import { useSelectionStore } from '@/sync/selection-store';
 import { useSessionMessages } from '@/sync/sync-context';
+import { useMobileChatInsets } from '@/lib/mobileChatInsets';
 import { GlassRedrawGuard } from '@/components/ui/glass-redraw-guard';
 import { MOBILE_HEADER_BUTTON_CLASS } from '@/components/ui/mobileHeader';
+import { OverlayPortal } from '@/components/ui/overlay-portal';
 
 const TABLET_METADATA_POPOVER_WIDTH = 380;
 
@@ -108,6 +110,7 @@ const MetadataRow: React.FC<{
 );
 
 const SessionMetadataOverlay: React.FC<{
+  id: string;
   open: boolean;
   onClose: () => void;
   anchorRef: React.RefObject<HTMLElement | null>;
@@ -118,31 +121,36 @@ const SessionMetadataOverlay: React.FC<{
   isUsageStale: boolean;
   timeFormatPreference: TimeFormatPreference;
   placement: 'top' | 'bottom';
-}> = ({ open, onClose, anchorRef, placement, contextDisplay, usageGroups, usageDisplayMode, isUsageLoading, isUsageStale, timeFormatPreference }) => {
+}> = ({ id, open, onClose, anchorRef, placement, contextDisplay, usageGroups, usageDisplayMode, isUsageLoading, isUsageStale, timeFormatPreference }) => {
   const { t } = useI18n();
   const panelRef = React.useRef<HTMLDivElement>(null);
   const [shouldRender, setShouldRender] = React.useState(open);
   const [isExiting, setIsExiting] = React.useState(false);
   const isBottom = placement === 'bottom';
   const { enabled: isTabletLayout } = useTabletLayout();
+  const chatInsets = useMobileChatInsets();
   const wrapperRef = React.useRef<HTMLDivElement>(null);
-  const [anchorLeft, setIpadAnchorLeft] = React.useState<number | null>(null);
+  const [ipadGeometry, setIpadGeometry] = React.useState<{ left: number; width: number } | null>(null);
 
   React.useLayoutEffect(() => {
     if (!open || !isTabletLayout || !shouldRender) return;
     const compute = () => {
+      const wrapper = wrapperRef.current;
       const anchorRect = anchorRef.current?.getBoundingClientRect();
-      const wrapperRect = wrapperRef.current?.getBoundingClientRect();
-      if (!anchorRect || !wrapperRect) {
-        setIpadAnchorLeft(null);
+      const wrapperRect = wrapper?.getBoundingClientRect();
+      if (!anchorRect || !wrapper || !wrapperRect) {
+        setIpadGeometry(null);
         return;
       }
-      const relativeLeft = anchorRect.left - wrapperRect.left;
-      const left = Math.min(
-        Math.max(relativeLeft, 8),
-        Math.max(8, wrapperRect.width - TABLET_METADATA_POPOVER_WIDTH - 8),
-      );
-      setIpadAnchorLeft(left);
+      const wrapperStyle = window.getComputedStyle(wrapper);
+      const insetLeft = Number.parseFloat(wrapperStyle.paddingLeft) || 0;
+      const insetRight = Number.parseFloat(wrapperStyle.paddingRight) || 0;
+      const boundsLeft = wrapperRect.left + insetLeft;
+      const boundsWidth = Math.max(0, wrapperRect.width - insetLeft - insetRight);
+      const width = Math.min(TABLET_METADATA_POPOVER_WIDTH, Math.max(0, boundsWidth - 16));
+      const relativeLeft = anchorRect.left - boundsLeft;
+      const left = Math.min(Math.max(relativeLeft, 8), Math.max(8, boundsWidth - width - 8));
+      setIpadGeometry({ left: boundsLeft - wrapperRect.left + left, width });
     };
     compute();
     const wrapper = wrapperRef.current;
@@ -150,9 +158,9 @@ const SessionMetadataOverlay: React.FC<{
     const observer = new ResizeObserver(compute);
     observer.observe(wrapper);
     return () => observer.disconnect();
-  }, [anchorRef, isTabletLayout, open, shouldRender]);
+  }, [anchorRef, chatInsets.left, chatInsets.right, isTabletLayout, open, shouldRender]);
 
-  const isPopover = isTabletLayout && anchorLeft !== null;
+  const isPopover = isTabletLayout && ipadGeometry !== null;
 
   React.useEffect(() => {
     if (open) {
@@ -202,10 +210,18 @@ const SessionMetadataOverlay: React.FC<{
 
   if (!shouldRender) return null;
 
-  return (
-    <div ref={wrapperRef} className={isBottom ? 'pointer-events-none absolute inset-x-0 bottom-full' : 'fixed inset-x-0 bottom-0 top-[calc(var(--oc-safe-area-top,0px)+var(--oc-header-height,56px))] z-20 pointer-events-none'}>
+  const card = (
+    <div
+      ref={wrapperRef}
+      className={isBottom ? 'pointer-events-none absolute inset-x-0 bottom-full' : 'fixed inset-x-0 bottom-0 top-[calc(var(--oc-mobile-header-top,0px)+var(--oc-mobile-header-height))] z-30 pointer-events-none'}
+      style={isBottom ? undefined : {
+        paddingLeft: `calc(${chatInsets.left}px + var(--oc-safe-area-left, 0px))`,
+        paddingRight: `calc(${chatInsets.right}px + var(--oc-safe-area-right, 0px))`,
+      }}
+    >
       <div
         ref={panelRef}
+        id={id}
         role="dialog"
         aria-label={t('mobile.header.openMetadataAria')}
         className={cn(
@@ -216,12 +232,12 @@ const SessionMetadataOverlay: React.FC<{
         )}
         style={{
           animation: `${isExiting ? 'session-metadata-out' : 'session-metadata-in'} ${isExiting ? 140 : 170}ms cubic-bezier(0.32, 0.72, 0, 1) forwards`,
-          maxHeight: 'min(72dvh, calc(100dvh - var(--oc-safe-area-top, 0px) - var(--oc-header-height, 56px) - 1rem))',
-          ...(isPopover
+          maxHeight: 'min(72dvh, calc(100dvh - var(--oc-mobile-header-top, 0px) - var(--oc-mobile-header-height) - 1rem))',
+          ...(isPopover && ipadGeometry
             ? {
                 ...(isBottom ? { bottom: 8 } : { top: 8 }),
-                left: anchorLeft ?? 8,
-                width: `min(${TABLET_METADATA_POPOVER_WIDTH}px, calc(100% - 16px))`,
+                left: ipadGeometry.left,
+                width: ipadGeometry.width,
               }
             : null),
         }}
@@ -274,6 +290,10 @@ const SessionMetadataOverlay: React.FC<{
       `}</style>
     </div>
   );
+
+  // external: https://drafts.fxtf.org/filter-effects-2/#BackdropRoot
+  // The header's backdrop blur makes it a backdrop root; portaling lets this glass blur the chat behind it.
+  return isBottom ? card : <OverlayPortal>{card}</OverlayPortal>;
 };
 
 const MobileUsageLimits: React.FC<{
@@ -337,6 +357,7 @@ export const MobileSessionMetadataButton = React.memo(function MobileSessionMeta
 }) {
   const { t } = useI18n();
   const metadataTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const dialogId = React.useId();
   const activeSessionMessages = useSessionMessages(currentSessionId ?? '', effectiveDirectory || undefined);
   const providers = useConfigStore((state) => state.providers);
   const currentProviderId = useConfigStore((state) => state.currentProviderId);
@@ -431,8 +452,10 @@ export const MobileSessionMetadataButton = React.memo(function MobileSessionMeta
             : contextDisplay?.state === 'compacted' ? null : 0}
         />
       </button>
+      {open ? <span className="absolute" aria-owns={dialogId} /> : null}
       <GuestMachine nodeId={quotaMachine}>
         <SessionMetadataOverlay
+          id={dialogId}
           open={open}
           onClose={() => onOpenChange(false)}
           anchorRef={metadataTriggerRef}

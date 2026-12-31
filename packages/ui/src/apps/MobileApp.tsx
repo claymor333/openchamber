@@ -117,7 +117,7 @@ import { useAppFontEffects } from './useAppFontEffects';
 import { useFontsReady } from './useFontsReady';
 import { hasPendingSessionLink, useDeepLinkSource } from './deepLinkNavigation';
 import { useMobileDeepLinkHandlers } from './useMobileDeepLinkHandlers';
-import { useEdgeSwipe } from './useEdgeSwipe';
+import { useMobileDrawerSwipes } from './useMobileDrawerSwipes';
 import { useOnePanelAtATime } from './useOnePanelAtATime';
 import { useNativePushRegistration } from './useNativePushRegistration';
 import { useUnreachableRouteRecheck } from '@/hooks/useUnreachableRouteRecheck';
@@ -313,14 +313,12 @@ const MobileShell: React.FC<{
   );
 
   const chatMainRef = React.useRef<HTMLElement>(null);
-  const openSessionsFromEdge = () => {
-    if (isTabletLayout) setSidebarOpen(true);
-    else setSessionsSheetOpen(true);
-  };
-  useEdgeSwipe(chatMainRef, {
+  const { sessionsDrag, workspaceDrag } = useMobileDrawerSwipes(chatMainRef, {
     layout: isHybridTablet ? 'hybrid' : 'drawer',
-    onLeftEdgeSwipe: direction === 'rtl' ? openWorkspace : openSessionsFromEdge,
-    onRightEdgeSwipe: direction === 'rtl' ? openSessionsFromEdge : openWorkspace,
+    tablet: isTabletLayout,
+    covered: Boolean(sessionsSheetOpen || workspaceOpen || isCovered),
+    openSessions: () => (isTabletLayout ? setSidebarOpen : setSessionsSheetOpen)(true),
+    openWorkspace: () => openWorkspace(),
   });
 
   const { settingsBackRef, previewBackRef, parentSessionBackRef, registerSettingsBackHandler, registerPreviewBackHandler, registerParentSessionBack } = useMobileBackHandlers();
@@ -438,6 +436,7 @@ const MobileShell: React.FC<{
         {!isTabletLayout ? (
           <MobileSessionsSheet
             open={sessionsSheetOpen}
+            dragRef={sessionsDrag}
             onOpenChange={setSessionsSheetOpen}
             footer={sessionsFooter}
           />
@@ -500,10 +499,11 @@ const MobileShell: React.FC<{
         >
           <div
             className={columns.workspace}
-            style={{ width: 'var(--oc-ipad-sidebar-width)', overflowX: 'hidden', paddingTop: 'var(--oc-safe-area-top, 0px)', translate: workspaceSlide.inPlace ? undefined : offEnd }}
+            style={{ width: 'var(--oc-ipad-sidebar-width)', overflowX: 'hidden', paddingTop: 'var(--oc-mobile-header-top, 0px)', translate: workspaceSlide.inPlace ? undefined : offEnd }}
           >
             <ErrorBoundary>
               <MobileWorkspaceDrawer
+                dragRef={isTabletLayout ? undefined : workspaceDrag}
                 open={workspaceAsPanel ? workspaceSlide.placed : workspaceOpen} closing={!workspaceOpen}
                 onClose={closeWorkspace}
                 tab={workspaceTab}

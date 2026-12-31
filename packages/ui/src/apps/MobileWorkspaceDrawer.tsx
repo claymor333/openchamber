@@ -45,7 +45,7 @@ import type { MobileChangesInitialDiff } from '@/hooks/useMobileChangesNavigatio
 import { MobileFilesSurface } from './MobileFilesSurface';
 import { useMobileBottomNavigation } from '@/hooks/useMobileBottomNavigation';
 import { MobileStatusPane } from './MobileStatusPane';
-import { useEdgeSwipe } from './useEdgeSwipe';
+import { useDrawerDrag, useEdgeSwipe, type DrawerDragRef } from './useEdgeSwipe';
 import { isVimEditorEventTarget } from '@/lib/editorFocus';
 import { MOBILE_HEADER_BUTTON_CLASS, MOBILE_HEADER_CLASS } from '@/components/ui/mobileHeader';
 import { lazyWithChunkRecovery } from '@/lib/chunkLoadRecovery';
@@ -55,9 +55,7 @@ const MobileBrowserSurface = lazyWithChunkRecovery(() => import('./MobileBrowser
 const GuestPanelContent = lazyWithChunkRecovery(() => import('@/components/layout/GuestPanelContent').then((module) => ({ default: module.GuestPanelContent })));
 
 const DRAWER_ROOT_ID = 'mobile-surface-root';
-const ENTER_DELAY_MS = 16;
 const ENTER_DURATION_MS = 320;
-const DRAWER_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 export const MobileWorkspaceDrawer: React.FC<{
   open: boolean;
@@ -72,14 +70,16 @@ export const MobileWorkspaceDrawer: React.FC<{
   onOpenPlan: (plan: { id: string; title: string; projectRef: ProjectRef }) => void;
   onOpenReceivedPage: (page: { route: SharedPageRoute; title: string }) => void;
   variant?: 'drawer' | 'panel';
+  dragRef?: DrawerDragRef;
   covered?: boolean;
-}> = ({ open, closing, onClose, tab, lead, onTabChange, registerPreviewBackHandler, pendingChangesDiff, pendingChangesCommit, onOpenPlan, onOpenReceivedPage, variant = 'drawer', covered = false }) => {
+}> = ({ open, closing, onClose, tab, lead, onTabChange, registerPreviewBackHandler, pendingChangesDiff, pendingChangesCommit, onOpenPlan, onOpenReceivedPage, variant = 'drawer', covered = false, dragRef }) => {
   const { t, direction } = useI18n();
   const knowledgeProject = useProjectContextOwner(useSessionUIStore((state) => state.currentSessionDirectory));
   useFieldPanelOpen(knowledgeProject ? knowledgePanelKey(knowledgeProject.path) : null, open && !closing);
   const rootRef = React.useRef<HTMLElement | null>(null);
   const drawerRef = React.useRef<HTMLElement>(null);
-  const [entered, setEntered] = React.useState(false);
+  const [dragging, setDragging] = React.useState(false);
+  const drag = useDrawerDrag(drawerRef, dragRef, setDragging);
   const [visible, setVisible] = React.useState(open);
   const onCloseRef = React.useRef(onClose);
   React.useEffect(() => {
@@ -107,8 +107,9 @@ export const MobileWorkspaceDrawer: React.FC<{
 
   const closeFromEdge = () => onCloseRef.current();
   useEdgeSwipe(drawerRef, {
-    enabled: variant === 'drawer' && open,
-    ...(direction === 'rtl' ? { onRightEdgeSwipe: closeFromEdge } : { onLeftEdgeSwipe: closeFromEdge }),
+    enabled: variant === 'drawer' && open && !covered,
+    tablet: !dragRef,
+    ...(direction === 'rtl' ? { onRightEdgeSwipe: closeFromEdge, onRightDrag: drag } : { onLeftEdgeSwipe: closeFromEdge, onLeftDrag: drag }),
   });
 
   const [visitedTabs, setVisitedTabs] = React.useState<ReadonlySet<MobileWorkspaceTab>>(() => new Set());
@@ -146,10 +147,8 @@ export const MobileWorkspaceDrawer: React.FC<{
   React.useEffect(() => {
     if (open) {
       setVisible(true);
-      const id = window.setTimeout(() => setEntered(true), ENTER_DELAY_MS);
-      return () => window.clearTimeout(id);
+      return;
     }
-    setEntered(false);
     const id = window.setTimeout(() => setVisible(false), ENTER_DURATION_MS + 40);
     return () => window.clearTimeout(id);
   }, [open]);
@@ -249,7 +248,7 @@ export const MobileWorkspaceDrawer: React.FC<{
   };
 
   const tabsAtBottom = bottomNavigation && !soleTab;
-  const tabStrip = visible ? (
+  const tabStrip = visible || dragging || open ? (
     <SortableTabsStrip
       items={tabItems}
       activeId={tab}
@@ -269,7 +268,7 @@ export const MobileWorkspaceDrawer: React.FC<{
   const body = (
     <>
       <div className={MOBILE_HEADER_CLASS}>
-        <div className="flex h-9 min-w-0 flex-1 items-center">
+        <div className="flex h-9 max-h-full min-w-0 flex-1 items-center">
           {soleTab ? (
             <h2 className="flex min-w-0 items-center gap-2 px-1 typography-ui-label font-medium text-foreground">
               <span className="flex shrink-0 text-muted-foreground">{soleTab.icon}</span>
@@ -304,11 +303,11 @@ export const MobileWorkspaceDrawer: React.FC<{
         ) : null}
       </div>
       <div className={cn('oc-below-window-top min-h-0 flex-1 overflow-hidden', tabsAtBottom && '[--oc-app-bottom-safe:0px]')}>
-        {visitedTabs.has('status') ? (
+        {visitedTabs.has('status') || ((open || dragging) && tab === 'status') ? (
           <div className={cn('h-full', tab !== 'status' && 'hidden')}>
             <ErrorBoundary>
               <MobileStatusPane
-                visible={open && tab === 'status'}
+                visible={(open || dragging) && tab === 'status'}
                 onLeave={onClose}
                 sectionsDialogOpen={statusSectionsOpen}
                 onSectionsDialogOpenChange={setStatusSectionsOpen}
@@ -413,7 +412,7 @@ export const MobileWorkspaceDrawer: React.FC<{
           className={cn('shrink-0 border-t border-edge bg-background', variant === 'drawer' && 'oc-mobile-bottom-bar')}
           aria-label={t('mobile.header.openWorkspaceAria')}
         >
-          <div className="flex h-[var(--oc-header-height,56px)] items-center px-3">
+          <div className="flex h-[var(--oc-mobile-header-height)] items-center px-3">
             <div className="flex h-9 min-w-0 flex-1 items-center">{tabStrip}</div>
           </div>
         </nav>
@@ -428,17 +427,14 @@ export const MobileWorkspaceDrawer: React.FC<{
   return createPortal(
     <section
       ref={drawerRef}
+      data-phone-drawer={direction === 'rtl' ? 'left' : 'right'}
       role="dialog"
       aria-modal="true"
       aria-label={t('mobile.header.openWorkspaceAria')}
       aria-hidden={!open}
       className="oc-keyboard-inset-surface oc-bottom-safe-surface oc-side-safe-area oc-window-top fixed inset-0 z-50 flex flex-col bg-background text-foreground"
       style={{
-        paddingTop: 'var(--oc-safe-area-top, 0px)',
-        transform: entered ? 'none' : direction === 'rtl' ? 'translateX(-100%)' : 'translateX(100%)',
-        transition: `transform ${ENTER_DURATION_MS}ms ${DRAWER_EASING}`,
-        visibility: visible ? 'visible' : 'hidden',
-        pointerEvents: open ? 'auto' : 'none',
+        paddingTop: 'var(--oc-mobile-header-top, 0px)',
       }}
     >
       {body}

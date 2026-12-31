@@ -9,7 +9,7 @@ const sessionID = 'ses_lead_row';
 
 type Phone = { host: HTMLElement; settle: () => Promise<void> };
 
-const withPhoneLead = async (run: (phone: Phone) => Promise<void>, readOnly = false) => {
+const withPhoneLead = async (run: (phone: Phone) => Promise<void>, { readOnly = false, pinnedMessages = [] }: { readOnly?: boolean; pinnedMessages?: string[] } = {}) => {
     const dom = installDom(() => new Promise<Response>(() => {}));
     Reflect.set(dom.window, '__OPENCHAMBER_SURFACE__', 'mobile');
     dom.window.happyDOM.setViewport({ width: 390, height: 844 });
@@ -52,7 +52,7 @@ const withPhoneLead = async (run: (phone: Phone) => Promise<void>, readOnly = fa
             session: [{
                 id: sessionID, directory, projectID: 'repo', title: 'Lead', time: { created: 1, updated: 1 },
                 cost: 0, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-                metadata: withSessionLead({}, true, 1),
+                metadata: withSessionLead(pinnedMessages.length ? { openchamber: { context_obligatory_messages: pinnedMessages.map((id) => ({ id, createdAt: 1, role: 'user' })) } } : {}, true, 1),
             }],
             message: { [sessionID]: [{ id: 'msg_1', sessionID, role: 'user', time: { created: 1 } }] },
             part: { msg_1: [{ id: 'prt_1', sessionID, messageID: 'msg_1', type: 'text', text: 'Hello' }] },
@@ -100,9 +100,18 @@ test('with the bottom bar on, the lead row sits directly above the message box; 
     expect(pressKeepsFocus(host)).toBe(false);
 }), 30_000);
 
+test('the docked lead row counts the pins, so no strip is left at the top', () => withPhoneLead(async ({ host }) => {
+    const [docked] = leadRows(host);
+    const pins = host.querySelector('[data-pinned-row]');
+    if (!docked || !pins) throw new Error('The lead row or its pins are not on screen');
+    expect(docked.contains(pins)).toBe(true);
+    expect(pins.textContent).toBe('1');
+    expect(host.querySelectorAll('[data-chat-strip]')).toHaveLength(1);
+}, { pinnedMessages: ['msg_1'] }), 30_000);
+
 test('a phone chat that takes no prompt keeps one lead row above its banner', () => withPhoneLead(async ({ host }) => {
     const [docked, ...others] = leadRows(host);
     if (!docked) throw new Error('The lead row is not on screen');
     expect(others).toHaveLength(0);
     expect(docked.closest('[data-composer-slot] [data-composer-transient]')).not.toBeNull();
-}, true), 30_000);
+}, { readOnly: true }), 30_000);
