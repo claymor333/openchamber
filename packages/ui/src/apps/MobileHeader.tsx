@@ -136,7 +136,8 @@ export const MobileHeader: React.FC<{
       ref={bindTitle}
       type="button"
       className={cn(
-        'group/title flex min-w-0 items-center rounded-md px-2 py-1.5 text-start',
+        'group/title flex min-w-0 items-center rounded-md px-2 text-start',
+        showBranchLine ? 'max-h-none! self-stretch' : 'py-1.5',
         compactTitle ? 'shrink' : 'flex-1',
       )}
       aria-label={t('sessions.switcher.openAria')}
@@ -146,9 +147,9 @@ export const MobileHeader: React.FC<{
       style={{ touchAction: 'manipulation' }}
     >
       <span className={cn('-mx-2 flex min-w-0 px-2', swipeEnabled && 'overflow-clip')}>
-        <span ref={swipe.surfaceRef} className="oc-session-swipe-title flex min-w-0 flex-col items-stretch gap-0.5">
+        <span ref={swipe.surfaceRef} className="oc-session-swipe-title flex min-w-0 flex-col items-stretch">
           <span className="flex min-w-0 items-center gap-1">
-            <span dir="auto" className="block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground">{primaryLabel}</span>
+            <span dir="auto" className={cn('block min-w-0 truncate oc-ui-start-align typography-ui-label font-medium text-foreground', showBranchLine && 'leading-tight!')}>{primaryLabel}</span>
             <Icon
               name="arrow-down-s"
               className={cn(
@@ -181,7 +182,7 @@ export const MobileHeader: React.FC<{
         style={isBottom ? undefined : { paddingTop: 'var(--oc-mobile-header-top, 0px)' }}
         {...(swipeEnabled ? swipe.handlers : undefined)}
       >
-        <div onMouseDown={isBottom ? keepTextFocus : undefined} className="oc-header-row flex h-[var(--oc-mobile-header-height)] w-full items-center gap-1">
+        <div onMouseDown={isBottom ? keepTextFocus : undefined} className="oc-header-row flex min-h-[var(--oc-mobile-header-height)] w-full items-center gap-1">
           <button
             type="button"
             className={MOBILE_HEADER_BUTTON_CLASS}
@@ -193,7 +194,7 @@ export const MobileHeader: React.FC<{
           </button>
 
           {tabsWanted ? (
-            <div ref={measureTabs} className="flex h-full min-w-0 flex-1 items-center" data-header-session-tabs="true">
+            <div ref={measureTabs} className="flex self-stretch min-w-0 flex-1 items-center" data-header-session-tabs="true">
               {tabsFit ? (
                 <MobileHeaderSessionTabs
                   sessionId={currentSessionId}
