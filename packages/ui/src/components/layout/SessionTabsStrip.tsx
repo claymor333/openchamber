@@ -171,7 +171,7 @@ const SessionTabItem: React.FC<{
       style={{ transform: DndCSS.Translate.toString(transform), transition }}
       className={cn(
         'app-region-no-drag session-tab-slot flex shrink-0',
-        touch ? 'session-tab-touch h-10' : 'h-7 touch-none',
+        touch ? 'session-tab-touch h-10 max-h-[calc(var(--oc-mobile-header-height)-1px)]' : 'h-7 touch-none',
         touch && suppressControls ? 'w-[min(18rem,100cqw-2.5rem)]' : 'w-44',
         isDragging && 'z-10 opacity-60',
       )}
@@ -535,7 +535,7 @@ export const SessionTabsStrip: React.FC<{
               role="tab"
               aria-selected
               {...currentTabPress}
-              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md session-tab-raised px-2', touch ? 'session-tab-touch h-10' : 'h-7')}
+              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md session-tab-raised px-2', touch ? 'session-tab-touch h-10 max-h-[calc(var(--oc-mobile-header-height)-1px)]' : 'h-7')}
               data-active="true"
               data-active-session-tab
             >
@@ -553,7 +553,7 @@ export const SessionTabsStrip: React.FC<{
               role="tab"
               aria-selected
               {...currentTabPress}
-              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md session-tab-raised px-2', touch ? 'session-tab-touch h-10' : 'h-7')}
+              className={cn('app-region-no-drag session-tab-slot flex w-44 shrink-0 items-center rounded-md session-tab-raised px-2', touch ? 'session-tab-touch h-10 max-h-[calc(var(--oc-mobile-header-height)-1px)]' : 'h-7')}
               data-active="true"
               data-active-session-tab={touch ? true : undefined}
             >

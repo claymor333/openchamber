@@ -159,7 +159,9 @@ headers one session menu, rename field and set of confirmations. The property
 changes only what a finger needs; without it the strip is the desktop's:
 
 - Tabs and the "+" are 40 px high, and every tab shows its close button at its
-  end. The project icon keeps its place at the start.
+  end. A larger spacing density grows them only to 1 px short of the bar, so the
+  header stays 44 px and does not cover the hover session list below it. The
+  project icon keeps its place at the start.
 - The active tab opens the session switcher, as the title does, and has the
   title's arrow. The switcher's rows show the branch, which the strip does not.
 - One hold of 300 ms (`TOUCH_TAB_HOLD`) starts both the menu and the reorder.
