@@ -974,8 +974,9 @@ html:root:root:root .oc-mobile-app-shell[data-mobile-bottom-bar] .oc-mobile-comp
 /* Session swipe on the header: the title follows the finger inside a window as
    wide as the text at rest, plus the button's padding on each side, and fades at
    the window's edges. The button itself stays as wide as the header allows.
-   Below the composer, the composer rises so the name of the session that would
-   open fits in between. */
+   Below the composer, the composer and the riders on its top edge rise so the
+   name of the session that would open fits in between. The riders take
+   `translate`, because the keyboard choreography owns their `transform`. */
 .oc-session-swipe-title {
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -996,8 +997,17 @@ button:has(> [data-session-swiping]) {
   transform: translateY(-24px);
 }
 
+.oc-mobile-app-shell[data-mobile-bottom-bar] .oc-composer-riders {
+  transition: translate 180ms ease-out;
+}
+
+[data-composer-slot]:has(.oc-mobile-composer > .oc-mobile-bottom-bar [data-session-swipe-preview="shown"]) > .oc-composer-riders {
+  translate: 0 -24px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .oc-session-swipe-title,
+  .oc-mobile-app-shell[data-mobile-bottom-bar] .oc-composer-riders,
   .oc-mobile-app-shell[data-mobile-bottom-bar] .oc-mobile-composer > .chat-input-column {
     transition: none;
   }
