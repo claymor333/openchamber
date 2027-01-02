@@ -242,7 +242,7 @@ test('turning the blur off while it is being restored leaves the pages solid', a
   await second.change(false);
   written();
   await on;
-  assert.deepEqual(happened.filter(([name, value]) => name === 'first' && typeof value === 'boolean').at(-1), ['first', false]);
+  assert.deepEqual(happened.filter(([name, value]) => name === 'first' && [true, false].includes(value)).at(-1), ['first', false]);
 });
 
 test('Linux tells only the local page, once, that the last start failed', async () => {
