@@ -47,8 +47,8 @@ every workflow that builds one ships both.
   soon as its display is gone. Killing the watcher ends the proxy too.
 - stderr is the app's `main.log`, so only warnings and errors go there.
 - Only toplevel windows whose geometry starts at 0,0 get a region. An offset
-  means the app draws a shadow around the window. Those windows (Mini Chat,
-  native dialogs) are opaque.
+  means the app draws a shadow around the window. Those windows, such as native
+  dialogs, are opaque. Mini Chat can start at 0,0 and then gets a region too.
 - The blur object goes away before the surface it belongs to.
 - The app's `WAYLAND_DISPLAY` points at the helper only until the app has
   connected. Terminals and programs started from OpenChamber use the

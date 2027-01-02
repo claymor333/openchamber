@@ -175,7 +175,7 @@ impl XdgSurfaceHandler for Window {
     fn handle_set_window_geometry(&mut self, slf: &Rc<XdgSurface>, x: i32, y: i32, width: i32, height: i32) {
         slf.send_set_window_geometry(x, y, width, height);
         // An offset means the app draws a shadow around the window. Those
-        // windows (Mini Chat, native dialogs) are opaque.
+        // windows, such as native dialogs, are opaque.
         self.blur.borrow_mut().size = (x == 0 && y == 0).then_some((width, height));
     }
 
