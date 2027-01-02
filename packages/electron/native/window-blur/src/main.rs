@@ -6,7 +6,7 @@
 mod blur;
 mod probe;
 
-use std::{io::Read, path::PathBuf, process::exit, sync::OnceLock, thread};
+use std::{io::BufRead, path::PathBuf, process::exit, sync::{OnceLock, atomic::Ordering::Relaxed}, thread};
 
 use wl_proxy::{baseline::Baseline, simple::SimpleProxy};
 
@@ -103,19 +103,38 @@ fn outlive_the_app() {
     exit(libc::WEXITSTATUS(status));
 }
 
-/// Stdin closes when the app exits or crashes.
+/// Whether the windows are blurred, and whether they are declared solid.
+fn backdrop(word: &str) -> (bool, bool) {
+    (word == "blur", word == "solid")
+}
+
+/// Stdin carries `blur`, `solid` or `clear` when the setting changes, and closes
+/// when the app exits or crashes.
 fn exit_with_the_app(display: String) {
     static SOCKET: OnceLock<Option<PathBuf>> = OnceLock::new();
     let socket = SOCKET.get_or_init(|| {
         std::env::var_os("XDG_RUNTIME_DIR").map(|directory| PathBuf::from(directory).join(display))
     });
     thread::spawn(move || {
-        let mut stdin = std::io::stdin().lock();
-        while matches!(stdin.read(&mut [0; 64]), Ok(1..)) {}
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            let (blurred, solid) = backdrop(&line);
+            blur::BLUR.store(blurred, Relaxed);
+            blur::SOLID.store(solid, Relaxed);
+        }
         if let Some(socket) = socket {
             let _ = std::fs::remove_file(socket);
             let _ = std::fs::remove_file(socket.with_extension("lock"));
         }
         exit(0);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn each_word_the_app_sends_sets_its_own_state() {
+        assert_eq!(super::backdrop("blur"), (true, false));
+        assert_eq!(super::backdrop("solid"), (false, true));
+        assert_eq!(super::backdrop("clear"), (false, false));
+    }
 }

@@ -53,6 +53,20 @@ test('the app connects through the helper and later processes do not', posix, as
   assert.deepEqual(reports, []);
 });
 
+test('a changed setting reaches the helper in use', posix, async (t) => {
+  const received = path.join(directory, 'received');
+  const helper = fakeHelper('told', `if [ "$1" = serve ]; then echo wayland-9; read -r first; read -r second; echo "$first $second" > '${received}'; exit 0; fi\n${ANSWER}\nexit 1`);
+  let ended;
+  const alive = net.createServer().listen(0);
+  t.after(() => alive.close());
+  const end = new Promise((resolve) => { ended = resolve; });
+  const { blur } = await connect(helper, { report: ended });
+  await blur.setBackdrop('solid');
+  await blur.setBackdrop('blur');
+  await end;
+  assert.equal(fs.readFileSync(received, 'utf8'), 'solid blur\n');
+});
+
 test('with the setting off the app only learns that blur is available', posix, async () => {
   const helper = fakeHelper('probe', '[ "$1" = probe ] && echo supported');
   const { blur, env, reports } = await connect(helper, { enabled: false });

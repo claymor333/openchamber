@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { attachMacVibrancy, setMacWindowAppearance } from './mac-vibrancy.mjs';
 import { attachWindowsAcrylic, supportsAcrylic } from './windows-acrylic.mjs';
 import { linuxTransparencyPreference } from './linux-window-blur.mjs';
@@ -16,9 +17,26 @@ export function setWindowTheme(window, source, { app, nativeTheme, log, platform
   if (nativeTheme.themeSource !== 'system') nativeTheme.themeSource = 'system';
 }
 
-const attachLinuxBlur = (window) => (enabled) => {
-  if (enabled && !window.isDestroyed()) window.setBackgroundColor('#00000000');
+const attachLinuxBlur = (window, windowBlur, opaqueBackground) => (enabled) => {
+  if (windowBlur.active && !window.isDestroyed()) window.setBackgroundColor(enabled ? '#00000000' : opaqueBackground());
 };
+
+const PAINT_WAIT_MS = 250;
+const waitForPaint = (window) => Promise.race([
+  delay(PAINT_WAIT_MS),
+  window.webContents.executeJavaScript('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))').catch(() => {}),
+]);
+
+const openWindows = () => [...backdrops.keys()].filter((window) => !window.isDestroyed());
+
+let latestChange = 0;
+async function stopLinuxBlur(windowBlur, background) {
+  const change = latestChange;
+  await Promise.all(openWindows().map(waitForPaint));
+  if (change !== latestChange) return;
+  await windowBlur.setBackdrop(background === '#00000000' ? 'clear' : 'solid');
+  for (const window of openWindows()) window.webContents.invalidate();
+}
 
 function attachWindowTransparency(window, desktop) {
   const { app, isLocalSender, log, readSettingsRoot, mutateSettingsRoot, windowBlur, opaqueBackground } = desktop;
@@ -33,7 +51,7 @@ function attachWindowTransparency(window, desktop) {
   };
   const enabled = readTransparency() === true;
   const attach = () => {
-    if (windowBlur?.supported) return attachLinuxBlur(window);
+    if (windowBlur?.supported) return attachLinuxBlur(window, windowBlur, opaqueBackground);
     if (supportsAcrylic()) return attachWindowsAcrylic(window, enabled);
     return attachMacVibrancy(window, directory, isLocalSender, log, enabled, opaqueBackground);
   };
@@ -47,11 +65,14 @@ function attachWindowTransparency(window, desktop) {
     if (!isLocalSender(contents) || typeof value !== 'boolean') throw new Error('Invalid window preference');
     await preference.write(value);
     const next = readTransparency();
+    latestChange += 1;
+    if (windowBlur?.active && next === true) void windowBlur.setBackdrop('blur');
     for (const [owner, update] of backdrops) {
       if (owner.isDestroyed()) continue;
       update(next === true);
       owner.webContents.send('openchamber:window-transparency', next);
     }
+    if (windowBlur?.active && next !== true) await stopLinuxBlur(windowBlur, opaqueBackground());
     return next;
   });
 }

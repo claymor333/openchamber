@@ -13,14 +13,30 @@ when; the window styling is the Acrylic one in `packages/ui`.
   otherwise exits 1.
 - `serve` makes the same check, prints the display name the app has to
   connect to, and runs until its stdin closes. Exit code 1 before that line
-  means no blur; every other early exit is a failure.
+  means no blur; every other early exit is a failure. After that, a
+  line on stdin sets what the windows ask for: `blur` (the start value), `solid`
+  or `clear`.
 
 `../../scripts/build-notifier.mjs` builds it together with the notifier, so
 every workflow that builds one ships both.
 
 ## Invariants
 
-- `serve` runs only while the window transparency setting was on at launch.
+- `serve` runs only when the window transparency setting was on at launch. A
+  later change in the same run reaches the helper on stdin, and each window
+  follows with its next commit.
+- `solid` also declares the whole window opaque. Chromium never does that for a
+  window opened with an alpha channel, and some compositor effects blur every
+  window that is not declared opaque. The app sends `solid` once its pages have
+  painted solid, or after 250 ms when a window does not paint, such as a
+  minimized one. It sends `blur` before they clear: a see-through page in a
+  window declared opaque shows black.
+- After `solid` or `clear` the app redraws every window. An idle window has no
+  next commit of its own, and would keep its blur.
+- A window that declares its own opaque region, such as Mini Chat, keeps it. The
+  helper adds one only where the app declares none.
+- `clear` ends the blur without that promise, for `OPENCHAMBER_TRANSPARENT_WINDOW`
+  themes, which may be see-through.
 - The helper outlives every window: the app loses its connection, and with it
   the whole app, when the helper stops. It ignores the signals a terminal or a
   session stop sends to both, and ends when the app's end of stdin closes.
@@ -31,12 +47,17 @@ every workflow that builds one ships both.
   soon as its display is gone. Killing the watcher ends the proxy too.
 - stderr is the app's `main.log`, so only warnings and errors go there.
 - Only toplevel windows whose geometry starts at 0,0 get a region. An offset
-  means the app draws a shadow around the window. Those windows (Mini Chat,
-  native dialogs) are opaque.
+  means the app draws a shadow around the window. Those windows, such as native
+  dialogs, are opaque. Mini Chat can start at 0,0 and then gets a region too.
 - The blur object goes away before the surface it belongs to.
 - The app's `WAYLAND_DISPLAY` points at the helper only until the app has
   connected. Terminals and programs started from OpenChamber use the
   compositor directly.
+
+## Tests
+
+`cargo test` in this folder runs the proxy between a small Wayland client and
+compositor. No workflow runs it.
 
 ## Decisions
 

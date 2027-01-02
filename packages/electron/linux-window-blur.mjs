@@ -80,5 +80,10 @@ export const connectWindowBlur = async ({ helper, enabled, env = process.env, ti
   }
   launched.child.once('exit', (code, signal) => report('error', 'the helper stopped, and the app closes with it', { code, signal }));
   env.WAYLAND_DISPLAY = launched.line;
-  return { supported: true, active: true, restore: () => { env.WAYLAND_DISPLAY = display; } };
+  return {
+    supported: true,
+    active: true,
+    restore: () => { env.WAYLAND_DISPLAY = display; },
+    setBackdrop: (backdrop) => new Promise((resolve) => { launched.child.stdin.write(`${backdrop}\n`, () => resolve()); }),
+  };
 };
