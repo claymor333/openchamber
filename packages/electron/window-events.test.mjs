@@ -137,6 +137,70 @@ test('Linux saves transparency for the next launch when this one has no blur', a
   fs.rmSync(userData, { recursive: true, force: true });
 });
 
+const runningLinuxApp = async (opaqueBackground) => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-window-transparency-'));
+  await linuxTransparencyPreference(userData).write(true);
+  const happened = [];
+  const windowBlur = { supported: true, active: true, setBackdrop: async (backdrop) => { happened.push(['helper', backdrop]); } };
+  const windows = ['first', 'second'].map((name) => {
+    const mainFrame = {};
+    const window = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      setBackgroundColor: (color) => happened.push([name, color]),
+      webContents: {
+        mainFrame,
+        ipc: { handle: (channel, handler) => { if (channel === 'openchamber:window-transparency') window.change = (value) => handler({ senderFrame: mainFrame }, value); } },
+        send: (_channel, value) => happened.push([name, value]),
+        executeJavaScript: async () => { happened.push([name, 'painted']); },
+      },
+    });
+    attachWindowEvents(window, () => {}, 'linux', {
+      app: { isPackaged: false, getPath: () => userData }, isLocalSender: () => true, windowBlur, opaqueBackground,
+    });
+    return window;
+  });
+  const close = () => {
+    windows.forEach((window) => window.emit('closed'));
+    fs.rmSync(userData, { recursive: true, force: true });
+  };
+  return { windows, happened, close };
+};
+
+test('Linux ends the blur of a running app after its pages are solid and restores it before they clear', async (t) => {
+  const { windows: [first, second], happened, close } = await runningLinuxApp(() => '#101010');
+  t.after(close);
+  assert.equal(await first.change(false), false);
+  assert.deepEqual(happened.splice(0), [
+    ['first', '#101010'], ['first', false], ['second', '#101010'], ['second', false],
+    ['first', 'painted'], ['second', 'painted'], ['helper', 'solid'],
+  ]);
+  assert.equal(await second.change(true), true);
+  assert.deepEqual(happened, [
+    ['helper', 'blur'], ['first', '#00000000'], ['first', true], ['second', '#00000000'], ['second', true],
+  ]);
+});
+
+test('a window whose theme may be see-through is not declared solid when the blur ends', async (t) => {
+  const { windows: [first], happened, close } = await runningLinuxApp(() => '#00000000');
+  t.after(close);
+  await first.change(false);
+  assert.deepEqual(happened.at(-1), ['helper', 'clear']);
+});
+
+test('turning the blur back on while the pages still turn solid keeps it on', async (t) => {
+  const { windows: [first, second], happened, close } = await runningLinuxApp(() => '#101010');
+  t.after(close);
+  let paint;
+  first.webContents.executeJavaScript = () => new Promise((resolve) => { paint = resolve; });
+  const painting = new Promise((resolve) => { second.webContents.executeJavaScript = async () => resolve(); });
+  const off = first.change(false);
+  await painting;
+  await second.change(true);
+  paint();
+  await off;
+  assert.deepEqual(happened.filter(([name]) => name === 'helper'), [['helper', 'blur']]);
+});
+
 test('Linux tells only the local page, once, that the last start failed', async () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-window-transparency-'));
   await linuxTransparencyPreference(userData).write(true);

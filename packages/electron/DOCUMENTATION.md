@@ -226,7 +226,9 @@ and Electron cannot ask. `native/window-blur` adds the request on the way to the
 compositor. The connection and the window's alpha channel are fixed at launch,
 so turning the setting on takes a restart; it reads
 `after-restart` until then. While the helper runs, the setting switches live:
-the window stays transparent and the page paints its background solid or clear.
+the page paints its background solid or clear, and the helper removes or
+restores the blur request and declares the window opaque while it is solid. The
+window keeps its alpha channel.
 `entry.mjs` waits for the helper before `ready`, because Chromium connects to
 the display right after.
 
