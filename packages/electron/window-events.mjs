@@ -27,10 +27,15 @@ const waitForPaint = (window) => Promise.race([
   window.webContents.executeJavaScript('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))').catch(() => {}),
 ]);
 
-async function stopLinuxBlur(windowBlur, background, readTransparency) {
-  await Promise.all([...backdrops.keys()].filter((window) => !window.isDestroyed()).map(waitForPaint));
-  if (readTransparency() === true) return;
+const openWindows = () => [...backdrops.keys()].filter((window) => !window.isDestroyed());
+
+let latestChange = 0;
+async function stopLinuxBlur(windowBlur, background) {
+  const change = latestChange;
+  await Promise.all(openWindows().map(waitForPaint));
+  if (change !== latestChange) return;
   await windowBlur.setBackdrop(background === '#00000000' ? 'clear' : 'solid');
+  for (const window of openWindows()) window.webContents.invalidate();
 }
 
 function attachWindowTransparency(window, desktop) {
@@ -60,13 +65,14 @@ function attachWindowTransparency(window, desktop) {
     if (!isLocalSender(contents) || typeof value !== 'boolean') throw new Error('Invalid window preference');
     await preference.write(value);
     const next = readTransparency();
-    if (windowBlur?.active && next === true) await windowBlur.setBackdrop('blur');
+    latestChange += 1;
+    if (windowBlur?.active && next === true) void windowBlur.setBackdrop('blur');
     for (const [owner, update] of backdrops) {
       if (owner.isDestroyed()) continue;
       update(next === true);
       owner.webContents.send('openchamber:window-transparency', next);
     }
-    if (windowBlur?.active && next !== true) await stopLinuxBlur(windowBlur, opaqueBackground(), readTransparency);
+    if (windowBlur?.active && next !== true) await stopLinuxBlur(windowBlur, opaqueBackground());
     return next;
   });
 }

@@ -103,6 +103,11 @@ fn outlive_the_app() {
     exit(libc::WEXITSTATUS(status));
 }
 
+/// Whether the windows are blurred, and whether they are declared solid.
+fn backdrop(word: &str) -> (bool, bool) {
+    (word == "blur", word == "solid")
+}
+
 /// Stdin carries `blur`, `solid` or `clear` when the setting changes, and closes
 /// when the app exits or crashes.
 fn exit_with_the_app(display: String) {
@@ -112,8 +117,9 @@ fn exit_with_the_app(display: String) {
     });
     thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            blur::BLUR.store(line == "blur", Relaxed);
-            blur::SOLID.store(line == "solid", Relaxed);
+            let (blurred, solid) = backdrop(&line);
+            blur::BLUR.store(blurred, Relaxed);
+            blur::SOLID.store(solid, Relaxed);
         }
         if let Some(socket) = socket {
             let _ = std::fs::remove_file(socket);
@@ -121,4 +127,14 @@ fn exit_with_the_app(display: String) {
         }
         exit(0);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn each_word_the_app_sends_sets_its_own_state() {
+        assert_eq!(super::backdrop("blur"), (true, false));
+        assert_eq!(super::backdrop("solid"), (false, true));
+        assert_eq!(super::backdrop("clear"), (false, false));
+    }
 }

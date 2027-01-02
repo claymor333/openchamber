@@ -152,6 +152,7 @@ const runningLinuxApp = async (opaqueBackground) => {
         ipc: { handle: (channel, handler) => { if (channel === 'openchamber:window-transparency') window.change = (value) => handler({ senderFrame: mainFrame }, value); } },
         send: (_channel, value) => happened.push([name, value]),
         executeJavaScript: async () => { happened.push([name, 'painted']); },
+        invalidate: () => happened.push([name, 'redrawn']),
       },
     });
     attachWindowEvents(window, () => {}, 'linux', {
@@ -163,7 +164,7 @@ const runningLinuxApp = async (opaqueBackground) => {
     windows.forEach((window) => window.emit('closed'));
     fs.rmSync(userData, { recursive: true, force: true });
   };
-  return { windows, happened, close };
+  return { windows, happened, windowBlur, close };
 };
 
 test('Linux ends the blur of a running app after its pages are solid and restores it before they clear', async (t) => {
@@ -172,7 +173,7 @@ test('Linux ends the blur of a running app after its pages are solid and restore
   assert.equal(await first.change(false), false);
   assert.deepEqual(happened.splice(0), [
     ['first', '#101010'], ['first', false], ['second', '#101010'], ['second', false],
-    ['first', 'painted'], ['second', 'painted'], ['helper', 'solid'],
+    ['first', 'painted'], ['second', 'painted'], ['helper', 'solid'], ['first', 'redrawn'], ['second', 'redrawn'],
   ]);
   assert.equal(await second.change(true), true);
   assert.deepEqual(happened, [
@@ -184,7 +185,7 @@ test('a window whose theme may be see-through is not declared solid when the blu
   const { windows: [first], happened, close } = await runningLinuxApp(() => '#00000000');
   t.after(close);
   await first.change(false);
-  assert.deepEqual(happened.at(-1), ['helper', 'clear']);
+  assert.deepEqual(happened.filter(([name]) => name === 'helper'), [['helper', 'clear']]);
 });
 
 test('turning the blur back on while the pages still turn solid keeps it on', async (t) => {
@@ -199,6 +200,49 @@ test('turning the blur back on while the pages still turn solid keeps it on', as
   paint();
   await off;
   assert.deepEqual(happened.filter(([name]) => name === 'helper'), [['helper', 'blur']]);
+});
+
+test('only the last of several quick changes declares the windows solid, after its own paint', async (t) => {
+  const { windows: [first, second], happened, close } = await runningLinuxApp(() => '#101010');
+  t.after(close);
+  const paints = [];
+  let asked;
+  first.webContents.executeJavaScript = () => new Promise((resolve) => { paints.push(resolve); asked(); });
+  const nextPaint = () => new Promise((resolve) => { asked = resolve; });
+  const declared = () => happened.filter(([name]) => name === 'helper').map(([, backdrop]) => backdrop);
+
+  let painting = nextPaint();
+  const off = first.change(false);
+  await painting;
+  await second.change(true);
+  painting = nextPaint();
+  const offAgain = first.change(false);
+  await painting;
+  paints[0]();
+  await off;
+  assert.deepEqual(declared(), ['blur'], 'the first paint came before the pages were clear again');
+  paints[1]();
+  await offAgain;
+  assert.deepEqual(declared(), ['blur', 'solid']);
+});
+
+test('turning the blur off while it is being restored leaves the pages solid', async (t) => {
+  const { windows: [first, second], happened, windowBlur, close } = await runningLinuxApp(() => '#101010');
+  t.after(close);
+  await first.change(false);
+  let written;
+  const writing = new Promise((resolve) => {
+    windowBlur.setBackdrop = (backdrop) => new Promise((done) => {
+      happened.push(['helper', backdrop]);
+      if (backdrop === 'blur') { written = done; resolve(); } else done();
+    });
+  });
+  const on = first.change(true);
+  await writing;
+  await second.change(false);
+  written();
+  await on;
+  assert.deepEqual(happened.filter(([name, value]) => name === 'first' && typeof value === 'boolean').at(-1), ['first', false]);
 });
 
 test('Linux tells only the local page, once, that the last start failed', async () => {

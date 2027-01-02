@@ -67,6 +67,7 @@ struct Blur {
     size: Option<(i32, i32)>,
     blurred: Option<(i32, i32)>,
     opaque: Option<(i32, i32)>,
+    declares_opaque: bool,
 }
 
 impl Blur {
@@ -77,7 +78,7 @@ impl Blur {
             self.blurred = blurred;
             self.with_region(blurred, |region| effect.send_set_blur_region(region));
         }
-        let opaque = self.size.filter(|_| SOLID.load(Relaxed));
+        let opaque = self.size.filter(|_| SOLID.load(Relaxed) && !self.declares_opaque);
         if self.opaque != opaque {
             self.opaque = opaque;
             self.with_region(opaque, |region| surface.send_set_opaque_region(region));
@@ -155,6 +156,7 @@ impl XdgWmBaseHandler for WmBase {
             size: None,
             blurred: None,
             opaque: None,
+            declares_opaque: false,
         }));
         surface.set_handler(Content(blur.clone()));
         id.set_handler(Window { surface: surface.clone(), blur });
@@ -197,9 +199,12 @@ impl WlSurfaceHandler for Content {
     }
 
     fn handle_set_opaque_region(&mut self, slf: &Rc<WlSurface>, region: Option<&Rc<WlRegion>>) {
-        if self.0.borrow().opaque.is_none() {
-            slf.send_set_opaque_region(region);
-        }
+        // The app's region replaces the one added here. A window that has its
+        // own, such as Mini Chat, needs none added.
+        let mut blur = self.0.borrow_mut();
+        blur.opaque = None;
+        blur.declares_opaque = region.is_some();
+        slf.send_set_opaque_region(region);
     }
 }
 

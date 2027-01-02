@@ -2,7 +2,7 @@ use std::{
     cell::Cell,
     os::fd::OwnedFd,
     rc::Rc,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
     thread,
 };
 
@@ -154,75 +154,136 @@ fn round_trip(app: &Rc<State>) {
     }
 }
 
+struct App {
+    state: Rc<State>,
+    applied: Applied,
+    compositor: Rc<WlCompositor>,
+    shell: Rc<XdgWmBase>,
+    surface: Rc<WlSurface>,
+}
+
+impl App {
+    fn connect() -> App {
+        let applied = Applied::default();
+        let compositor = serve(
+            || {
+                let state = State::builder(BASELINE).without_server().build().unwrap();
+                state.set_default_forward_to_server(false);
+                state
+            },
+            {
+                let applied = applied.clone();
+                move |display| display.set_handler(Globals(Rc::new(Compositor { pending: Cell::default(), applied })))
+            },
+        );
+        let helper = serve(
+            move || State::builder(BASELINE).with_server_fd(&Rc::new(compositor)).build().unwrap(),
+            |display| display.set_handler(Display::default()),
+        );
+
+        let state = State::builder(BASELINE).with_server_fd(&Rc::new(helper)).build().unwrap();
+        state.set_default_forward_to_client(false);
+        let registry = state.display().new_send_get_registry();
+        round_trip(&state);
+        let compositor = state.create_object::<WlCompositor>(6);
+        registry.send_bind(1, compositor.clone());
+        let shell = state.create_object::<XdgWmBase>(6);
+        registry.send_bind(3, shell.clone());
+        let surface = compositor.new_send_create_surface();
+        App { state, applied, compositor, shell, surface }
+    }
+
+    fn commit(&self) -> Regions {
+        self.surface.send_commit();
+        round_trip(&self.state);
+        *self.applied.lock().unwrap()
+    }
+
+    fn declare_opaque(&self, width: i32, height: i32) {
+        let region = self.compositor.new_send_create_region();
+        region.send_add(0, 0, width, height);
+        self.surface.send_set_opaque_region(Some(&region));
+        region.send_destroy();
+    }
+}
+
+fn change(blur: bool, solid: bool) {
+    BLUR.store(blur, Relaxed);
+    SOLID.store(solid, Relaxed);
+}
+
+/// The setting belongs to the whole process, and tests run side by side.
+static SETTING: Mutex<()> = Mutex::new(());
+
 #[test]
 fn open_windows_follow_the_setting_with_their_next_commit() {
-    let applied = Applied::default();
-    let compositor = serve(
-        || {
-            let state = State::builder(BASELINE).without_server().build().unwrap();
-            state.set_default_forward_to_server(false);
-            state
-        },
-        {
-            let applied = applied.clone();
-            move |display| display.set_handler(Globals(Rc::new(Compositor { pending: Cell::default(), applied })))
-        },
-    );
-    let helper = serve(
-        move || State::builder(BASELINE).with_server_fd(&Rc::new(compositor)).build().unwrap(),
-        |display| display.set_handler(Display::default()),
-    );
-
-    let app = State::builder(BASELINE).with_server_fd(&Rc::new(helper)).build().unwrap();
-    app.set_default_forward_to_client(false);
-    let registry = app.display().new_send_get_registry();
-    round_trip(&app);
-    let compositor = app.create_object::<WlCompositor>(6);
-    registry.send_bind(1, compositor.clone());
-    let shell = app.create_object::<XdgWmBase>(6);
-    registry.send_bind(3, shell.clone());
-    let surface = compositor.new_send_create_surface();
-    let window = shell.new_send_get_xdg_surface(&surface);
+    let _setting = SETTING.lock().unwrap_or_else(PoisonError::into_inner);
+    let app = App::connect();
+    let window = app.shell.new_send_get_xdg_surface(&app.surface);
     let toplevel = window.new_send_get_toplevel();
-    let after_commit = || {
-        surface.send_commit();
-        round_trip(&app);
-        *applied.lock().unwrap()
-    };
-    let change = |blur, solid| {
-        BLUR.store(blur, Relaxed);
-        SOLID.store(solid, Relaxed);
-    };
+    change(true, false);
     let blurred = |size| Regions { blur: Some(size), opaque: None };
     let solid = |size| Regions { blur: None, opaque: Some(size) };
     let clear = Regions::default();
 
     window.send_set_window_geometry(0, 0, 800, 600);
-    assert_eq!(after_commit(), blurred((800, 600)));
+    assert_eq!(app.commit(), blurred((800, 600)));
 
     change(false, true);
-    assert_eq!(after_commit(), solid((800, 600)));
+    assert_eq!(app.commit(), solid((800, 600)));
     window.send_set_window_geometry(0, 0, 900, 700);
-    surface.send_set_opaque_region(None);
-    assert_eq!(after_commit(), solid((900, 700)), "resized while off");
+    app.surface.send_set_opaque_region(None);
+    assert_eq!(app.commit(), solid((900, 700)), "resized while off");
 
     change(true, false);
-    assert_eq!(after_commit(), blurred((900, 700)));
+    assert_eq!(app.commit(), blurred((900, 700)));
     change(false, false);
-    assert_eq!(after_commit(), clear);
+    assert_eq!(app.commit(), clear);
 
     change(true, false);
     window.send_set_window_geometry(10, 10, 900, 700);
-    assert_eq!(after_commit(), clear, "a window with its own shadow gets no blur");
+    assert_eq!(app.commit(), clear, "a window with its own shadow gets no blur");
 
     window.send_set_window_geometry(0, 0, 900, 700);
     change(false, true);
-    assert_eq!(after_commit(), solid((900, 700)));
+    assert_eq!(app.commit(), solid((900, 700)));
     toplevel.send_destroy();
     window.send_destroy();
     change(true, false);
-    let window = shell.new_send_get_xdg_surface(&surface);
+    let window = app.shell.new_send_get_xdg_surface(&app.surface);
     window.new_send_get_toplevel();
     window.send_set_window_geometry(0, 0, 900, 700);
-    assert_eq!(after_commit(), blurred((900, 700)), "hidden while off, shown while on");
+    assert_eq!(app.commit(), blurred((900, 700)), "hidden while off, shown while on");
+}
+
+#[test]
+fn a_window_that_declares_its_own_opaque_region_keeps_it() {
+    let _setting = SETTING.lock().unwrap_or_else(PoisonError::into_inner);
+    let app = App::connect();
+    let window = app.shell.new_send_get_xdg_surface(&app.surface);
+    window.new_send_get_toplevel();
+    let own = Some((790, 590));
+    change(true, false);
+    window.send_set_window_geometry(10, 10, 800, 600);
+    app.declare_opaque(790, 590);
+    assert_eq!(app.commit(), Regions { blur: None, opaque: own });
+
+    change(false, true);
+    window.send_set_window_geometry(0, 0, 800, 600);
+    assert_eq!(app.commit().opaque, own, "maximized while off");
+    app.declare_opaque(780, 580);
+    assert_eq!(app.commit().opaque, Some((780, 580)), "changed while maximized");
+    app.declare_opaque(790, 590);
+    window.send_set_window_geometry(10, 10, 800, 600);
+    assert_eq!(app.commit().opaque, own, "restored");
+
+    window.send_set_window_geometry(0, 0, 800, 600);
+    change(true, false);
+    assert_eq!(app.commit().opaque, own, "maximized while on again");
+
+    change(false, true);
+    app.surface.send_set_opaque_region(None);
+    assert_eq!(app.commit().opaque, Some((800, 600)), "no longer declared by the app");
+    change(true, false);
+    assert_eq!(app.commit().opaque, None);
 }

@@ -27,9 +27,14 @@ every workflow that builds one ships both.
   follows with its next commit.
 - `solid` also declares the whole window opaque. Chromium never does that for a
   window opened with an alpha channel, and some compositor effects blur every
-  window that is not declared opaque. The app sends `solid` after its pages
-  paint solid and `blur` before they clear: a see-through page in a window
-  declared opaque shows black.
+  window that is not declared opaque. The app sends `solid` once its pages have
+  painted solid, or after 250 ms when a window does not paint, such as a
+  minimized one. It sends `blur` before they clear: a see-through page in a
+  window declared opaque shows black.
+- After `solid` or `clear` the app redraws every window. An idle window has no
+  next commit of its own, and would keep its blur.
+- A window that declares its own opaque region, such as Mini Chat, keeps it. The
+  helper adds one only where the app declares none.
 - `clear` ends the blur without that promise, for `OPENCHAMBER_TRANSPARENT_WINDOW`
   themes, which may be see-through.
 - The helper outlives every window: the app loses its connection, and with it
